@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
 import { hashState } from '../domain';
 import {
   resolveSyncConflict,
@@ -28,6 +29,8 @@ class FakeGit implements RemotePort {
   commits = new Map<string, FakeCommit>();
   refs = new Map<string, string>(); // branch → sha
   failNextCreateBlob = 0;
+  /** Every createBlob call, including ones whose bytes were already stored. */
+  uploads = 0;
   raceOnAdvance = false;
   // Empty-repo modelling: git-data endpoints refuse to run before any commit.
   repoInitialized = false;
@@ -94,7 +97,10 @@ class FakeGit implements RemotePort {
   async createBlobBase64(b64: string) {
     this.requireInitialized('uploading blob');
     if (this.failNextCreateBlob > 0 && --this.failNextCreateBlob === 0) throw new Error('network died mid-upload');
-    const sha = this.sha('blob');
+    // Content-addressed, as Git is: the id IS the bytes' blob id.
+    const bytes = Buffer.from(b64, 'base64');
+    const sha = createHash('sha1').update(Buffer.concat([Buffer.from(`blob ${bytes.length}\0`), bytes])).digest('hex');
+    this.uploads += 1;
     this.blobs.set(sha, b64);
     return sha;
   }
@@ -428,10 +434,15 @@ describe('sync engine protocol', () => {
     const commit = await git.createCommit('legacy snapshot', tree, []);
     await git.advanceHead(commit, null);
 
-    // Phone had synced in the legacy era (book without hashes) and unchanged data.
+    // Phone had synced in the legacy era (book without hashes) and unchanged
+    // data — its records AND the file they describe.
     phone.db = legacyDb;
+    phone.files = [legacyFile];
     const out = await runSync(portsFor(phone, git));
     expect(out.kind).toBe('in-sync'); // identical content recognised without a manifest
+    // The same records with the photo's bytes differing are not in sync.
+    phone.files = [{ ...legacyFile, data: encodeB64('JPG') }];
+    expect((await runSync(portsFor(phone, git))).kind).toBe('conflict');
 
     // A fresh device pulls the legacy snapshot completely.
     const fresh = makeDevice('fresh');
@@ -450,5 +461,83 @@ describe('sync engine protocol', () => {
     const head = (await git.getHead())!;
     expect(await git.readText('manifest.json', head)).not.toBeNull();
     expect(git.commits.get(head)!.parents).toContain(commit);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// ac-13 — an attachment id names a record, not its bytes
+// ---------------------------------------------------------------------------
+
+describe('attachment content across devices', () => {
+  it('sync and conflict archives preserve attachment content across snapshot replacement', async () => {
+    const file = (text: string): SnapshotFile => ({ id: 'f1', ownerId: 'i1', name: 'score.pdf', mime: 'application/pdf', data: encodeB64(text) });
+    const fetched = async (ref: string) => decodeB64((await git.readBlobBase64(git.commits.get(ref)!.tree.get('files/f1')!))!);
+    // Both devices in step on v1 of the score.
+    await runSync(portsFor(mac, git));
+    await runSync(portsFor(phone, git));
+    mac.files = [file('MAC-SCORE-v1')];
+    mutate(mac, { attachments: [{ id: 'f1', size: 12 }] });
+    await runSync(portsFor(mac, git));
+    expect((await runSync(portsFor(phone, git))).kind).toBe('pulled');
+    expect(decodeB64(phone.files[0].data)).toBe('MAC-SCORE-v1');
+    const bookInStep = { ...phone.book };
+
+    // The phone installs a backup: same id, same metadata, DIFFERENT bytes.
+    // Its records hash the same as GitHub's — never a false "in sync".
+    phone.files = [file('PHONE-SCORE-v2')];
+    const headV1 = (await git.getHead())!;
+    const seen = await runSync(portsFor(phone, git));
+    expect([seen.kind, (seen as { reason?: string }).reason]).toEqual([
+      'conflict',
+      'Both copies hold the same records, but an attachment’s contents differ — choose which copy to keep.',
+    ]);
+    expect([await git.getHead(), phone.book]).toEqual([headV1, bookInStep]);
+
+    // Keep this device: the new bytes are UPLOADED, never the stale v1 blob reused by id.
+    const uploadsBefore = git.uploads;
+    expect((await resolveSyncConflict(portsFor(phone, git), 'local')).kind).toBe('pushed');
+    const headV2 = (await git.getHead())!;
+    expect(await fetched(headV2)).toBe('PHONE-SCORE-v2');
+    expect(git.uploads).toBeGreaterThan(uploadsBefore + 2);
+
+    // The Mac now differs only in bytes too. Taking GitHub's copy archives the
+    // Mac's own v1 bytes on the archive branch BEFORE replacing them locally.
+    const macSeen = await runSync(portsFor(mac, git));
+    expect(macSeen.kind).toBe('conflict');
+    expect((await resolveSyncConflict(portsFor(mac, git), 'remote')).kind).toBe('pulled');
+    const archive = [...git.refs.keys()].find((r) => r.startsWith('archive/'))!;
+    expect(await fetched(git.refs.get(archive)!)).toBe('MAC-SCORE-v1');
+    expect(decodeB64(mac.files[0].data)).toBe('PHONE-SCORE-v2');
+    expect(mac.archived).toEqual(['before taking the GitHub copy']);
+    // Both now truly in step: same records AND same bytes.
+    expect((await runSync(portsFor(mac, git))).kind).toBe('in-sync');
+    expect((await runSync(portsFor(phone, git))).kind).toBe('in-sync');
+
+    // An ordinary push that edits a record AND replaces the bytes under the
+    // same id publishes the new bytes; the other device pulls exactly those.
+    mac.files = [file('MAC-SCORE-v3')];
+    mutate(mac, { items: [{ id: 'i1', title: 'revised' }] });
+    // An INTERRUPTED publication: nothing moves, the success book stays put.
+    const bookBefore = { ...mac.book };
+    git.failNextCreateBlob = 1;
+    expect((await runSync(portsFor(mac, git))).kind).toBe('error');
+    expect([await git.getHead(), mac.book]).toEqual([headV2, bookBefore]);
+    // A remote that stores something else under the upload is refused, unbooked.
+    const honest = git.createBlobBase64.bind(git);
+    git.createBlobBase64 = async (b64: string) => (await honest(b64), 'not-these-bytes');
+    const lied = await runSync(portsFor(mac, git));
+    expect([lied.kind, (lied as { message?: string }).message, await git.getHead(), mac.book]).toEqual([
+      'error',
+      'The GitHub copy of "score.pdf" does not match this device\'s file — nothing was published.',
+      headV2,
+      bookBefore,
+    ]);
+    git.createBlobBase64 = honest;
+    // The retry publishes once, and the phone receives the bytes actually published.
+    expect((await runSync(portsFor(mac, git))).kind).toBe('pushed');
+    expect(await fetched((await git.getHead())!)).toBe('MAC-SCORE-v3');
+    expect((await runSync(portsFor(phone, git))).kind).toBe('pulled');
+    expect(decodeB64(phone.files[0].data)).toBe('MAC-SCORE-v3');
+    expect(phone.archived.at(-1)).toBe('before pulling the GitHub copy');
   });
 });

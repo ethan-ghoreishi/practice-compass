@@ -11,7 +11,7 @@ import { decideSync, hashState, type SyncDirection } from '../domain';
 //   manifest.json — { formatVersion, hash, rev, deviceName, savedAt,
 //                     attachments: [{ id, ownerId, name, mime, size, blobSha }] }
 //   state.json    — the full backup JSON without file payloads
-//   files/{id}    — raw attachment bytes (immutable git blobs, uploaded once)
+//   files/{id}    — raw attachment bytes (git blobs, reused only for the same bytes)
 //
 // Legacy remotes (format 1: contents-API state.json + files/{id} JSON
 // entries, no manifest) remain readable; the first new push simply commits
@@ -179,6 +179,63 @@ async function readRemoteFiles(remote: RemotePort, head: string, meta: RemoteSid
   return files;
 }
 
+// ---- Attachment content identity --------------------------------------------
+//
+// An attachment id names a record, not its bytes: a full import can install
+// different bytes under an id and metadata this device or the remote already
+// holds. Identity is therefore the bytes' own Git blob id — the same SHA-1
+// over `blob <length>\0<bytes>` GitHub returns for the uploaded blob — so a
+// prior upload is reused only when it IS these bytes, and two copies whose
+// records agree are in sync only when their files do too.
+
+/** The Git blob id of a base64 payload, computed locally. */
+export async function gitBlobSha(base64: string): Promise<string> {
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const header = new TextEncoder().encode(`blob ${bytes.length}\0`);
+  const buf = new Uint8Array(header.length + bytes.length);
+  buf.set(header);
+  buf.set(bytes, header.length);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-1', buf));
+  return [...digest].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** The manifest's attachment entries for a snapshot: a blob already on the remote is reused only when its id is these bytes' id. */
+async function attachmentEntries(remote: RemotePort, files: SnapshotFile[], base: string | null): Promise<ManifestAttachment[]> {
+  const known = new Set<string>();
+  if (base) {
+    const prevText = await remote.readText('manifest.json', base);
+    if (prevText) for (const a of (JSON.parse(prevText) as RemoteManifest).attachments) known.add(a.blobSha);
+  }
+  const out: ManifestAttachment[] = [];
+  for (const f of files) {
+    const sha = await gitBlobSha(f.data);
+    const blobSha = known.has(sha) ? sha : await remote.createBlobBase64(f.data);
+    // A remote that answers with another id for these bytes has not stored them.
+    if (blobSha !== sha) throw new Error(`The GitHub copy of "${f.name}" does not match this device's file — nothing was published.`);
+    out.push({ id: f.id, ownerId: f.ownerId, name: f.name, mime: f.mime, size: Math.floor((f.data.length * 3) / 4), blobSha });
+  }
+  return out;
+}
+
+/**
+ * Do the two copies hold the same BYTES for every attachment? Records can
+ * match exactly (the database hash agrees) while a file under one id differs.
+ * A legacy remote carries no blob ids, so its files are compared by reading them.
+ */
+async function sameAttachmentContent(remote: RemotePort, head: string, meta: RemoteSideMeta, files: SnapshotFile[]): Promise<boolean> {
+  const local = new Map(await Promise.all(files.map(async (f) => [f.id, await gitBlobSha(f.data)] as const)));
+  let theirs: Map<string, string>;
+  if (!meta.legacy) {
+    const manifest = JSON.parse((await remote.readText('manifest.json', head))!) as RemoteManifest;
+    theirs = new Map(manifest.attachments.map((a) => [a.id, a.blobSha]));
+  } else {
+    theirs = new Map(await Promise.all((await readRemoteFiles(remote, head, meta)).map(async (f) => [f.id, await gitBlobSha(f.data)] as const)));
+  }
+  return local.size === theirs.size && [...local].every(([id, sha]) => theirs.get(id) === sha);
+}
+
 // ---- Publication (atomic) ---------------------------------------------------
 
 async function publish(
@@ -196,29 +253,7 @@ async function publish(
   // any blob).
   const base = parent ?? (await remote.initialize());
 
-  // Reuse blob shas for attachments the previous manifest already holds —
-  // attachments are immutable (added/deleted, never edited).
-  const known = new Map<string, ManifestAttachment>();
-  if (base) {
-    const prevText = await remote.readText('manifest.json', base);
-    if (prevText) {
-      for (const a of (JSON.parse(prevText) as RemoteManifest).attachments) known.set(a.id, a);
-    }
-  }
-
-  const attachments: ManifestAttachment[] = [];
-  for (const f of snapshot.files) {
-    const prev = known.get(f.id);
-    const blobSha = prev ? prev.blobSha : await remote.createBlobBase64(f.data);
-    attachments.push({
-      id: f.id,
-      ownerId: f.ownerId,
-      name: f.name,
-      mime: f.mime,
-      size: Math.floor((f.data.length * 3) / 4),
-      blobSha,
-    });
-  }
+  const attachments = await attachmentEntries(remote, snapshot.files, base);
 
   const manifest: RemoteManifest = {
     formatVersion: 2,
@@ -258,6 +293,16 @@ export async function runSync(ports: SyncPorts): Promise<SyncOutcome> {
 
     switch (decision.direction) {
       case 'in-sync': {
+        // The same records with different bytes under one id is NOT in sync,
+        // and neither side may silently win: both stay until the owner chooses.
+        if (!(await sameAttachmentContent(ports.remote, head!, remoteMeta!, local.files))) {
+          return {
+            kind: 'conflict',
+            reason: 'Both copies hold the same records, but an attachment’s contents differ — choose which copy to keep.',
+            local,
+            remote: remoteMeta,
+          };
+        }
         ports.book.save({ lastSyncedHash: local.hash, lastRemoteCommit: head, lastSyncAt: ports.now().toISOString() });
         return { kind: 'in-sync' };
       }
@@ -349,16 +394,7 @@ async function publishToArchive(
 ): Promise<'ok' | 'failed'> {
   try {
     const { remote } = ports;
-    const known = new Map<string, ManifestAttachment>();
-    const prevText = await remote.readText('manifest.json', parent);
-    if (prevText) for (const a of (JSON.parse(prevText) as RemoteManifest).attachments) known.set(a.id, a);
-
-    const attachments: ManifestAttachment[] = [];
-    for (const f of snapshot.files) {
-      const prev = known.get(f.id);
-      const blobSha = prev ? prev.blobSha : await remote.createBlobBase64(f.data);
-      attachments.push({ id: f.id, ownerId: f.ownerId, name: f.name, mime: f.mime, size: Math.floor((f.data.length * 3) / 4), blobSha });
-    }
+    const attachments = await attachmentEntries(remote, snapshot.files, parent);
     const manifest: RemoteManifest = {
       formatVersion: 2,
       hash: snapshot.hash,

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -997,7 +998,9 @@ export async function installFakeGitHub(page: Page, remote: FakeRemote): Promise
     }
     if (method === 'POST' && rest === 'git/blobs') {
       const body = req.postDataJSON() as { content: string };
-      const sha = `blob-${blobs.size}`;
+      // Content-addressed, as GitHub is: the id IS the bytes' Git blob id.
+      const bytes = Buffer.from(body.content, 'base64');
+      const sha = createHash('sha1').update(Buffer.concat([Buffer.from(`blob ${bytes.length}\0`), bytes])).digest('hex');
       blobs.set(sha, body.content);
       return json({ sha });
     }
