@@ -734,11 +734,14 @@ function ReviewOwnership({ item, now: polledNow }: { item: PracticeItem; now: Da
       <div className="card card-quiet stack-sm">
         <div className="small">
           <span dir="ltr">
+            {/* WHO owns the date — never the date again: Next practice above is its one answer. */}
             {mode === 'auto'
               ? item.nextReviewDate
                 ? item.nextReviewSource === 'auto'
-                  ? `The app manages this: next on ${item.nextReviewDate}.`
-                  : `You chose ${item.nextReviewDate}; it is protected until it comes due.`
+                  ? 'The app manages this date.'
+                  : item.nextReviewSource === 'user'
+                    ? 'You chose this date; it is protected until it comes due.'
+                    : 'Who set this date is not recorded, so it is kept and protected until it comes due.'
                 : 'The app manages this. Nothing is scheduled.'
               : mode === 'interval'
                 ? `Fixed cadence: every ${item.reviewIntervalDays ?? 7} days.`
@@ -761,7 +764,7 @@ function ReviewOwnership({ item, now: polledNow }: { item: PracticeItem; now: Da
           <p className="tiny faint">
             <span dir="ltr">
               {item.nextReviewDate
-                ? `Keeps ${item.nextReviewDate} exactly as it is and lets the app manage it from there. It records no practice and calculates no new date — real practice from here decides what changes.`
+                ? 'Keeps the date exactly as it is and lets the app manage it from there. It records no practice and calculates no new date — real practice from here decides what changes.'
                 : `Hands scheduling to the app. Nothing is scheduled yet and nothing is invented; use “${item.nextReviewDate ? 'Change review date' : 'Schedule again'}” or Review today when you want a date.`}
             </span>
           </p>

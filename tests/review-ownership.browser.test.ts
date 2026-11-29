@@ -81,7 +81,9 @@ describe('handing a review date back to the app', () => {
       const panel = await page.locator('main').innerText();
       expect(panel).toContain('You set each date yourself.');
       // The explanation never calls the retained date a fresh calculation.
-      expect(panel).toContain('Keeps 2027-02-10 exactly as it is');
+      expect(panel).toContain('Keeps the date exactly as it is');
+      // ONE answer to "when": the whole page shows the date once, under Next practice.
+      expect(panel.split('2027-02-10').length - 1).toBe(1);
       expect(panel).toContain('calculates no new date');
       expect(panel).not.toMatch(/new date has been calculated|recalculated for you/i);
 
@@ -90,7 +92,8 @@ describe('handing a review date back to the app', () => {
       const after = await facts(app, FARSI_ITEM);
       // THE DATE IS KEPT; only who manages it changed. Nothing else moved.
       expect(after).toEqual({ ...before, reviewMode: 'auto', nextReviewSource: 'auto' });
-      expect(await page.locator('main').innerText()).toContain('The app manages this: next on 2027-02-10.');
+      const transferred = await page.locator('main').innerText();
+      expect([transferred.includes('The app manages this date.'), transferred.split('2027-02-10').length - 1]).toEqual([true, 1]);
       // Repeated transfer is a no-op: the control is simply no longer offered.
       expect(await transferButton(page).count()).toBe(0);
 
@@ -349,6 +352,9 @@ describe('handing a review date back to the app', () => {
       // repeats the stored date beside Next practice.
       await page.getByRole('region', { name: 'Next practice' }).getByText('2027-09-09', { exact: false }).waitFor();
       expect(await page.locator('.grid-stats').innerText()).not.toContain('Next review');
+      // …and nowhere else on the page either: Review scheduling says who, not when.
+      const once = await page.locator('main').innerText();
+      expect([once.split('2027-09-09').length - 1, once.includes('You chose this date; it is protected until it comes due.')]).toEqual([1, true]);
       // At close, changing only the review TYPE keeps the engine's date the
       // engine's: after reopening, its provenance is unchanged.
       const autoBefore = await facts(app, AUTO_DUE);
@@ -365,6 +371,43 @@ describe('handing a review date back to the app', () => {
       await reload(app);
       const autoAfter = await facts(app, AUTO_DUE);
       expect([autoAfter.nextReviewDate, autoAfter.nextReviewSource === 'user']).toEqual([shownDate || undefined, false]);
+
+      // --- 9. A date WITHOUT a recorded owner stays uncertain -------------
+      // An automatic-mode item holding a date nobody recorded the source of
+      // is never "You chose" and never "the app manages": it says the source
+      // is unknown, keeps the date protected, and offers the transfer.
+      const now9 = await persistedDb(app);
+      await importBackup(
+        app,
+        'unknown-owner.json',
+        JSON.stringify({
+          app: 'practice-compass',
+          schemaVersion: now9.schemaVersion,
+          exportedAt: CLOCK.toISOString(),
+          data: {
+            ...now9,
+            attachments: [],
+            items: now9.items.map((i) => {
+              if (i.id !== 'i-english') return i;
+              const { nextReviewSource: _unknown, ...rest } = i as typeof i & { nextReviewSource?: string };
+              return { ...rest, reviewMode: 'auto' };
+            }),
+          },
+          files: [],
+        }),
+      );
+      expect(await importOutcome(app)).toContain('Imported');
+      await reload(app);
+      await goTo(app, '/items/i-english');
+      const unknown = await page.locator('main').innerText();
+      expect([
+        unknown.includes('Who set this date is not recorded, so it is kept and protected until it comes due.'),
+        unknown.includes('You chose'),
+        unknown.includes('The app manages this date.'),
+        unknown.split('2027-01-20').length - 1,
+        await transferButton(page).count(),
+      ]).toEqual([true, false, false, 1, 1]);
+      expect((await facts(app, 'i-english')).nextReviewSource).toBeUndefined();
 
       expect(app.pageErrors.map((e) => e.message)).toEqual([]);
     } finally {

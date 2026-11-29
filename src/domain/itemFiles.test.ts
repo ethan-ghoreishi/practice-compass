@@ -242,6 +242,21 @@ describe('archive material for a piece', () => {
 
   const idFor = (db: PracticeDB, key: string) => db.items.find((i) => i.source?.pieceKey === key)!.id;
 
+  // The audit's representative measurement (docs/practice-session-model.md
+  // §13): every item of the 39-class, 94-piece synthetic archive, each with a
+  // pinned reference (the path that walks every class), composed afresh. A
+  // practice screen composes ONE item per one-second tick; measured ~0.15 ms,
+  // so no cache is kept. The bound is a frame, two orders of magnitude above.
+  it('item material composes well inside a practice tick on a real-size archive', () => {
+    const base = imported();
+    const db = { ...base, items: base.items.map((i, n) => ({ ...i, references: [{ id: `r${n}`, title: 'Pinned', path: `session-${n}/x.pdf`, kind: 'pdf' as const, createdAt: '2026-01-01T00:00:00.000Z' }] })) };
+    expect([db.lessons.length, db.items.length]).toEqual([39, 94]);
+    const runs = 20;
+    const t0 = performance.now();
+    for (let n = 0; n < runs; n++) for (const i of db.items) itemFiles({ ...db }, i.id);
+    expect((performance.now() - t0) / (runs * db.items.length)).toBeLessThan(16);
+  });
+
   it('practice material shows only useful correctly scoped archive resources', () => {
     const db = imported();
 
