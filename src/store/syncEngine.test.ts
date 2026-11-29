@@ -624,7 +624,17 @@ describe('attachment content across devices', () => {
     const stale = await runSync(windowA);
     const headB = (await git.getHead())!;
     const bookB = { ...mac.book };
-    expect([stale.kind, JSON.parse((await git.readText('state.json', headB))!).data.items[0].title, mac.book]).toEqual(['error', 'NEW, from window B', bookB]);
+    expect([stale.kind, (stale as { rerun?: boolean }).rerun, JSON.parse((await git.readText('state.json', headB))!).data.items[0].title, mac.book]).toEqual(['error', true, 'NEW, from window B', bookB]);
+    //    …a window whose run merely found the copies in sync meanwhile moved
+    //    nothing the decision reads (only the time): the other completes, unbothered.
+    const windowC = portsFor(mac, git);
+    const buildC = windowC.local.buildSnapshot;
+    windowC.local.buildSnapshot = async () => {
+      const mine = await buildC();
+      expect((await runSync({ ...portsFor(mac, git), now: () => new Date('2026-07-11T12:05:00Z') })).kind).toBe('in-sync');
+      return mine;
+    };
+    expect((await runSync(windowC)).kind).toBe('in-sync');
     //    A conflict is resolved only against the copies it was SHOWN: the
     //    phone is asked, the Mac publishes again before the phone chooses, and
     //    "keep this device" then writes nothing — it is asked afresh.

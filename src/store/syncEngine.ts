@@ -148,7 +148,8 @@ export type SyncOutcome =
   | { kind: 'pushed'; direction: SyncDirection; commit: string }
   | { kind: 'pulled'; remote: RemoteSideMeta }
   | { kind: 'conflict'; reason: string; local: LocalSnapshot; remote: RemoteSideMeta | null; compared: ComparedSides }
-  | { kind: 'error'; message: string };
+  /** `rerun`: nothing went wrong — another window moved the agreed copy meanwhile, so compare again. */
+  | { kind: 'error'; message: string; rerun?: true };
 
 // ---- Remote snapshot reading ------------------------------------------------
 
@@ -323,11 +324,13 @@ async function publish(
  */
 function bookGuard(ports: SyncPorts): { book: SyncBook; moved: () => boolean } {
   const book = ports.book.load();
-  const seen = JSON.stringify(book);
-  return { book, moved: () => JSON.stringify(ports.book.load()) !== seen };
+  // Only what the decision reads: an in-sync run elsewhere rewrites the time and moves nothing.
+  const agreed = (b: SyncBook) => `${b.lastSyncedKey ?? b.lastSyncedHash ?? ''} ${b.lastRemoteCommit ?? ''}`;
+  const seen = agreed(book);
+  return { book, moved: () => agreed(ports.book.load()) !== seen };
 }
 
-const MOVED: SyncOutcome = { kind: 'error', message: 'Another window of this app synced while this one was comparing — nothing was changed here. Sync again.' };
+const MOVED: SyncOutcome = { kind: 'error', message: 'Another window of this app synced while this one was comparing — nothing was changed here; comparing again.', rerun: true };
 
 export async function runSync(ports: SyncPorts): Promise<SyncOutcome> {
   try {

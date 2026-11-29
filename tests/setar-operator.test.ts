@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { applyDecision, outstanding, previewDecision, requestStatus, resumeRequest, retryPublication } from '../scripts/setar-operator.mjs';
 import { copyFileSync } from 'node:fs';
-import { PublishFailed } from '../scripts/setar-archive-maintenance.mjs';
+import { applyMaintenance, planMaintenance, PublishFailed } from '../scripts/setar-archive-maintenance.mjs';
 import { formatAssetStem, parseAssetStem, scanToIndex } from '../scripts/scan-setar-classes.mjs';
 import SOURCE from './fixtures/setar-lifecycle-source.json' with { type: 'json' };
 
@@ -260,6 +260,16 @@ describe('the Setar operator', () => {
     // The correction made class 40's files agree with its roster, so the scanner
     // now attributes its demonstration: nothing is outstanding any more.
     expect((await cli('outstanding')).classes).toEqual([]);
+
+    // A LATER CHANGE MADE BY HAND (the runbook's route), its publication
+    // pending: resuming the confirmed correction is known, never a retry of
+    // the hand-made change it never saw — that one waits for its own retry.
+    const byHand = { kind: 'roster', session: 41, pieces: [NEW_PIECE, EBADI] };
+    git.mode.next = 'refuse';
+    expect((await applyMaintenance({ root, state, action: byHand, previewId: planMaintenance(root, byHand).id, publish: git.publish })).status).toBe('publish-failed');
+    const callsAtHand = git.calls.length;
+    const resumedOld = await resumeRequest({ root, state, publish: git.publish, requestId: 'req-2', previewId: fresh.id });
+    expect([resumedOld.resumed, resumedOld.state, git.calls.length - callsAtHand, requestStatus(state, {}).state]).toEqual(['already-known', 'superseded', 0, 'filed-unconfirmed']);
   });
 });
 

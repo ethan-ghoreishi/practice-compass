@@ -208,6 +208,31 @@ func questions(_ open: [String: Any]) -> [Question] {
   return out
 }
 
+/// What the NAS knows of the last change, whoever made it — asked before EVERY
+/// question, because the writer applies nothing over an unpublished or an
+/// unfinished change: those come first. True when questions may follow.
+func lastChangeSettled() -> Bool {
+  let status = op("status")
+  if failed(status) { return false }
+  switch status["state"] as? String {
+  case "not-established":
+    ask("Setar classes is not set up yet", "This Mac's configuration names a private state folder that is not established for this archive. Install the action again (setar-operator.sh install); nothing was changed.", ["OK"])
+    return false
+  case "interrupted":
+    offerRollback(status)
+    return false
+  case "filed-unconfirmed":
+    if ask("A change is waiting to be published", publicationLine(status), ["Finish publishing", "Not now"]) == 0 {
+      let r = op("retry", mutating: true)
+      if failed(r) { return false }
+      ask("Setar classes", publicationLine(r["publication"] as? [String: Any]), ["OK"])
+      return (r["publication"] as? [String: Any])?["state"] as? String == "confirmed"
+    }
+    return false
+  default: return true
+  }
+}
+
 func run() {
   // 1. A change whose answer never came back: inspect it before anything else.
   //    Only an answer ABOUT that request settles it — a refused handshake or a
@@ -226,31 +251,15 @@ func run() {
     default: ask("Your last change", publicationLine((r["publication"] as? [String: Any]) ?? r), ["OK"])
     }
   }
-  // 2. What the NAS knows of the last change, whoever made it.
-  let status = op("status")
-  if failed(status) { return }
-  switch status["state"] as? String {
-  case "not-established":
-    ask("Setar classes is not set up yet", "This Mac's configuration names a private state folder that is not established for this archive. Install the action again (setar-operator.sh install); nothing was changed.", ["OK"])
-    return
-  case "interrupted":
-    offerRollback(status)
-    return
-  case "filed-unconfirmed":
-    if ask("A change is waiting to be published", publicationLine(status), ["Finish publishing", "Not now"]) == 0 {
-      let r = op("retry", mutating: true)
-      if !failed(r) { ask("Setar classes", publicationLine(r["publication"] as? [String: Any]), ["OK"]) }
-    }
-    return
-  default: break
-  }
-  // 3. The classes' questions, one at a time — read AGAIN from the NAS after
+  // 2. The classes' questions, one at a time — read AGAIN from the NAS after
   //    every change, because an answer can move the premise of the next (a
   //    piece registered in one class is a roster question in another, never a
-  //    second registration). A question left for now stays left this visit.
+  //    second registration), and only while the last change is settled. A
+  //    question left for now stays left this visit.
   var leftForNow = Set<String>()
   var answered = 0
   while true {
+    guard lastChangeSettled() else { return }
     let open = op("outstanding")
     if failed(open) { return }
     guard let q = questions(open).first(where: { !leftForNow.contains($0.id) }) else {

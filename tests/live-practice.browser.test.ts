@@ -1087,6 +1087,26 @@ describe('live practice tools', () => {
         await page.getByRole('button', { name: 'End the plan' }).click();
         await page.getByRole('navigation', { name: 'Primary' }).waitFor();
 
+        // --- PLAN COMPLETE WITH CLOCK TIME AND NOTHING RECORDED: a block
+        // begun, played a minute and discarded, every row then skipped. The
+        // screen says where the time went — never that nothing was practised.
+        // The ended plan's preview is still what the screen shows: go elsewhere first, so arriving is observable.
+        await goTo(app, '/more');
+        await goTo(app, '/plan?minutes=15');
+        await page.getByRole('button', { name: /^Start plan|^Start without/, disabled: false }).click();
+        await page.getByRole('button', { name: 'End the plan' }).waitFor();
+        const discardedRun = (await persisted(app)).activePlan!;
+        await page.getByRole('button', { name: `Start ${discardedRun.segments[0].title}` }).click();
+        await page.getByRole('button', { name: 'Pause' }).waitFor();
+        await page.clock.runFor(60_000);
+        await page.getByRole('button', { name: 'Discard block' }).click();
+        await page.getByRole('button', { name: 'End the plan' }).waitFor();
+        for (const seg of discardedRun.segments) await page.getByRole('button', { name: `Skip ${seg.title}` }).first().click();
+        await page.getByText('Nothing from this plan was recorded — the session time above went into blocks that were skipped or discarded.', { exact: true }).waitFor();
+        await sessionLine(1, 0).waitFor();
+        await page.getByRole('button', { name: 'Done' }).click();
+        await page.getByRole('navigation', { name: 'Primary' }).waitFor();
+
         // --- ROUTINE PREVIEW: focus follows the very occurrence moved, though
         // two rows share its title; an order changed ONLY by moving rows (no
         // length, nothing removed) is exactly the order Start runs.

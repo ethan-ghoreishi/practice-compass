@@ -182,12 +182,17 @@ function publicationOf(state, journalId, settled) {
   return readdirSync(state).some((n) => n.endsWith(`-${journalId}`)) ? { state: 'superseded' } : null;
 }
 
-/** Before the journal is replaced, the request that made it keeps the outcome it reached. */
+/**
+ * Before the journal is replaced, the request that made it keeps the outcome
+ * it reached — a FINAL one only (the writer replaces nothing else): an
+ * unconfirmed state stored here would outlive the retry that settled it.
+ */
 function settleCurrent(state) {
   const j = recordedJournal(state);
-  if (!j) return;
+  const now = publicationStatus(state);
+  if (!j || !['confirmed', 'nothing-to-publish', 'rolled-back'].includes(now.state)) return;
   const all = readRequests(state);
-  for (const [id, r] of Object.entries(all)) if (r.journalId === j.id) recordRequest(state, id, { ...r, settled: publicationStatus(state) });
+  for (const [id, r] of Object.entries(all)) if (r.journalId === j.id) recordRequest(state, id, { ...r, settled: now });
 }
 
 /**
@@ -220,7 +225,9 @@ export async function resumeRequest({ root, state, publish, requestId, previewId
   const seen = requestStatus(state, { requestId, previewId });
   if (seen.state === 'interrupted') return { ...seen, resumed: 'interrupted' };
   if (!seen.applied) return { ...seen, resumed: 'not-applied' };
-  if (seen.state !== 'filed-unconfirmed') return { ...seen, resumed: 'already-known' };
+  // Only while the journal is still THIS request's own: the retry publishes whatever the journal holds.
+  const own = recordedJournal(state)?.id === (seen.request?.journalId ?? previewId);
+  if (seen.state !== 'filed-unconfirmed' || !own) return { ...seen, resumed: 'already-known' };
   const out = await retryPublication({ root, state, publish });
   return { ...out, request: seen.request, applied: true, resumed: out.publication.state === 'confirmed' ? 'recognised' : 'still-unconfirmed' };
 }

@@ -290,6 +290,12 @@ async function applyOutcome(outcome: Awaited<ReturnType<typeof runSync>>): Promi
       });
       break;
     case 'error':
+      // Another window moved the agreed copy mid-run: not a failure — the same request runs again.
+      if (outcome.rerun) {
+        rerunWanted = true;
+        setStatus({ phase: 'syncing', message: outcome.message, conflict: undefined });
+        break;
+      }
       // A run stopped by unfinished practice is WAITING, not broken.
       if (pendingDeferral) setStatus({ phase: 'deferred', message: pendingDeferral, conflict: undefined });
       else setStatus({ phase: 'error', message: outcome.message });
