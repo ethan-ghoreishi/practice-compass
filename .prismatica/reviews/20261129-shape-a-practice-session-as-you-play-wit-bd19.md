@@ -1,103 +1,89 @@
 ---
 id: 20261129-shape-a-practice-session-as-you-play-wit-bd19
 contractId: 20261129-shape-a-practice-session-as-you-play-wit-bd19
-patchId: 52f7fa46739ac16cb24cbde2875eabacfe167440
+patchId: e6d8d3545caa786a6228fbb4311a1dd43f8eea41
 reviewer: codex
 state: sealed
 verdict: request_changes
 findings:
-  - family: snapshot-write-authority
-    summary: Replacement and cleanup must preserve acknowledged work from every
-      window and use the durable state they were decided against.
-    counterexample: B persists an unfinished block. A still has the same generation
-      and locally idle state. A installs successfully and reopening loses B's
-      block. Reset and clear also separate the envelope write from byte erasure
-      and fencing.
-  - family: snapshot-content-and-completeness
-    summary: Every export, publication and losing archive must pair compatible bytes
-      with one database and report missing content accurately.
-    counterexample: The stale exporter labelled new same-id bytes with the old
-      filename and owner and returned missing=[]. Sync and pre-sync archive
-      discard missing-file information. State-only admission checks ID presence
-      even when the byte size contradicts the record.
   - family: sync-compares-complete-snapshots
-    summary: Both sides' attachment content must participate in the three-way
-      decision before either side wins.
-    counterexample: After a common OLD attachment, one device changes only its bytes
-      to NEW while the other changes a note. runSync returns pulled and replaces
-      NEW with OLD without asking. Reversing the sides allows an automatic push.
+    summary: Bind each sync decision to the local copy, agreed base and remote head
+      it compared.
+    counterexample: Window A captured OLD. B published NEW and advanced their shared
+      book. A then pushed OLD over NEW. Two first pushes also both succeeded
+      when the second device published between the empty-head read and
+      initialisation.
+  - family: snapshot-write-authority
+    summary: Apply the durable writer check to legacy first-load migration.
+    counterexample: After A read an empty envelope, B saved work and its writer
+      marker. A copied its old localStorage envelope directly into IndexedDB,
+      leaving B's marker beside A's old data.
+  - family: snapshot-content-and-completeness
+    summary: Reject contradictory incoming file sizes and report incomplete copies
+      through export, sync and restore.
+    counterexample: The full decoder accepted one byte for a five-byte score. Export
+      checks presence only. Two copies missing the same described file returned
+      in-sync and advanced the book. A missing-file archive is described as
+      restorable although import refuses it.
   - family: material-write-acknowledgement
-    summary: File and reference controls must acknowledge the intended durable
-      operation and retain newer input through failure or delay.
-    counterexample: A file blob succeeds and its metadata write fails, yet
-      addAttachment resolves and both pickers clear. Lesson recording entry also
-      clears before acknowledgement. In ReferenceEditor an earlier
-      acknowledgement clears a later draft, and retry persists whatever state is
-      current.
-  - family: session-controls-own-the-shown-occurrence
-    summary: Start, move, skip, remove and keyboard focus must act on the occurrence
-      shown to the musician.
-    counterexample: An unfitted reorder-only routine previews B,A and Start submits
-      A,B. A boundary-crossing Skip acts on B while A was displayed. Routine
-      Remove uses an index, plan Begin takes no expected key, duplicate routine
-      keys hydrate, and duplicate move labels focus another occurrence.
-  - family: session-time-discloses-missing-evidence
-    summary: Legacy or discarded elapsed time must stay measured or visibly partial,
-      including when no practice was recorded.
-    counterexample: A legacy row skipped after playing plus a pending four-minute
-      row yields zero spent, four left and partial=false. Deleting an actively
-      practised plan item also clears its clock without accounting for elapsed
-      time.
-  - family: review-date-provenance
-    summary: Show one next-practice answer and preserve uncertainty about who set a
-      legacy date.
-    counterexample: An automatic-mode item with a stored date and no source is
-      described as You chose that date. Review scheduling repeats the date
-      alongside Next practice. The named test checks only the stats grid for
-      duplication.
-  - family: class-file-identity-and-provenance
-    summary: A chosen file must retain its actual class and root, while a typed path
-      alone must not assert a choice.
-    counterexample: Picking the older of two classes sharing a path displays the
-      newer one. Typing the same path also claims a class choice, and a course
-      file can suppress a different archive-root pin with the same relative
-      path.
-  - family: legacy-reference-display
-    summary: Every new visible and accessible label must safely display retained
-      legacy references.
-    counterexample: The class-file picker prints a legacy credential-bearing URL
-      used as a recording title in both its row and its Use button name. The
-      named test covers the item list only.
-  - family: archive-decisions-reachable-and-preserving
-    summary: Finder and Refresh must expose each musical decision and preserve file
-      identity during a correction.
-    counterexample: Roster-only classes produce no Finder choice. Unnamed demos
-      offer only OK. Refresh groups by action across classes and does not name
-      the installed app. Correcting numbered demo part 2 drops its part and
-      multiple files can converge on the same destination.
+    summary: Bind pending files, references, retries and their acknowledgement to
+      the exact owner and operation.
+    counterexample: A failed score upload selected for lesson A retried on B after
+      changing selection. Deleting the owner during putBlob still acknowledged
+      an orphan attachment. Reference retry checks only the path, and lesson
+      link removal gives no failed-write feedback.
   - family: operator-outcome-and-recovery
-    summary: A missing Apply or Retry reply must stay unknown until inspected, and
-      reopening must recover the actual publication state.
-    counterexample: Swift reports Nothing was changed when a mutating SSH call loses
-      its reply. Reopening ignores interrupted or confirmed status, the CLI
-      reads only the journal, and the portable test expects unconfirmed after
-      its fake branch already holds the intended digest.
+    summary: Recover the outstanding request using its own journal identity and
+      publication outcome.
+    counterexample: Repeating confirmed A while B was pending returned A's hash with
+      B's pending publication. Resume can retry B. A legacy published journal
+      was reported pending. Swift can clear an unresolved request on a failed
+      resume handshake or overwrite it while continuing the old question list.
   - family: operator-compatible-release
-    summary: The installed and rehearsed launcher, NAS release and recovery journal
-      must be compatible before mutation.
-    counterexample: The installed launcher hash differs from HEAD and rejects the
-      documented publisher configuration. The installer and rollback switch only
-      the Mac app. An existing empty alternative state directory reports nothing
-      filed despite an outstanding operation in the original directory.
-  - family: audit-evidence-for-performance-changes
-    summary: The cache change needs the representative measurement required by the
-      contract.
-    counterexample: The audit records one-second renders but provides no
-      reproducible representative dataset or measured composition delay that
-      justified caching itemFiles. The route conformance test measures layout
-      and accessible controls.
-createdAt: 2026-11-29T13:41:26.069Z
-sealedAt: 2026-11-29T14:32:01.121Z
+    summary: Verify the publisher and journal are usable for this archive before
+      enabling changes.
+    counterexample: The installer accepts an omitted publisher but ships no fallback
+      runner. Apply can file a change that Retry cannot publish. The new-state
+      override also permits binding a folder already holding a different
+      archive's journal.
+  - family: class-file-identity-and-provenance
+    summary: Preserve which lesson the musician selected across later class changes.
+    counterexample: A and B held the same file on the same date. Choosing A produced
+      no origin. Removing A then displayed B as the chosen class in item and
+      practice material.
+  - family: legacy-reference-display
+    summary: Keep sign-ins out of visible and accessible reference labels while
+      preserving stored records.
+    counterexample: A descriptive title followed by a sign-in URL passed unchanged
+      into the picker and material rows. The lesson row and its Remove name also
+      print a URL-only legacy title directly.
+  - family: review-date-provenance
+    summary: Preserve unknown date ownership in every close explanation.
+    counterexample: An automatic item with tomorrow's date and no source produced
+      Your own date in both Working focused and Keep fresh whole close
+      summaries.
+  - family: session-controls-own-the-shown-occurrence
+    summary: Assign credit only to a demonstrably matching occurrence and preserve
+      keyboard focus after an allocation.
+    counterexample: Hydration accepted a block for B whose origin named A's pending
+      row, and the owner lookup credited A. A key assigned during legacy
+      hydration can create the same match. Giving all freed time removes the
+      keyboard-focused control without a return target in both previews.
+  - family: session-time-discloses-missing-evidence
+    summary: Distinguish clock time, recorded blocks and missing evidence on
+      completion screens.
+    counterexample: A plan with 180 seconds spent and zero recorded says nothing was
+      practised. Routine Finish displayed one item at the last render but saved
+      two when the tap crossed a boundary. A deleted binding was displayed as
+      recorded with no saved block.
+  - family: archive-decisions-reachable-and-preserving
+    summary: Refresh Finder's outstanding musical choices after a decision changes
+      their premise.
+    counterexample: A new piece appeared in two classes. After registering it in the
+      first, Finder still offered registration in the second. Choosing taught
+      there reaches a refusal directing the musician to a roster command.
+createdAt: 2026-11-29T19:09:39.760Z
+sealedAt: 2026-11-29T19:38:06.251Z
 ---
 
 # Review: Shape a practice session as you play, with simpler feedback and class material
@@ -111,7 +97,7 @@ sealedAt: 2026-11-29T14:32:01.121Z
 - **Contract:** 20261129-shape-a-practice-session-as-you-play-wit-bd19
 - **Issue:** https://github.com/ethan-ghoreishi/practice-compass/issues/64
 - **Risk tier:** heavy — auth, payments, saved data, schema/migrations — full checks, sealed review, a signed owner decision, and a tested rollback route
-- **Diff patch-id:** `52f7fa46739ac16cb24cbde2875eabacfe167440`
+- **Diff patch-id:** `e6d8d3545caa786a6228fbb4311a1dd43f8eea41`
 - **Computed by:** prismatica 0.13.0 · build sha256:20755b1b381377fd · installed package, not registry-verified
 
 ## The plan the owner approved
@@ -644,6 +630,82 @@ Remove two rows, give both releases to the same row, start it, reorder the tail 
 
 
 
+## Findings from the previous review
+
+```json
+[
+  {
+    "family": "snapshot-write-authority",
+    "summary": "Replacement and cleanup must preserve acknowledged work from every window and use the durable state they were decided against.",
+    "counterexample": "B persists an unfinished block. A still has the same generation and locally idle state. A installs successfully and reopening loses B's block. Reset and clear also separate the envelope write from byte erasure and fencing."
+  },
+  {
+    "family": "snapshot-content-and-completeness",
+    "summary": "Every export, publication and losing archive must pair compatible bytes with one database and report missing content accurately.",
+    "counterexample": "The stale exporter labelled new same-id bytes with the old filename and owner and returned missing=[]. Sync and pre-sync archive discard missing-file information. State-only admission checks ID presence even when the byte size contradicts the record."
+  },
+  {
+    "family": "sync-compares-complete-snapshots",
+    "summary": "Both sides' attachment content must participate in the three-way decision before either side wins.",
+    "counterexample": "After a common OLD attachment, one device changes only its bytes to NEW while the other changes a note. runSync returns pulled and replaces NEW with OLD without asking. Reversing the sides allows an automatic push."
+  },
+  {
+    "family": "material-write-acknowledgement",
+    "summary": "File and reference controls must acknowledge the intended durable operation and retain newer input through failure or delay.",
+    "counterexample": "A file blob succeeds and its metadata write fails, yet addAttachment resolves and both pickers clear. Lesson recording entry also clears before acknowledgement. In ReferenceEditor an earlier acknowledgement clears a later draft, and retry persists whatever state is current."
+  },
+  {
+    "family": "session-controls-own-the-shown-occurrence",
+    "summary": "Start, move, skip, remove and keyboard focus must act on the occurrence shown to the musician.",
+    "counterexample": "An unfitted reorder-only routine previews B,A and Start submits A,B. A boundary-crossing Skip acts on B while A was displayed. Routine Remove uses an index, plan Begin takes no expected key, duplicate routine keys hydrate, and duplicate move labels focus another occurrence."
+  },
+  {
+    "family": "session-time-discloses-missing-evidence",
+    "summary": "Legacy or discarded elapsed time must stay measured or visibly partial, including when no practice was recorded.",
+    "counterexample": "A legacy row skipped after playing plus a pending four-minute row yields zero spent, four left and partial=false. Deleting an actively practised plan item also clears its clock without accounting for elapsed time."
+  },
+  {
+    "family": "review-date-provenance",
+    "summary": "Show one next-practice answer and preserve uncertainty about who set a legacy date.",
+    "counterexample": "An automatic-mode item with a stored date and no source is described as You chose that date. Review scheduling repeats the date alongside Next practice. The named test checks only the stats grid for duplication."
+  },
+  {
+    "family": "class-file-identity-and-provenance",
+    "summary": "A chosen file must retain its actual class and root, while a typed path alone must not assert a choice.",
+    "counterexample": "Picking the older of two classes sharing a path displays the newer one. Typing the same path also claims a class choice, and a course file can suppress a different archive-root pin with the same relative path."
+  },
+  {
+    "family": "legacy-reference-display",
+    "summary": "Every new visible and accessible label must safely display retained legacy references.",
+    "counterexample": "The class-file picker prints a legacy credential-bearing URL used as a recording title in both its row and its Use button name. The named test covers the item list only."
+  },
+  {
+    "family": "archive-decisions-reachable-and-preserving",
+    "summary": "Finder and Refresh must expose each musical decision and preserve file identity during a correction.",
+    "counterexample": "Roster-only classes produce no Finder choice. Unnamed demos offer only OK. Refresh groups by action across classes and does not name the installed app. Correcting numbered demo part 2 drops its part and multiple files can converge on the same destination."
+  },
+  {
+    "family": "operator-outcome-and-recovery",
+    "summary": "A missing Apply or Retry reply must stay unknown until inspected, and reopening must recover the actual publication state.",
+    "counterexample": "Swift reports Nothing was changed when a mutating SSH call loses its reply. Reopening ignores interrupted or confirmed status, the CLI reads only the journal, and the portable test expects unconfirmed after its fake branch already holds the intended digest."
+  },
+  {
+    "family": "operator-compatible-release",
+    "summary": "The installed and rehearsed launcher, NAS release and recovery journal must be compatible before mutation.",
+    "counterexample": "The installed launcher hash differs from HEAD and rejects the documented publisher configuration. The installer and rollback switch only the Mac app. An existing empty alternative state directory reports nothing filed despite an outstanding operation in the original directory."
+  },
+  {
+    "family": "audit-evidence-for-performance-changes",
+    "summary": "The cache change needs the representative measurement required by the contract.",
+    "counterexample": "The audit records one-second renders but provides no reproducible representative dataset or measured composition delay that justified caching itemFiles. The route conformance test measures layout and accessible controls."
+  }
+]
+```
+
+Use committed evidence to identify the invariant and which consumers were fixed or checked clean.
+Follow references to earlier committed evidence when needed.
+Verify each prior finding's FAMILY across every consumer in the repository.
+Review the whole current patch, including behaviour outside those findings.
 
 ## Files in this diff
 
@@ -655,6 +717,7 @@ Remove two rows, give both releases to the same row, start it, reorder the tail 
 - docs/setar-archive.md
 - docs/setar-lesson-lifecycle.md
 - package-lock.json
+- scripts/scan-setar-classes.mjs
 - scripts/setar-operator.mjs
 - scripts/setar-operator.sh
 - scripts/setar-operator.swift
@@ -667,6 +730,8 @@ Remove two rows, give both releases to the same row, start it, reorder the tail 
 - src/components/SessionTime.tsx
 - src/components/direction.test.ts
 - src/components/ui.tsx
+- src/domain/courseSeed.test.ts
+- src/domain/itemFiles.test.ts
 - src/domain/itemFiles.ts
 - src/domain/plan.test.ts
 - src/domain/plan.ts
@@ -682,6 +747,7 @@ Remove two rows, give both releases to the same row, start it, reorder the tail 
 - src/pages/Settings.tsx
 - src/store/attachments.ts
 - src/store/backup.ts
+- src/store/githubSync.ts
 - src/store/idb.ts
 - src/store/sessionHelpers.ts
 - src/store/syncEngine.test.ts
@@ -738,7 +804,7 @@ Remove two rows, give both releases to the same row, start it, reorder the tail 
 - **practise-todays-recommendation** — touched via src/pages/ActiveBlock.tsx, src/pages/CloseBlock.tsx, src/store/useStore.ts, src/domain/practiceSessionModel.ts
 - **prepare-for-the-next-class** — touched via src/pages/Lessons.tsx, src/pages/CloseBlock.tsx, src/pages/ActiveBlock.tsx, src/pages/RoutineRunner.tsx
 - **run-a-session-plan** — touched via src/pages/SessionPlan.tsx, src/pages/ActiveBlock.tsx, src/domain/plan.ts, src/store/useStore.ts, src/components/ui.tsx
-- **sync-devices-via-github** — touched via src/store/syncEngine.ts, src/pages/Settings.tsx
+- **sync-devices-via-github** — touched via src/store/syncEngine.ts, src/store/githubSync.ts, src/pages/Settings.tsx
 - **work-a-pathway-stage** — touched via src/pages/RoutineRunner.tsx, src/domain/routines.ts, src/store/useStore.ts
 
 **Possibly affected (shares a mechanic with a detected flow):**
