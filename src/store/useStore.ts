@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { clearBlobs, deleteBlob, idbStorage, storageSettled, storageWasEmpty } from './idb';
+import { deleteBlob, eraseBlobs, idbStorage, installCommitting, storageSettled, storageWasEmpty } from './idb';
 import { dropNoteDraft, heldNoteDrafts, holdNoteDraft, notesHydrated, notesLanded, notesWritten } from './notesDrafts';
 import { withRevision } from './revision';
 import { primePracticeSound } from '../components/practiceCue';
@@ -739,6 +739,19 @@ function identityRefusal(db: PracticeDB): string | null {
  * right after it is this write's own acknowledgement.
  */
 const jsonStorage = createJSONStorage(() => idbStorage)!;
+
+/**
+ * Delete attachment bytes only once the write that dropped their records has
+ * LANDED — called right after that `set()`, so `storageSettled()` is its own
+ * write. A failed write keeps the bytes the on-disk records still describe.
+ */
+function deleteBlobsOnceLanded(ids: ID[]): void {
+  if (ids.length === 0) return;
+  void storageSettled().then(
+    () => Promise.all(ids.map((id) => deleteBlob(id).catch(() => undefined))),
+    () => undefined,
+  );
+}
 const landingStorage: typeof jsonStorage = {
   ...jsonStorage,
   setItem: (name, value) => {
@@ -942,7 +955,6 @@ export const useStore = create<StoreState>()(
         // ownerId alone is not a lesson id — an item can share it — so only
         // an attachment whose ownerType is ALSO 'lesson' is this lesson's own.
         const owned = get().db.attachments.filter((a) => a.ownerType === 'lesson' && a.ownerId === id);
-        for (const a of owned) void deleteBlob(a.id);
         set((s) => ({
           db: {
             ...s.db,
@@ -966,6 +978,8 @@ export const useStore = create<StoreState>()(
               : s.db.archiveSources,
           },
         }));
+        // Bytes go only once the record that named them is gone on disk.
+        deleteBlobsOnceLanded(owned.map((a) => a.id));
       },
 
       linkItemToLesson: (lessonId, itemId) => {
@@ -1247,7 +1261,6 @@ export const useStore = create<StoreState>()(
         // ownerId alone is not an item id — a lesson can share it — so only
         // an attachment owned by THIS item (ownerType 'item' too) is deleted.
         const owned = itemOwnedAttachments(get().db.attachments, id);
-        for (const a of owned) void deleteBlob(a.id);
         const now = new Date();
         const itemSource = get().db.items.find((i) => i.id === id)?.source;
         set((s) => ({
@@ -1283,6 +1296,7 @@ export const useStore = create<StoreState>()(
           },
           active: s.active?.itemId === id ? null : s.active,
         }));
+        deleteBlobsOnceLanded(owned.map((a) => a.id));
       },
 
       linkReference: (pathwayId, refId, itemId) => {
@@ -1773,8 +1787,9 @@ export const useStore = create<StoreState>()(
         // here, so this one guard is what keeps only one practice clock
         // ticking at a time. The caller must resolve the existing one first
         // (finish/discard/resume it) — same rule startRoutineRun applies in
-        // the other direction.
-        if (active || activeRoutine) return;
+        // the other direction. Nor in the instant an install is committing a
+        // replacement database: that start would belong to the copy going away.
+        if (active || activeRoutine || installCommitting()) return;
         const now = new Date();
         set({
           active: {
@@ -2394,7 +2409,7 @@ export const useStore = create<StoreState>()(
         // still navigates, so the owner lands on the clock that is actually
         // running and resolves it — the same deterministic way out every other
         // page gives them.
-        if (activeRoutine) return;
+        if (activeRoutine || installCommitting()) return;
         const at = nowISO();
         set({
           activeRoutine: {
@@ -2532,14 +2547,18 @@ export const useStore = create<StoreState>()(
         set((s) => installDatabase({ db: validateDB(raw), sessionInstrumentId: s.sessionInstrumentId }));
       },
 
+      // Deliberate erasure: the emptied database first, then — only once it
+      // has LANDED — the bytes, with older windows fenced off. Clearing the
+      // bytes first left the old database describing files a failed write
+      // had already destroyed.
       resetDemo: () => {
-        void clearBlobs();
         set((s) => installDatabase({ db: createSeedDB(), sessionInstrumentId: s.sessionInstrumentId }));
+        void storageSettled().then(eraseBlobs, () => undefined);
       },
 
       clearAll: () => {
-        void clearBlobs();
         set((s) => installDatabase({ db: emptyDB(), sessionInstrumentId: s.sessionInstrumentId }));
+        void storageSettled().then(eraseBlobs, () => undefined);
       },
     })),
     {

@@ -1,5 +1,5 @@
-import { decideReplacement, mediaRoot, nowISO, parseImport, SCHEMA_VERSION } from '../domain';
-import { allBlobs, heldBlobIds, replaceAllBlobs, type AttachmentBlob } from './idb';
+import { decideReplacement, installDatabase, mediaRoot, nowISO, parseImport, SCHEMA_VERSION } from '../domain';
+import { allBlobs, installSnapshot, type AttachmentBlob } from './idb';
 import { useHydrationStatus, useStore } from './useStore';
 
 // ---------------------------------------------------------------------------
@@ -148,9 +148,16 @@ export function lastModifiedOf(db: ReturnType<typeof useStore.getState>['db']): 
  * structurally, the same way `installDatabase` protects its own — the revision
  * cannot be read from anywhere but the statement that reads the database.
  */
-export async function buildFullBackupWithRev(now: Date = new Date()): Promise<{ text: string; rev: number }> {
-  const { db, rev } = useStore.getState();
-  const blobs = await allBlobs();
+export async function buildFullBackupWithRev(now: Date = new Date()): Promise<{ text: string; rev: number; missing: string[] }> {
+  // The records and the bytes are read as ONE consistent copy: an attachment
+  // added or removed while the bytes were being read moved `rev`, so read
+  // again rather than pair a database with bytes from another moment.
+  let { db, rev } = useStore.getState();
+  let blobs = await allBlobs();
+  for (let tries = 0; tries < 3 && useStore.getState().rev !== rev; tries++) {
+    ({ db, rev } = useStore.getState());
+    blobs = await allBlobs();
+  }
   // THE EXPORT IS DERIVED FROM THE CANONICAL METADATA, NOT FROM WHATEVER BYTES
   // THIS DEVICE HAPPENS TO HOLD — so a backup this app writes is always one its
   // own importer accepts.
@@ -204,12 +211,20 @@ export async function buildFullBackupWithRev(now: Date = new Date()): Promise<{ 
       files,
     }),
     rev,
+    // Described files this device holds no bytes for: the backup is NOT complete, and says so.
+    missing: db.attachments.filter((a) => !held.has(a.id)).map((a) => a.name || a.id),
   };
 }
 
 /** The backup text alone, for the callers that never install it back. */
 export async function buildFullBackup(now: Date = new Date()): Promise<string> {
   return (await buildFullBackupWithRev(now)).text;
+}
+
+/** The backup text and the files it could not carry, for the export the owner keeps. */
+export async function buildFullBackupReport(now: Date = new Date()): Promise<{ text: string; missing: string[] }> {
+  const { text, missing } = await buildFullBackupWithRev(now);
+  return { text, missing };
 }
 
 /** Peek at a backup's provenance without importing it. */
@@ -274,29 +289,29 @@ function replacementRefusal(intent: 'automatic' | 'deliberate', decidedFromRev: 
 }
 
 /**
- * Import a full backup. Decodes every file BEFORE touching any existing data —
- * a single corrupt file aborts the whole import with nothing changed, rather
- * than clearing existing blobs and silently losing the ones that fail to
- * decode. Once every file decodes cleanly, the blob replacement runs as one
- * IndexedDB transaction (`replaceAllBlobs`) and only then does the JSON `db`
- * get swapped — so a mid-write failure can never leave attachment metadata
- * pointing at blobs that no longer exist.
+ * Import a full backup. Decodes and validates EVERYTHING before storage is
+ * touched, then installs the database and its files as ONE IndexedDB
+ * transaction (`installSnapshot`): storage afterwards holds the old copy or the
+ * new one, never old metadata over new bytes or the reverse — including a
+ * same-id file whose bytes differ, and a local file the backup does not carry.
  *
  * A `files` key that is ENTIRELY ABSENT (not just an empty array) means this
  * isn't a full backup — e.g. a bare state-only export, or a hand-edited file.
  * That case must never be read as "zero attachments" and wipe every existing
- * blob to match; existing blobs are left untouched. A present `files: []` IS
- * treated as a real full backup with no attachments, and does replace (that's
- * the whole point of restoring to a snapshot).
+ * blob to match; existing blobs are left untouched, and every attachment it
+ * describes must already have bytes on this device. A present `files: []` IS
+ * a real full backup with no attachments, and does replace (that's the whole
+ * point of restoring to a snapshot).
  *
  * This is the chokepoint for every INBOUND replacement — manual import, a sync
- * pull, conflict-keep-remote, and archive restore all arrive here — so it is
- * where local practice is protected. The refusal is the FIRST thing this
- * function does, before the JSON is even parsed: `replaceAllBlobs` below
- * destroys every attachment blob, so a check placed after it would return
- * "nothing was changed" having already wiped them. It is ALSO the last thing
- * before `importDB`, because that first check does not span the whole call —
- * see the comment at the install itself.
+ * pull, conflict-keep-remote, archive restore and cold-start recovery all
+ * arrive here — so it is where local practice is protected. The refusal is
+ * checked FIRST, before the JSON is even parsed, and AGAIN inside the install
+ * transaction immediately before the state is written: a block started, a
+ * block finished or an edit made while the install was preparing refuses the
+ * whole install, and the transaction rolls every byte back. In-memory state
+ * changes only once the transaction has committed, so what the screen says
+ * landed is what reopening this device shows.
  *
  * `decidedFromRev` is the local revision this replacement was decided against.
  * A sync pull passes the revision of the snapshot it actually compared, so the
@@ -333,63 +348,29 @@ export async function importFullBackup(
   if (!decoded.ok) return { ok: false, error: decoded.error };
   const { isFullBackup, rows } = decoded;
 
-  // THE SAME INVARIANT, AT THE OTHER DOOR: after any install, every attachment
-  // this database describes has bytes on this device.
-  //
-  // `decodeBackupFiles` enforces it for a full backup (metadata with no bytes
-  // is refused). A state-only file carries no bytes at all, so it cannot prove
-  // anything — and left unchecked it is the ONE door that can install metadata
-  // for files this device does not hold. That state is a one-way trap rather
-  // than a cosmetic flaw: `buildFullBackupWithRev` carries bytes for exactly the
-  // attachments `data` describes and can only OMIT one whose blob it cannot
-  // find, so the very next full export describes a file it does not contain —
-  // refused by this device's own import, and refused by every other device a
-  // sync publishes it to, permanently. Refusing here instead leaves the local bytes and the local
-  // database exactly as they were and says which file is missing, which is the
-  // one moment the owner can still do something about it.
-  if (!isFullBackup && validated.db.attachments.length > 0) {
-    const held = await heldBlobIds();
-    const absent = validated.db.attachments.find((a) => !held.has(a.id));
-    if (absent) {
-      return {
-        ok: false,
-        error: `That file describes an attachment ("${absent.name || absent.id}") whose contents are not in it and not on this device — import the full backup that carries the file. Nothing was changed.`,
-      };
-    }
-  }
-
-  try {
-    // Only touch attachment blobs for a genuine full backup (files array
-    // present, however short). A file with no `files` key at all leaves
-    // today's attachments exactly as they are.
-    if (isFullBackup) await replaceAllBlobs(rows);
-  } catch (e) {
-    return { ok: false, error: `Could not write attachment files (${e instanceof Error ? e.message : 'unknown error'}) — nothing was changed.` };
-  }
-
-  // Checked AGAIN, in the same synchronous tick as the install — ONE call
-  // answering BOTH reasons, so no await can ever be slipped between them. The
-  // check at the top of this function cannot cover the whole call:
-  // `replaceAllBlobs` above yields to the event loop, so during that
-  // transaction a tap can start a block or a routine (which `importDB` would
-  // null) — or start one AND FINISH it, which leaves no session for presence
-  // to see while the recorded block sits in a `db` the incoming snapshot is
-  // about to overwrite, held by no archive. The revision comparison is what
-  // catches that second case. Nothing awaits between here and the install, so
-  // this one is genuinely the last word. The blobs are already written by this
-  // point, so the refusal says that plainly rather than claiming nothing
-  // changed; the message still names the blocking session when there is one
-  // (ac-8), the practice is intact, and re-running the same import afterwards
-  // finishes the job.
-  const late = replacementRefusal(intent, decidedFromRev);
-  if (late) {
-    if (!isFullBackup) return late;
-    // Say what actually happened; do NOT instruct a manual re-run, because a
-    // deferral reaching here is an automatic sync that re-runs itself.
-    return { ...late, error: `${late.error} (Your attachment files had already been replaced from the backup — the data itself was not. The next attempt finishes the job.)` };
-  }
-
-  useStore.getState().importDB(parsed);
+  let deferred = false;
+  const installed = await installSnapshot({
+    blobs: isFullBackup ? rows : null,
+    // THE SAME INVARIANT, AT THE OTHER DOOR: after any install, every
+    // attachment this database describes has bytes on this device. A
+    // state-only file carries none, so it is checked against what this device
+    // holds — inside the install, so a deletion meanwhile cannot slip past it.
+    requireHeld: isFullBackup ? [] : validated.db.attachments.map((a) => ({ id: a.id, name: a.name })),
+    lastCheck: () => {
+      const late = replacementRefusal(intent, decidedFromRev);
+      deferred = !!late?.deferred;
+      return late?.error ?? null;
+    },
+    // Exactly what the persist middleware will write for the installed state.
+    envelope: () => {
+      const s = useStore.getState();
+      const { partialize, version } = useStore.persist.getOptions();
+      const next = { ...s, ...installDatabase({ db: validated.db, sessionInstrumentId: s.sessionInstrumentId }), rev: s.rev + 1 };
+      return JSON.stringify({ state: partialize ? partialize(next) : next, version });
+    },
+    onCommitted: () => useStore.getState().importDB(validated.db),
+  });
+  if (!installed.ok) return { ok: false, error: installed.error, ...(installed.kind === 'refused' && deferred ? { deferred: true } : {}) };
   return { ok: true, fileCount: rows.length };
 }
 

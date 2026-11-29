@@ -1,0 +1,304 @@
+import { describe, expect, it } from 'vitest';
+import type { Page } from 'playwright';
+import {
+  exportBackup,
+  goTo,
+  importBackup,
+  importOutcome,
+  openPracticeApp,
+  openSettings,
+  persistedUntil,
+  readPersistedState,
+  reload,
+  type PracticeApp,
+} from './practiceBrowser';
+import { createItem, emptyDB, SCHEMA_VERSION } from '../src/domain';
+
+// ---------------------------------------------------------------------------
+// ac-12 — one commit boundary for a whole-database install. Real Chromium
+// IndexedDB, synthetic bytes only. A whole replacement commits its database
+// envelope AND its files in ONE transaction, so every outcome below leaves the
+// old copy or the new one — read back from storage itself, byte for byte —
+// never old records over new bytes, or the reverse.
+//
+// HOLD: the fixture opens its OWN readwrite transaction over the app's two
+// stores. IndexedDB queues every later overlapping transaction behind it, so
+// the app's install waits — deterministically — while the journey taps; the
+// page tells the journey when the install has been queued (a promise, never a
+// poll). Faults are injected at the durable boundary itself: the envelope
+// write throws the browser's own quota error, or the page reloads the instant
+// the install commits.
+// ---------------------------------------------------------------------------
+
+const CLOCK = new Date('2026-11-29T09:00:00');
+const T = CLOCK.toISOString();
+const SETAR = 'inst-setar';
+const I1 = 'item-score';
+const I1_TITLE = 'Synthetic score item';
+const I2_TITLE = 'Incoming-only item';
+const I3_TITLE = 'Second incoming item';
+
+/** Same id, same name, same size and type — and different bytes. */
+const LOCAL_X = 'LOCAL-ONLY-BYTES';
+const LOCAL_Y = 'Y-BYTES-ORIGINAL';
+const INCOMING_Y = 'Y-BYTES-INCOMING';
+const SECOND_Y = 'Y-BYTES-SECOND!!';
+
+const FIXTURE = `(() => {
+  const open = IDBDatabase.prototype.transaction;
+  const put = IDBObjectStore.prototype.put;
+  const pc = { release: false, failEnvelope: false, crashAfterCommit: false, onQueued: null };
+  window.__pc = pc;
+  pc.hold = () => new Promise((resolve, reject) => {
+    pc.release = false;
+    const req = indexedDB.open('practice-compass');
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      const tx = open.call(db, ['attachments', 'kv'], 'readwrite');
+      const store = tx.objectStore('kv');
+      const spin = () => { if (!pc.release) store.count().onsuccess = spin; };
+      spin();
+      tx.oncomplete = () => db.close();
+      resolve(true);
+    };
+  });
+  pc.nextInstall = () => new Promise((resolve) => { pc.onQueued = resolve; });
+  IDBDatabase.prototype.transaction = function (stores, mode, options) {
+    const tx = open.call(this, stores, mode, options);
+    const names = [...tx.objectStoreNames];
+    if (mode === 'readwrite' && names.length === 2 && names.includes('kv') && names.includes('attachments')) {
+      if (pc.onQueued) { const done = pc.onQueued; pc.onQueued = null; done(true); }
+      if (pc.crashAfterCommit) { pc.crashAfterCommit = false; tx.addEventListener('complete', () => location.reload()); }
+    }
+    return tx;
+  };
+  IDBObjectStore.prototype.put = function (value, key) {
+    if (pc.failEnvelope && this.name === 'kv' && value && value.key === 'practice-compass' && this.transaction.objectStoreNames.length === 2) {
+      pc.failEnvelope = false;
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    }
+    return key === undefined ? put.call(this, value) : put.call(this, value, key);
+  };
+})();`;
+
+type Pc = { hold(): Promise<boolean>; nextInstall(): Promise<boolean>; release: boolean; failEnvelope: boolean; crashAfterCommit: boolean };
+const fixture = () => (window as unknown as { __pc: Pc }).__pc;
+const hold = (page: Page) => page.evaluate(`(${fixture})().hold()`);
+const nextInstall = (page: Page) => page.evaluate(`(${fixture})().nextInstall()`);
+const arm = (page: Page, flag: 'release' | 'failEnvelope' | 'crashAfterCommit') => page.evaluate(`void ((${fixture})()[${JSON.stringify(flag)}] = true)`);
+const release = (page: Page) => arm(page, 'release');
+
+const b64 = (text: string) => Buffer.from(text, 'utf8').toString('base64');
+const meta = (id: string, name: string, text: string) => ({ id, ownerType: 'item', ownerId: I1, name, mime: 'application/pdf', size: text.length, kind: 'pdf', createdAt: T });
+const file = (id: string, name: string, text: string) => ({ id, ownerId: I1, mime: 'application/pdf', name, data: b64(text) });
+const item = (id: string, title: string) => ({
+  ...createItem({ instrumentId: SETAR, title, itemType: 'technique', status: 'usable', importance: 3, difficulty: 3 }, CLOCK),
+  id,
+});
+function backup(items: object[], attachments: object[], files: object[]): string {
+  const data = {
+    ...emptyDB(),
+    instruments: [{ id: SETAR, name: 'Setar', family: 'Persian', active: true, createdAt: T, updatedAt: T }],
+    items,
+    attachments,
+  };
+  return JSON.stringify({ app: 'practice-compass', schemaVersion: SCHEMA_VERSION, exportedAt: T, data, files });
+}
+const LOCAL = backup([item(I1, I1_TITLE)], [meta('X', 'local-only.pdf', LOCAL_X), meta('Y', 'shared.pdf', LOCAL_Y)], [file('X', 'local-only.pdf', LOCAL_X), file('Y', 'shared.pdf', LOCAL_Y)]);
+const INCOMING = backup([item(I1, I1_TITLE), item('item-2', I2_TITLE)], [meta('Y', 'shared.pdf', INCOMING_Y)], [file('Y', 'shared.pdf', INCOMING_Y)]);
+const SECOND = backup([item(I1, I1_TITLE), item('item-3', I3_TITLE)], [meta('Y', 'shared.pdf', SECOND_Y)], [file('Y', 'shared.pdf', SECOND_Y)]);
+
+/** Every attachment's actual bytes, read from IndexedDB's own store. */
+const bytes = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<Record<string, string>>((resolve, reject) => {
+        const req = indexedDB.open('practice-compass');
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result;
+          const all = db.transaction('attachments', 'readonly').objectStore('attachments').getAll();
+          all.onsuccess = async () => {
+            db.close();
+            const out: Record<string, string> = {};
+            for (const row of all.result as { id: string; blob: Blob }[]) out[row.id] = await row.blob.text();
+            resolve(out);
+          };
+          all.onerror = () => reject(all.error);
+        };
+      }),
+  );
+type Persisted = { db: { items: { id: string }[]; attachments: { id: string }[]; blocks: unknown[] }; active: { itemId: string } | null };
+const stored = async (app: PracticeApp) => {
+  const s = (await readPersistedState(app)).state as Persisted;
+  return { items: s.db.items.map((i) => i.id), attachments: s.db.attachments.map((a) => a.id), blocks: s.db.blocks.length, active: s.active?.itemId ?? null };
+};
+/** A complete export carries exactly the files its records describe, with these bytes. */
+const exported = (text: string) => {
+  const parsed = JSON.parse(text) as { data: { attachments: { id: string }[] }; files: { id: string; data: string }[] };
+  return {
+    described: parsed.data.attachments.map((a) => a.id),
+    files: Object.fromEntries(parsed.files.map((f) => [f.id, Buffer.from(f.data, 'base64').toString('utf8')])),
+  };
+};
+/** Choose a backup file in Settings and return at once: the install runs on while the journey acts. */
+async function chooseBackup(page: Page, name: string, json: string) {
+  await page.getByLabel('Import backup file').setInputFiles({ name, mimeType: 'application/json', buffer: Buffer.from(json, 'utf8') });
+}
+
+describe('snapshot installs', () => {
+  it('a refused or interrupted snapshot install preserves the matching database and attachment bytes', async () => {
+    const app = await openPracticeApp({ now: CLOCK, initScript: FIXTURE });
+    const { page } = app;
+    const second: { page?: Page; errors: Error[] } = { errors: [] };
+    try {
+      await importBackup(app, 'local.json', LOCAL);
+      expect(await importOutcome(app)).toBe('Imported (2 files).');
+      await reload(app);
+      const LOCAL_BYTES = { X: LOCAL_X, Y: LOCAL_Y };
+      expect(await bytes(page)).toEqual(LOCAL_BYTES);
+
+      // 1. PRACTICE STARTS while the install waits: the install refuses as a
+      //    whole — the old-only file and the same-id file keep their bytes,
+      //    the records stay, and the block is there.
+      await openSettings(app);
+      await hold(page);
+      const queued1 = nextInstall(page);
+      await chooseBackup(page, 'incoming.json', INCOMING);
+      await queued1;
+      await goTo(app, `/items/${I1}`, { arrival: I1_TITLE });
+      await page.getByRole('button', { name: 'Start a block' }).click();
+      await page.getByRole('button', { name: 'Finish' }).waitFor();
+      await release(page);
+      await persistedUntil(app, (s) => (s.state as Persisted).active?.itemId ?? '', (id) => id === I1);
+      expect(await bytes(page)).toEqual(LOCAL_BYTES);
+      expect(await stored(app)).toEqual({ items: [I1], attachments: ['X', 'Y'], blocks: 0, active: I1 });
+      // The next export is complete: every described file, with its own bytes.
+      expect(exported(await exportBackup(app))).toEqual({ described: ['X', 'Y'], files: LOCAL_BYTES });
+      await goTo(app, '/active');
+      await page.getByRole('button', { name: 'Discard block' }).click();
+      await persistedUntil(app, (s) => ((s.state as Persisted).active === null ? 'gone' : 'open'), (v) => v === 'gone');
+
+      // 2. A BLOCK STARTED AND SAVED while it waits (an edit landed): refused
+      //    the same way, and the saved block is kept.
+      await openSettings(app);
+      await hold(page);
+      const queued2 = nextInstall(page);
+      await chooseBackup(page, 'incoming.json', INCOMING);
+      await queued2;
+      await goTo(app, `/items/${I1}`, { arrival: I1_TITLE });
+      await page.getByRole('button', { name: 'Start a block' }).click();
+      await page.getByRole('button', { name: 'Finish' }).click();
+      await page.getByRole('button', { name: 'Save without a result' }).click();
+      await page.getByRole('navigation', { name: 'Primary' }).waitFor();
+      await release(page);
+      await persistedUntil(app, (s) => (s.state as Persisted).db.blocks.length, (n) => n === 1);
+      expect(await bytes(page)).toEqual(LOCAL_BYTES);
+      expect(await stored(app)).toEqual({ items: [I1], attachments: ['X', 'Y'], blocks: 1, active: null });
+
+      // A second window, open before the replacement below: it will be stale.
+      const page2 = await page.context().newPage();
+      second.page = page2;
+      page2.on('dialog', (d) => void d.accept().catch(() => {}));
+      page2.on('pageerror', (e) => second.errors.push(e));
+      await page2.goto(app.origin);
+      await page2.getByRole('navigation', { name: 'Primary' }).waitFor();
+      const app2 = { ...app, page: page2 } as PracticeApp;
+
+      // 3. THE DISK REFUSES the envelope write (its own quota error): nothing
+      //    changed at all. Retried once, the same file installs completely —
+      //    the full backup's declared set, so the old-only file is gone and the
+      //    same-id file holds the incoming bytes.
+      await openSettings(app);
+      await arm(page, 'failEnvelope');
+      await chooseBackup(page, 'incoming.json', INCOMING);
+      await page.getByText('Import failed: This device could not save the incoming copy (', { exact: false }).waitFor();
+      expect(await importOutcome(app)).toContain('— nothing was changed.');
+      expect(await bytes(page)).toEqual(LOCAL_BYTES);
+      expect(await stored(app)).toEqual({ items: [I1], attachments: ['X', 'Y'], blocks: 1, active: null });
+      await chooseBackup(page, 'incoming.json', INCOMING);
+      await page.getByText('Imported (1 file).', { exact: true }).waitFor();
+      expect(await bytes(page)).toEqual({ Y: INCOMING_Y });
+      expect(await stored(app)).toEqual({ items: [I1, 'item-2'], attachments: ['Y'], blocks: 0, active: null });
+      expect(exported(await exportBackup(app))).toEqual({ described: ['Y'], files: { Y: INCOMING_Y } });
+
+      // 4. THE STALE WINDOW still shows the old copy. Its ordinary saves are
+      //    refused at the storage boundary: removing the old-only file cannot
+      //    write its obsolete records back, removing the same-id file cannot
+      //    delete the new bytes, and the window says so.
+      await goTo(app2, `/items/${I1}`, { arrival: I1_TITLE });
+      await page2.getByRole('button', { name: 'Remove local-only.pdf' }).click();
+      await page2.getByRole('alert').filter({ hasText: 'Another window replaced this app’s data after this one opened.' }).waitFor();
+      await page2.getByRole('button', { name: 'Remove shared.pdf' }).click();
+      await page2.getByText('“shared.pdf” was not removed on this device — its file is kept.', { exact: false }).waitFor();
+      expect(await bytes(page)).toEqual({ Y: INCOMING_Y });
+      expect(await stored(app)).toEqual({ items: [I1, 'item-2'], attachments: ['Y'], blocks: 0, active: null });
+      // Reloading it is the way on: it opens on the current copy.
+      await page2.getByRole('button', { name: 'Reload this window' }).click();
+      await page2.getByRole('navigation', { name: 'Primary' }).waitFor();
+      await goTo(app2, '/items/item-2', { arrival: I2_TITLE });
+
+      // 5. COMPETING INSTALLS from two windows: the first commits; the second,
+      //    decided against the copy the first replaced, is refused whole.
+      await openSettings(app);
+      await openSettings(app2);
+      await hold(page);
+      const queued3 = nextInstall(page);
+      await chooseBackup(page, 'second.json', SECOND);
+      await queued3;
+      const queued4 = nextInstall(page2);
+      await chooseBackup(page2, 'local.json', LOCAL);
+      await queued4;
+      await release(page);
+      await persistedUntil(app, (s) => (s.state as Persisted).db.items.map((i) => i.id).join(','), (ids) => ids === `${I1},item-3`);
+      await page2.getByText('Import failed: Another window replaced this app’s data after this one opened', { exact: false }).waitFor();
+      expect(await bytes(page)).toEqual({ Y: SECOND_Y });
+      expect(await stored(app)).toEqual({ items: [I1, 'item-3'], attachments: ['Y'], blocks: 0, active: null });
+
+      // 6. CLOSED BEFORE THE COMMIT: the window holding the queued install goes
+      //    away; the copy that reopens is the last one committed, whole.
+      await page2.reload();
+      await page2.getByRole('navigation', { name: 'Primary' }).waitFor();
+      await openSettings(app2);
+      await hold(page);
+      const queued5 = nextInstall(page2);
+      await chooseBackup(page2, 'incoming.json', INCOMING);
+      await queued5;
+      await page2.close();
+      second.page = undefined;
+      await release(page);
+      await reload(app);
+      expect(await bytes(page)).toEqual({ Y: SECOND_Y });
+      expect(await stored(app)).toEqual({ items: [I1, 'item-3'], attachments: ['Y'], blocks: 0, active: null });
+      //    CLOSED AFTER THE COMMIT, before the screen heard back: reopening
+      //    shows the committed copy, records and bytes together.
+      await openSettings(app);
+      await arm(page, 'crashAfterCommit');
+      const reopened = page.waitForEvent('load');
+      await chooseBackup(page, 'incoming.json', INCOMING);
+      await reopened;
+      await page.getByRole('navigation', { name: 'Primary' }).waitFor();
+      expect(await bytes(page)).toEqual({ Y: INCOMING_Y });
+      expect(await stored(app)).toEqual({ items: [I1, 'item-2'], attachments: ['Y'], blocks: 0, active: null });
+
+      // 7. AN EXPORT OVERLAPPING A FILE REMOVAL is one consistent copy: the
+      //    records it describes and the bytes it carries agree.
+      await openSettings(app);
+      await hold(page);
+      const download = page.waitForEvent('download');
+      await page.getByRole('button', { name: /Export backup/ }).click();
+      await goTo(app, `/items/${I1}`, { arrival: I1_TITLE });
+      await page.getByRole('button', { name: 'Remove shared.pdf' }).click();
+      await release(page);
+      const exportedDuring = exported(await (await import('node:fs/promises')).readFile((await (await download).path())!, 'utf8'));
+      expect(exportedDuring).toEqual({ described: [], files: {} });
+      await persistedUntil(app, (s) => (s.state as Persisted).db.attachments.length, (n) => n === 0);
+      expect(app.pageErrors.map((e) => e.message)).toEqual([]);
+      expect(second.errors.map((e) => e.message)).toEqual([]);
+    } finally {
+      await second.page?.close();
+      await app.close();
+    }
+  }, 300_000);
+});

@@ -1,8 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { hasUnfinishedPractice } from '../domain';
 import { useStore } from '../store/useStore';
 import { useSyncStatus } from '../store/githubSync';
+import { isStaleWindow, onStaleWindow } from '../store/idb';
 import { useViewportGuard } from './useViewportGuard';
 import { offerShownOn, reloadToUpdate, useAppUpdate } from './appUpdate';
 import {
@@ -90,11 +91,33 @@ export default function Layout() {
 
       <main className="main" ref={mainRef}>
         <div className={`main-inner${pageWidthClass(location.pathname)}`}>
+          <StaleWindowNotice />
           <LayoutUpdateBanner pathname={location.pathname} />
           <SyncNotice pathname={location.pathname} />
           <Outlet />
         </div>
       </main>
+    </div>
+  );
+}
+
+/**
+ * Another window of this app replaced the data after this one opened: this
+ * window's copy is obsolete, and storage refuses its writes so it can never
+ * overwrite the new one. Said plainly, everywhere, with the one way on — and
+ * only a tap reloads.
+ */
+function StaleWindowNotice() {
+  const stale = useSyncExternalStore(onStaleWindow, isStaleWindow);
+  if (!stale) return null;
+  return (
+    <div className="card card-accent stack-sm" role="alert" style={{ marginBottom: 'var(--space-4)' }}>
+      <span className="small" dir="ltr">
+        Another window replaced this app’s data after this one opened. This window can no longer save — reload it to see the current copy.
+      </span>
+      <button type="button" className="btn btn-sm" style={{ alignSelf: 'flex-start', minHeight: 44 }} onClick={() => window.location.reload()}>
+        Reload this window
+      </button>
     </div>
   );
 }

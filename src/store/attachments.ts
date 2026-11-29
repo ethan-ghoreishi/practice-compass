@@ -6,7 +6,7 @@ import {
   type AttachmentMeta,
   type AttachmentOwnerType,
 } from '../domain';
-import { deleteBlob, getBlob, putBlob } from './idb';
+import { deleteBlob, getBlob, putBlob, storageSettled } from './idb';
 import { useStore } from './useStore';
 
 // ---------------------------------------------------------------------------
@@ -45,9 +45,15 @@ export async function addAttachment(
   return meta;
 }
 
+/**
+ * The record goes first and the bytes only once that has LANDED: deleting the
+ * bytes first left a failed write describing a file this device no longer had.
+ * Rejects when the record could not be written; the bytes are then kept.
+ */
 export async function removeAttachment(id: string): Promise<void> {
-  await deleteBlob(id);
   useStore.getState().removeAttachmentMeta(id);
+  await storageSettled();
+  await deleteBlob(id);
 }
 
 /** Object URL for viewing/downloading; caller must revoke it when done. */

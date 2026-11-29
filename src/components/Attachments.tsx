@@ -46,6 +46,9 @@ export default function Attachments({
           setSizeNote(`“${f.name}” is ${formatBytes(f.size)}. ${policy.message}`);
         }
       }
+    } catch (err) {
+      // Said where it happened; a refused write stores nothing it can't name.
+      setSizeNote(`Not added: ${err instanceof Error ? err.message : 'this device refused the write.'}`);
     } finally {
       setBusy(false);
       if (fileRef.current) fileRef.current.value = '';
@@ -84,7 +87,7 @@ export default function Attachments({
       ) : (
         <div className="stack-sm">
           {list.map((a) => (
-            <AttachmentRow key={a.id} att={a} />
+            <AttachmentRow key={a.id} att={a} onRefused={setSizeNote} />
           ))}
         </div>
       )}
@@ -92,7 +95,7 @@ export default function Attachments({
   );
 }
 
-function AttachmentRow({ att }: { att: AttachmentMeta }) {
+function AttachmentRow({ att, onRefused }: { att: AttachmentMeta; onRefused: (note: string) => void }) {
   const [thumb, setThumb] = useState<string | null>(null);
 
   useEffect(() => {
@@ -157,8 +160,13 @@ function AttachmentRow({ att }: { att: AttachmentMeta }) {
       </button>
       <button
         className="btn btn-ghost btn-sm btn-danger"
+        aria-label={`Remove ${att.name}`}
         onClick={() => {
-          if (confirm(`Remove "${att.name}"?`)) removeAttachment(att.id);
+          // The record goes first; a write this device refuses keeps the file's bytes, and says so.
+          if (confirm(`Remove "${att.name}"?`))
+            removeAttachment(att.id).catch((err) =>
+              onRefused(`“${att.name}” was not removed on this device — its file is kept. ${err instanceof Error ? err.message : ''}`.trim()),
+            );
         }}
       >
         Remove

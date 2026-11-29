@@ -20,7 +20,7 @@ import {
 } from '../domain';
 import { useStore, type ThemePref } from '../store/useStore';
 import {
-  buildFullBackup,
+  buildFullBackupReport,
   getDeviceName,
   getMediaRootOverride,
   getNasBaseUrl,
@@ -84,7 +84,7 @@ export default function Settings() {
   async function exportFile() {
     setBusy(true);
     try {
-      const json = await buildFullBackup();
+      const { text: json, missing } = await buildFullBackupReport();
       const blob = new Blob([json], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -100,7 +100,12 @@ export default function Settings() {
         /* ignore */
       }
       setLastExport(ts);
-      flash('Backup exported (data + files).');
+      // Never called complete when a described file has no bytes here to carry.
+      flash(
+        missing.length === 0
+          ? 'Backup exported (data + files).'
+          : `Backup exported, but INCOMPLETE: ${missing.length} file${missing.length === 1 ? '' : 's'} it describes ${missing.length === 1 ? 'has' : 'have'} no contents on this device (${missing.join(', ')}).`,
+      );
     } finally {
       setBusy(false);
     }

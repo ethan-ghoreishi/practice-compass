@@ -118,8 +118,9 @@ describe('every inbound door reaches the same v17 model', () => {
         db = (await persistedDb(app)) as unknown as Db;
         expect(db.schemaVersion, engine).toBe(SCHEMA_VERSION);
         let state = (await readPersistedState(app)).state as { activeRoutine: typeof LEGACY_RUN | null };
-        // The run survives exactly, paused, its old Skip still crediting 50 s.
-        expect(state.activeRoutine, engine).toEqual(LEGACY_RUN);
+        // The run survives exactly, paused, its old Skip still crediting 50 s —
+        // its occurrences only gain the identities a reorder names them by.
+        expect(state.activeRoutine, engine).toEqual({ ...LEGACY_RUN, segs: LEGACY_RUN.segs.map((s, i) => ({ ...s, key: `r${i}` })) });
         await goTo(app, '/routine/rt-warm');
         await page.getByRole('button', { name: 'Resume' }).waitFor();
         await page.getByRole('button', { name: 'Finish & save' }).click();

@@ -580,6 +580,8 @@ function ItemFilesCrud({ itemId }: { itemId: string }) {
           setSizeNote(`“${f.name}” is ${formatBytes(f.size)}. ${policy.message}`);
         }
       }
+    } catch (err) {
+      setSizeNote(`Not added: ${err instanceof Error ? err.message : 'this device refused the write.'}`);
     } finally {
       setBusy(false);
       if (fileRef.current) fileRef.current.value = '';
@@ -618,8 +620,13 @@ function ItemFilesCrud({ itemId }: { itemId: string }) {
               </div>
               <button
                 className="btn btn-ghost btn-sm btn-danger"
+                aria-label={`Remove ${a.name}`}
                 onClick={() => {
-                  if (confirm(`Remove "${a.name}"?`)) removeAttachment(a.id);
+                  // The record goes first; a write this device refuses keeps the file's bytes, and says so.
+                  if (confirm(`Remove "${a.name}"?`))
+                    removeAttachment(a.id).catch((err) =>
+                      setSizeNote(`“${a.name}” was not removed on this device — its file is kept. ${err instanceof Error ? err.message : ''}`.trim()),
+                    );
                 }}
               >
                 Remove
