@@ -469,10 +469,11 @@ On the phone or the Mac, with any Setar data:
    Finish, choose a result, **Save block** — two taps on the close screen.
 4. On an item with no material: **Material → Choose a class file**, pick a
    class and **Use** one file. It shows where it came from; nothing else moved.
-5. On the Mac, open **Setar classes** (Applications / Spotlight). It is pointed
-   at a staged copy, so its question and choices are safe to try: recognise
-   the question, pick an answer, see the preview and the roster, Cancel or
-   Confirm.
+5. On the Mac, open **Setar classes** (Applications / Spotlight). macOS may
+   first ask to let it find devices on local networks — choose **Allow** (it
+   reaches the NAS that way; each update asks once). It is pointed at a staged
+   copy, so its question and choices are safe to try: recognise the question,
+   pick an answer, see the preview and the roster, Cancel or Confirm.
 
 Optional: after a long idle, Test the sound and start the beat — an
 observation only, never a pass condition.
