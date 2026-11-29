@@ -430,6 +430,39 @@ own exit 255 now reads as unreachable). Production, read-only, the same day: the
 hash exactly as on `main`, the operator is not deployed there, and the sudo
 listing shows only the one `run-setar-index.sh` rule.
 
+**Native rehearsal of the second rework, measured 2026‑11‑29 by the builder**
+— the same disposable folder, synthetic archive and substitute publisher
+(the substitute named by `PC_REMOTE_PUBLISH`, as before). One synthetic file
+was staged into class 41 so a new name appears in two classes, and afterwards
+one more into class 42 as the owner walkthrough's question. Every step after
+`install` ran from the INSTALLED launcher or app.
+
+| step | observed |
+| --- | --- |
+| `install` from HEAD | release created, digest-verified, state folder established, **publisher preflight passed** (the substitute's paths exist), app switched; installed launcher sha256 = HEAD's |
+| `install` with a configuration naming a publisher that is not there | refused at preflight with the NAS's own reason ("names …/no-such-runner.sh, which is not on this NAS") as one JSON line; configuration and installed app unchanged (a release folder was created and is kept, like every release) |
+| `outstanding` | the one new name in classes 41 AND 42 |
+| register it, taught in 42 → `outstanding` again | **class 41 now asks a roster question** (the registered piece), not a second registration |
+| the same request again | duplicate, its own publication: confirmed |
+| a roster answer for class 41 whose publication fails once, then the first request again | the first: still confirmed (its own, settled); the second: filed-unconfirmed |
+| `resume` of the first while the second is pending | `already-known`; the publisher was NOT called (its log unchanged) |
+| the app launched with a pending note for the second request and a configuration naming an older release | the app showed the handshake refusal ("The NAS release is not the one this Mac app was installed with…"); **the note was kept** |
+| the app launched again with the real configuration | it inspected that request first and finished ONLY its publication — "Your last change: Published"; the note cleared; one publisher call, at that request's digest |
+| `rollback`, then `install` from HEAD again | app and release back together and answering as recorded; ended on HEAD |
+| launch of the installed app | its first question: the staged class 42 name, with A new piece / A misspelling of a piece… / Leave it for now (left open for the owner's walkthrough) |
+| launch from Finder (`open`) of the freshly installed build | macOS asked "Allow “Setar classes” to find devices on local networks?" — an OS authorisation for the owner (the build is ad-hoc signed, so an update asks once again); not answered by the builder |
+
+Read-only checks of the PRODUCTION hand-off, the same day: the four runtime
+files hash exactly as on `main` (unchanged from the table above), the operator
+is not deployed there, and the exact policy query `publisherReady` makes —
+`sudo -n -l -u setar-indexer /bin/sh <runtime>/run-setar-index.sh <64 zeros>
+preflight`, which lists and never runs — answers 0 (permitted).
+
+Substitutes, said plainly: synthetic archive, substitute publisher (no GitHub,
+no `setar-indexer`, no sudo) and a deliberate one-time publisher failure
+standing in for a lost reply. Real: the SSH hop and Keychain login, the NAS's
+Node, the writer, scanner and journal, the installed launcher and app.
+
 **Rollout (owner-authorised, not done in the lane).** Point the Mac
 configuration at the real archive root, at the EXISTING maintenance `--state`
 folder (never a new one beside a pending journal — `install` establishes it

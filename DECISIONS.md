@@ -2,6 +2,43 @@
 
 Durable record of non-obvious choices. Newest first.
 
+## After the second sealed review: decisions bound to what they compared (2026-11-29)
+
+Eleven families came back (`.prismatica/reviews/…`); the method changed for
+each, recorded with its round-one blind spot in `docs/practice-session-model.md`
+§13 "Second rework". The decisions behind them:
+
+- **A sync decision is bound to its three inputs.** The book is read BEFORE the
+  local copy and re-checked before every write; a conflict carries the two
+  copies it was shown (`compared`) and its resolution writes only while both
+  are unchanged; a first push decided against an empty repository never builds
+  on a snapshot another device published meanwhile. Chosen over a cross-window
+  lock: the engine owns the comparison, and a lock would not cover the second
+  device.
+- **The first load from the old localStorage store is a checked write**, adopting
+  another window's save rather than overwriting it.
+- **Bytes are a record's file only at its recorded size**, at the full decoder
+  and the export alike; an incomplete copy is never "in sync" and an archive
+  lacking a file is not offered for restore.
+- **A chosen class file records its lesson** (`lessonId`, optional, display-only).
+  Derivation from path and date could not tell two classes of one date apart,
+  nor survive the chosen one's deletion. Additive and unvalidated by design —
+  an older build reads past it, so there is no schema bump, as with the
+  lesson-scoped suppression of 2026-11-29.
+- **A plan row is owned only by its own occurrence** (run, key AND item), and a
+  run keyed at hydration drops the open block's tag (`hydratePlanRun`).
+- **Completion screens report what was saved**, at the tap's instant, beside the
+  clock time — never a re-derivation from the last render.
+- **The Mac operator answers per request**, through the writer's own journal
+  reading (`normalizeJournal`): a duplicate or a resume reports and retries only
+  its own change. **No change without a usable publisher**: `PC_REMOTE_PUBLISH` is
+  required (a release folder carries no runner) and preflighted by sudo's
+  non-executing policy query; the new-state override binds only a folder with
+  no journal. The Mac app reads `outstanding` again after each change and never
+  sends a second change while one is unanswered.
+- **Residual:** an ad-hoc signed build makes macOS ask Local Network permission
+  once per update when launched from Finder — the owner's OS authorisation.
+
 ## After the sealed review: every window's work, whole snapshots, the occurrence shown, one release (2026-11-29)
 
 Thirteen sealed families (`.prismatica/reviews/…`), reworked by family; the

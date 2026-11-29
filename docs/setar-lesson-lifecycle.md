@@ -142,7 +142,8 @@ without a change): `nextLessonFor`, `upcomingLessons` (`selectors.ts`);
 badges and open state; Teacher report's default class.
 
 Lesson-id holders a combine could orphan: agenda `lessonId` and
-`detachedFromLessonId` and lesson attachments (rebound); notes recovery copies
+`detachedFromLessonId`, lesson attachments and an item reference's chosen-class
+`lessonId` (rebound); notes recovery copies
 and the live question capture on the twin (the combine is refused, words kept);
 a close-screen question naming the twin is saved visibly unassigned exactly as
 after a delete — and the twin, created by the import, is history, so it is never
@@ -215,6 +216,7 @@ and the real runner.
 - **One class file for one piece is a pinned reference**, chosen on the item's
   Material entry from any class of its instrument (authored links or the
   archive's session files): no piece membership, no sibling assignment, the
-  class it came from derived from the class holding the path on the class date
-  stored when it was chosen (a typed path claims none) — ac-11
+  class it was chosen from recorded with it (`lessonId`, provenance only, shown
+  only while that class holds the path; a Combine rebinds it to the class that
+  survives; a typed path claims none) — ac-11
   `an empty practice item can use a direct link or one chosen class file`.

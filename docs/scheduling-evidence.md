@@ -387,6 +387,14 @@ Only later ELIGIBLE real practice — a `stable_alone` / `stable_in_context` /
 supplies retention evidence, exactly as it does for an item that was always
 automatic. The UI must never describe the retained date as a new calculation.
 
+**Who owns a date is said by one helper, everywhere.** `reviewDateOwner`
+(`scheduling.ts`) answers "your date" (manual mode, or a date the owner typed),
+"fixed cadence", "set by the app", or — when no source was recorded — "an older
+date". `decideReview`'s keep reasons on a protected date (Working, and Keep
+fresh beside a future date) and `nextPractice`'s kept-date note both read it, so
+a date of unknown provenance is never called the owner's own at close. No date
+or number moved.
+
 **It refuses rather than guesses.** Open review rows that disagree with the item
 or with each other, or rows pending with no item date at all, are an ambiguity
 the owner has to resolve with "Change review date"; the transfer names the

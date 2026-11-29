@@ -645,14 +645,20 @@ passes every untrusted value as JSON on stdin:
 | --- | --- |
 | `outstanding` | the scanner's attention report, grouped by class with the class's current roster: new names with their files, roster gaps, unnamed demonstrations with the roster they would be attributed by |
 | `preview` | the ONE maintenance action a decision means (`new-piece` → `register`; `correction` → `rename` keeping role, part number and extension, `formatAssetStem`; `roster` → the class's WHOLE resulting roster), its preview id and the class roster as it will stand |
-| `apply` | that action, by its preview id, with a request id (a repeat is answered from its record, never applied twice) |
-| `status` | from the writer's journal: `not-established`, `nothing-filed`, `filed-unconfirmed` (only `retry` may follow), `interrupted`, `confirmed`; given a request id, also that request's record and whether the journal holds its preview |
+| `apply` | that action, by its preview id, with a request id (a repeat is answered from its record, never applied twice, with the publication of ITS OWN change — never of a later one) |
+| `status` | from the writer's journal, read through the writer's own `normalizeJournal`: `not-established`, `nothing-filed`, `filed-unconfirmed` (only `retry` may follow), `interrupted`, `confirmed`, `rolled-back`; given a request id, that request's own change: live while its journal is current, the outcome it settled at once a later change replaced it, else `superseded` |
+| `preflight` | the change's publisher is usable here (sudo's non-executing policy query for a `sudo -n` command, or the paths it names) — asked by `install`, and made again before every `apply`, `retry`, `resume` and `rollback`, which refuse before any write without one |
 | `retry` | publication only, never a new edit |
 | `resume` | after a lost reply: inspects the request first — not applied, interrupted, or filed — and for a filed one does publication only, which RECOGNISES an index that already landed (unchanged, no new commit) |
 | `rollback` | the writer's own rollback of an interrupted change |
 | `establish` / `version` | the one private state folder this archive's journal lives in (any other is refused) / this release's four module digests, the handshake every change is checked against |
 
-The Mac offers every decision the report holds: a new name (a new piece, and
+The Mac reads `outstanding` again after every change — an answer can move the
+premise of the next (a piece just registered in one class is a roster question
+in another, never a second registration) — and keeps a question the owner left
+for now left for that visit. It never sends a second change while one's reply
+is missing, and its note of that request is cleared only by an answer about
+it. It offers every decision the report holds: a new name (a new piece, and
 separately whether this class taught it; or a misspelling — each of its files
 corrected and confirmed on its own), a registered piece the class's files show
 but its roster omits ("Did class N teach it?"), and an unnamed demonstration

@@ -86,7 +86,13 @@ const corpusIndex = (): SourceIndex =>
 function class41Pair(): PracticeDB {
   const base = seed();
   const imported = applyArchiveImport(base, planArchiveImport({ db: base, index: corpusIndex(), instrumentId: SETAR, now: new Date('2026-10-28T09:00:00Z') }));
-  return { ...imported, lessons: [...imported.lessons, { ...(OWNER.manualLesson as Lesson) }], lessonAgenda: OWNER.agenda.map((e) => ({ ...e }) as LessonAgendaEntry) };
+  // A file an item CHOSE from the archive's class 41 — the twin a Combine folds away — records that class.
+  const twin = imported.lessons.find((l) => l.source?.sessionN === 41)!;
+  const chooser = imported.items.find((i) => i.instrumentId === SETAR)!;
+  const items = imported.items.map((i) =>
+    i.id === chooser.id ? { ...i, references: [{ id: 'ref-chosen-41', title: 'Chosen from class 41', path: 'session-41/class.mp4', kind: 'video' as const, lessonId: twin.id, createdAt: '2026-10-28T09:00:00.000Z' }] } : i,
+  );
+  return { ...imported, items, lessons: [...imported.lessons, { ...(OWNER.manualLesson as Lesson) }], lessonAgenda: OWNER.agenda.map((e) => ({ ...e }) as LessonAgendaEntry) };
 }
 
 /** Refresh through the real control, waiting for the preview to be on screen. */
@@ -144,6 +150,8 @@ describe('the Setar lesson lifecycle, rendered', () => {
         await persistedUntil(app, (s) => lessonsNumbered((s.state as { db: Db }).db, 41).map((l) => `${l.id}:${l.source?.sessionN}`).join(), (v) => v === `${C41.manualId}:41`);
         const after = await db(app);
         expect(after.lessonAgenda.filter((e) => e.lessonId === C41.manualId).map((e) => e.id).sort(), engine).toEqual([...C41.preparations, ...C41.questions].sort());
+        // A file chosen from the folded twin now names the class that survives — never a class that is gone.
+        expect(after.items.flatMap((i) => i.references ?? []).filter((r) => r.id === 'ref-chosen-41').map((r) => r.lessonId), engine).toEqual([C41.manualId]);
 
         // …and shows the surviving class with the archive's composed recording.
         await goTo(app, '/lessons');
