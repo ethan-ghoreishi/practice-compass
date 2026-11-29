@@ -330,7 +330,8 @@ through ssh's pipe — never a file, argument, environment value or log. macOS
 may ask the owner once to allow that; another Mac has its own Keychain and
 asks again. The Mac's private settings live in
 `~/Library/Application Support/PracticeCompass/setar-operator.conf` (mode 600,
-`KEY=value`, read never executed). No credential appears here or in any commit.
+`KEY=value`, read never executed; `check` says whether it is complete without
+connecting). No credential appears here or in any commit.
 
 **What was rehearsed, measured 2026‑11‑29**, from the INSTALLED app's own entry
 (`~/Applications/Setar classes.app/Contents/Resources/setar-operator.sh`),
@@ -370,15 +371,51 @@ listing shows the one rule `(setar-indexer) NOPASSWD: /bin/sh
 imports are never run from it**: a digest check followed by running a
 service-writable file proves nothing.
 
-**Rollout (owner-authorised, not done in the lane).** Install this release's
-`setar-operator.mjs`, `setar-archive-maintenance.mjs`, `scan-setar-classes.mjs`
-and `publish-setar-index.mjs` into a NEW owner-only release folder in the NAS
-home (mode 700, no ACL), verified by hash; keep the previous release folder for
-rollback. Point the Mac configuration at it, at the real archive root, and at
-the EXISTING maintenance `--state` folder (never a new one beside a pending
-journal), with `PC_REMOTE_PUBLISH="sudo -n -u setar-indexer /bin/sh
+**One release, Mac and NAS together (after the sealed review, 2026‑11‑29).**
+`setar-operator.sh install` now installs BOTH halves: it creates a NEW
+owner-only folder inside `PC_REMOTE_RELEASES` (which must exist, not be a
+link, and be mode 700), streams the four modules into it over the verified
+connection, checks their sha256 against the files it installed from, asks the
+new release for its `version` (the four digests), establishes the configured
+`--state` folder for the archive (refused when another is already
+established), then installs the app — recording that `version` line
+(`Contents/Resources/release.json`) and the release folder (`release-dir`) —
+and only then switches the configuration's `PC_REMOTE_DIR`. The replaced app
+is kept whole; every release folder stays. Before EVERY change (apply, retry,
+resume, rollback-change) the launcher asks the configured release for its
+`version` and sends nothing unless it is exactly the recorded one.
+`setar-operator.sh rollback` restores the most recent kept app AND its own
+release folder, after checking that release still answers as recorded. A
+state folder other than the established one is refused for every journal
+command, so an empty one can never read as "nothing filed" beside a pending
+change. A lost reply to a change is reported as unknown; the next launch
+inspects that request first (`resume`) and does only what is left.
+
+**Native rehearsal of this round — waiting for the owner.** The builder could
+not run it: this session's permission policy refused SSH with the Keychain
+login. The installed app still carries the earlier launcher (sha256
+`c9c0f6fb…`, not HEAD's). On this Mac, from the lane, with the rehearsal
+configuration (synthetic archive, substitute publisher) the commands are:
+
+    ssh <rehearsal host> 'mkdir -m 700 <rehearsal folder>/releases'        # once
+    echo 'PC_REMOTE_RELEASES=<rehearsal folder>/releases' >> ~/Library/Application\ Support/PracticeCompass/setar-operator.conf
+    sh scripts/setar-operator.sh install          # release + app; prints {"installed":…,"release":…}
+    shasum -a 256 ~/Applications/Setar\ classes.app/Contents/Resources/setar-operator.sh scripts/setar-operator.sh   # equal
+    open ~/Applications/Setar\ classes.app        # status, then outstanding; Cancel or answer a staged question
+    sh scripts/setar-operator.sh install          # a second release, so a rollback has a compatible kept app
+    sh scripts/setar-operator.sh rollback         # app and release back together; configuration retained
+
+What each proves is the table above, with the new handshake, the state-folder
+binding and the reopen inspection over the real hop.
+
+**Rollout (owner-authorised, not done in the lane).** Point the Mac
+configuration at the real archive root, at the EXISTING maintenance `--state`
+folder (never a new one beside a pending journal — `install` establishes it
+once), at a new owner-only `PC_REMOTE_RELEASES` folder in the NAS home (mode
+700, no ACL, outside every Drive pair and Web Station root), with
+`PC_REMOTE_PUBLISH="sudo -n -u setar-indexer /bin/sh
 /volume1/practice-compass-index/run-setar-index.sh"` — the fixed,
-validated-hash/holder hand-off, unchanged. Then the first genuine Apply is
-verified through its published digest and a device Refresh. Until then the
-installed app's configuration points at the disposable rehearsal folder, which
-is the staged example for the owner's walkthrough.
+validated-hash/holder hand-off, unchanged — then run `install`. The first
+genuine Apply is verified through its published digest and a device Refresh.
+Until then the installed app's configuration points at the disposable
+rehearsal folder, which is the staged example for the owner's walkthrough.

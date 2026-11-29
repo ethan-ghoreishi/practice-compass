@@ -92,7 +92,7 @@ Full: `docs/repertoire-experience.md`.
 ## Material reaches you where you are
 
 - Browse screens seed their instrument filter from `sessionInstrumentId` (`defaultInstrumentFilter`), never write it, never remove the cross-instrument view; a narrowed Pathways view hides General pathways too (`pathwaysForInstrumentFilter`); every door out keeps the filter.
-- An item's material is composed, never stored (`itemFiles`, deduplicated by path); `newReferenceRefusal` refuses new sign-in links; linked lessons add only when not archive-bound; references and attachments never merge or split across sections; ItemDetail's Files list only adds and removes; only a local image renders inline. Practice shows material in one closed disclosure below the timer, never a panel, viewer or dashboard; no material or viewer concern may touch a recorded minute, the wake lock or a boundary announcement.
+- An item's material is composed, never stored (`itemFiles`, one per root and path); `newReferenceRefusal` refuses new sign-in links; linked lessons add only when not archive-bound; references and attachments never merge or split across sections; ItemDetail's Files list only adds and removes; only a local image renders inline. Practice shows material in one closed disclosure below the timer, never a panel, viewer or dashboard; no material or viewer concern may touch a recorded minute, the wake lock or a boundary announcement.
 - A NAS reference is stored relative to the base (`relativizeReference`), anything else as given. A base is an origin and a path: `normalizeBaseUrl` refuses credentials, query and fragment, never strips them. Browse is offered only where it works, never as a dead link or an error; a missing NAS never blocks practice.
 
 ## The Setar archive is a source: it describes, never testifies
@@ -129,7 +129,7 @@ Numbers and full: `docs/scheduling-evidence.md`. One pure decision, `decideRevie
 ## Device, sync and infrastructure
 
 - MacBook-first, iPhone companion, one PWA on GitHub Pages, deployed only behind lint, tests and build (`deploy.yml`). **Owner decision 2026-07-11:** the repo is public.
-- **Sync**: whole snapshots to the owner's GitHub data repo, committed atomically (`syncEngine.ts`); decisions by content hash (`decideSync`, `hashState`), never timestamps. Both-changed is an explicit two-button conflict ("newest" is a hint, never an auto-winner), both copies kept before any replace; never a silent merge or per-field magic. Manual export/import is the fallback.
+- **Sync**: whole snapshots to the owner's GitHub data repo, committed atomically (`syncEngine.ts`); decisions by snapshot key (`snapshotKey`: records and file bytes), never timestamps. Both-changed is an explicit two-button conflict ("newest" is a hint, never an auto-winner), both copies kept before any replace; never a silent or per-field merge. Manual export/import is the fallback.
 - **Secrets** (r-secrets-stay-on-device): the GitHub token (one data repo) and NAS base URL live only in this browser's localStorage, never in exports, backups or sync.
 - Storage roles: IndexedDB (truth), GitHub sync (transport, never the only backup), NAS backup (independent export), NAS recordings (media).
 - Repository tools change only what they can prove they wrote (their folder, a marker's claims, their output; a path's name proves nothing), never delete, never write through a link, never exit 0 without running. `docs/nas-topology.md` maps the paths; `nas-mirror.mjs` is an optional HTTPS mirror, never the primary.

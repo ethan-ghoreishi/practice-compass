@@ -195,13 +195,16 @@ and the real runner.
 
 - **A genuine decision goes through the operator** (`scripts/setar-operator.mjs`,
   `docs/setar-archive.md` §7): one decision → one maintenance action, applied by
-  its preview id, its publication read back from the writer's journal. A new
-  name is a candidate, never identity: register, correct the filename to a
-  chosen registered piece, or leave it — never adopted by spelling, alias or
-  date. Proved by ac-8 `the operator submits only the confirmed archive decision
+  its preview id, its publication read back from the writer's journal — and,
+  after a lost reply, inspected on reopen and recognised through a
+  publication-only retry, never applied again. A new name is a candidate,
+  never identity: register, correct each file to a chosen registered piece
+  (role and part kept), or leave it — never adopted by spelling, alias or
+  date. A roster-only class and an unnamed demonstration are asked too. Proved by ac-8 `the operator submits only the confirmed archive decision
   and reports its publication state` on a synthetic archive with an isolated
   publisher (a labelled substitute for the NAS job and GitHub).
-- **Refresh shows what the owner is deciding**: answered questions stay
+- **Refresh shows what the owner is deciding**, one line per class naming its
+  decisions and the Setar classes action that answers them; answered questions stay
   editable until Apply and are counted as answers, never as "0 to decide";
   technical detail waits behind one disclosure; Apply names what it leaves
   undecided. Proved by ac-9 `answered archive questions stay visible and apply
@@ -212,5 +215,6 @@ and the real runner.
 - **One class file for one piece is a pinned reference**, chosen on the item's
   Material entry from any class of its instrument (authored links or the
   archive's session files): no piece membership, no sibling assignment, the
-  class it came from derived from the class still holding the path — ac-11
+  class it came from derived from the class holding the path on the class date
+  stored when it was chosen (a typed path claims none) — ac-11
   `an empty practice item can use a direct link or one chosen class file`.

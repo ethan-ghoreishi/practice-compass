@@ -115,9 +115,10 @@ verifies).
 `outside-session` (naming), `unregistered` (identity), `roster`,
 `demo-unattributed` (roster), `rename-log`, `symlink`, `not-file`,
 `not-directory`. Additive: the index stays `version: 1`, an older app ignores
-the field and its digest still verifies. Refresh groups attention by the action
-a code calls for (`diagnosticAction`), names the class by the published folder,
-and keeps the archive's own sentence and path in the details. Supported files
+the field and its digest still verifies. Refresh groups attention by CLASS (the
+published folder), one line per class naming each kind of decision it holds
+(`diagnosticAction`) and the one way to answer them, and keeps the archive's
+own sentence and path in the details. Supported files
 are exactly `.mp4`, `.pdf`, `.jpg` (any case): the real inventory on
 2026-10-30 held 235 `.mp4`, 28 `.pdf` and 4 `.jpg` in session folders and
 nothing else; anything else is surfaced, never dropped silently.
@@ -608,8 +609,10 @@ backup.
 
 ## 7. When Refresh says something needs attention
 
-Refresh reads what the NAS job last PUBLISHED, and groups what needs you by the
-one thing to do (each diagnostic's `code`). Since 2026‑11‑29 it leads with the
+Refresh reads what the NAS job last PUBLISHED, and groups what needs you by
+class — "Class 42 — a class roster to confirm; a piece the archive does not
+know yet." — naming the installed **Setar classes** action for the musical
+decisions (each diagnostic's `code` says which kind it is). Since 2026‑11‑29 it leads with the
 musical changes, the questions and one truthful Apply (which names how many it
 leaves undecided — those write nothing); access, hashes, the published commit,
 the file-by-file notes and the differences you already kept sit behind ONE
@@ -640,11 +643,20 @@ passes every untrusted value as JSON on stdin:
 
 | command | does |
 | --- | --- |
-| `outstanding` | the scanner's attention report, grouped by class: new names with their files, roster gaps, unnamed demonstrations with the roster they would be attributed by |
-| `preview` | the ONE maintenance action a decision means (`new-piece` → `register`; `correction` → `rename` keeping role and extension; `roster`), its preview id and the class roster as it will stand |
+| `outstanding` | the scanner's attention report, grouped by class with the class's current roster: new names with their files, roster gaps, unnamed demonstrations with the roster they would be attributed by |
+| `preview` | the ONE maintenance action a decision means (`new-piece` → `register`; `correction` → `rename` keeping role, part number and extension, `formatAssetStem`; `roster` → the class's WHOLE resulting roster), its preview id and the class roster as it will stand |
 | `apply` | that action, by its preview id, with a request id (a repeat is answered from its record, never applied twice) |
-| `status` | from the writer's journal: `nothing-filed`, `filed-unconfirmed` (only `retry` may follow), `confirmed` at the published digest |
+| `status` | from the writer's journal: `not-established`, `nothing-filed`, `filed-unconfirmed` (only `retry` may follow), `interrupted`, `confirmed`; given a request id, also that request's record and whether the journal holds its preview |
 | `retry` | publication only, never a new edit |
+| `resume` | after a lost reply: inspects the request first — not applied, interrupted, or filed — and for a filed one does publication only, which RECOGNISES an index that already landed (unchanged, no new commit) |
+| `rollback` | the writer's own rollback of an interrupted change |
+| `establish` / `version` | the one private state folder this archive's journal lives in (any other is refused) / this release's four module digests, the handshake every change is checked against |
+
+The Mac offers every decision the report holds: a new name (a new piece, and
+separately whether this class taught it; or a misspelling — each of its files
+corrected and confirmed on its own), a registered piece the class's files show
+but its roster omits ("Did class N teach it?"), and an unnamed demonstration
+(leave it with the class, or name a piece the class taught).
 
 `register` never consents to a roster: a class's roster changes only when the
 owner also says the piece was taught in that class (`taughtInClass`). Leaving a

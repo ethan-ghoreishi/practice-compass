@@ -357,7 +357,12 @@ closing a second block cannot buy a second expansion.
 
 **Provenance.** `nextReviewSource` says whether the engine or the owner chose
 the current date. Absent means legacy-unknown, which the v12 migration never
-guesses and the engine protects exactly as carefully as the owner's own.
+guesses and the engine protects exactly as carefully as the owner's own. The
+item page says so in those words — "Who set this date is not recorded, so it
+is kept and protected until it comes due" — never "You chose" and never "the
+app manages", and a close that keeps the date leaves the source absent. Review
+scheduling says WHO owns the date and never repeats it: Next practice is the
+one answer to when (2026‑11‑29).
 
 ## 7. Ownership of a date — who manages it, and what that does NOT mean
 

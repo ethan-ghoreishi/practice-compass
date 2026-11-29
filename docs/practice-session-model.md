@@ -335,10 +335,8 @@ existing day-rollover journeys own it).
   that vanished for an empty item; unnamed link inputs, a reference editor that
   cleared its input before the write landed and accepted duplicates and
   credential-bearing links; a practice-screen Material toggle with no expanded
-  state; an export that could pair records with bytes from another moment
-  (re-read while `rev` moves) and called an incomplete backup complete; the
-  practice screens recomposing an item's files every second (`itemFiles` is now
-  memoised per database identity — every mutation replaces `db`).
+  state; an export that could pair records with bytes from another moment and
+  called an incomplete backup complete (now one storage transaction, below).
 - **Dependencies:** `npm audit --omit=dev` found one production chain,
   `react-router`/`react-router-dom` 7.18.0 (GHSA-qwww-vcr4-c8h2, RSC action
   CSRF). This app mounts a static `HashRouter` with no RSC or actions, so it
@@ -348,10 +346,48 @@ existing day-rollover journeys own it).
   Stage detail, Insights, the teacher report, Settings (apart from the export
   wording), the update banner and cold-start recovery (they route through
   `importFullBackup`, so the new install covers them).
-- **Measured, not changed:** whole-state subscription re-renders on the practice
-  screens (one-second ticks; the only per-tick composition removed above);
+- **Measured, not changed:** composing an item's material (`itemFiles`) on the
+  39-class, 94-piece synthetic archive (`tests/fixtures/setar-archive.json`)
+  with a pinned reference on every item — the path that walks every class —
+  costs about 0.15 ms per composition (Node 22, this Mac), against a practice
+  screen that composes one item per one-second tick. The earlier memo had no
+  such measurement behind it and was removed; the reproducible measurement is
+  the named test `item material composes well inside a practice tick on a
+  real-size archive` (bounded by one frame, two orders of magnitude above).
+  Whole-state subscription re-renders on the practice screens (one-second
+  ticks) were not changed for the same reason;
   base64 memory during export and snapshot publishing (bounded by the 40 MB
   attachment ceiling; no reachable failure found).
+
+### Rework after the sealed review (2026-11-29) — one row per family
+
+Each family is the review's sealed slug (`.prismatica/reviews/…`, frontmatter).
+"Missed" says what the previous test could not see; every counterexample is
+now a step of the named test, beside a sibling the earlier test also missed.
+
+| family | invariant, in our words | choke point | consumers fixed · checked clean | named test (companions) | the earlier test missed |
+|---|---|---|---|---|---|
+| snapshot-write-authority | no window may write, install or erase over work another window acknowledged; every replacement decides against what storage holds | `idb.ts`: a writer marker (`windowId:n`) stamped by every envelope write and checked, with the generation, by every checked write, install and export; no-op writes skipped; a landed write broadcast so a stale window says so at once | fixed: persist `setItem`, blob put/delete, `installSnapshot` (import, restore, recovery, pull, Keep remote), reset and clear (now `eraseAllData` → `installSnapshot`, envelope + byte clear + fence in one transaction), export · clean: notes recovery (`notesLanded`), `storageSettled` callers | ac-12 `a refused or interrupted snapshot install preserves the matching database and attachment bytes` (steps 8, 11) | staleness only AFTER a replacement; B's ordinary write of an unfinished block (no generation move) and A's ordinary save over it; reset/clear split across two transactions. Step 8 runs with the cross-window notice silenced, so only the storage boundary refuses |
+| snapshot-content-and-completeness | an export, a publication and a losing archive each pair compatible bytes with one database and name what is missing | `buildFullBackupWithRev` reads the envelope and every attachment row in ONE read transaction (refused when stale); `LocalSnapshot.missing`; state-only admission checks size | fixed: Settings export, sync snapshot (push / first push / keep local refused while files are missing), pre-sync archive (`missing` recorded and shown), losing archive branch (`manifest.missing`), state-only import (size) · clean: `decodeBackupFiles` (already refuses omissions) | ac-12 (steps 7, 9, 10); ac-13 (step 4) | one window only; the exporter never saw another window's same-id install; `missing` was computed and dropped by sync |
+| sync-compares-complete-snapshots | both sides' file bytes take part in the three-way decision | `snapshotKey(hash, [id, blob sha])` for local, remote (manifest, no download) and the base (the book's agreed commit); with no attachments it IS the records' hash | fixed: `runSync`, `resolveSyncConflict` bookkeeping; the in-sync bytes post-check folded in · clean: `attachmentEntries` (blob reuse by bytes), legacy format-1 read | ac-13 `sync and conflict archives preserve attachment content across snapshot replacement` (steps 1, 2) | only "same records, different bytes" at in-sync; a bytes-only change beside a records change on the other side was decided on records alone |
+| material-write-acknowledgement | a file or reference control says "added/saved" only once THAT operation landed and keeps newer input through failure | `addAttachment` awaits its record (refusal: record taken back out); `removeAttachment` restores on refusal; `useAddFiles` (both pickers); ReferenceEditor's per-operation acknowledgement (`saveSeq`, draft read through a ref, retry only while the op stands); Lessons link entry | fixed: Attachments, ItemDetail Files, ReferenceEditor (link, class file, remove), Lessons class link · clean: ItemNotes, `useAcknowledgedSaves` (ui.tsx), RoutineRunner finish, live questions | ac-11 `an empty practice item can use a direct link or one chosen class file` | the metadata write never failed in a test; no delayed write raced a newer draft |
+| session-controls-own-the-shown-occurrence | Start, move, skip, remove and focus act on the occurrence on screen | keys passed from the render: `beginPlanSegment(key)` (`stale`), `skipRoutineRun(key)` / `moveOnRoutineRun(key)`, `removeRoutineSegment(key)`; routine Start always runs the previewed list; duplicate run keys refused at hydration; `keepMoveFocus(row, dir)` by `data-move` | fixed: PlanRunner, RoutineRunner (preview + live), SessionPlan preview · clean: ActiveBlock skip-unsaved (bound by the block's own origin), plan skip/move (already by key) | ac-2, ac-3 (`routine controls distinguish skipped time from partial practice across run transitions`), ac-4 `live practice tools preserve clocks notes records and mobile controls` | reorder-only previews, a boundary crossed between render and tap, repeated titles |
+| session-time-discloses-missing-evidence | elapsed time is measured or visibly partial, also when nothing was recorded | `releaseBlock` (every unsaved release of the open block); `PlanRun.unmeasured` set by `withPlanKeys` | fixed: `cancelSession`, `deleteItem`, `closeSession` with its item gone; `planSessionTime` · clean: `installDatabase` (clears plan and block together), `skipPlanBlockUnsaved` | ac-2 `session plan reordering preserves segment identity allocation and execution order` | legacy partiality looked only at done rows; deletion bypassed discard |
+| review-date-provenance | one next-practice answer; a date with no recorded owner stays "not recorded" | ItemDetail `ReviewOwnership` says who, never the date | fixed: the ownership line and transfer hint · clean: `computeReviewOutcome` keep branch (leaves the source unchanged), CloseBlock preview, SchedulingExplanation | ac-7 `review ownership controls distinguish explicit transfer from ordinary item edits` (sections 1, 8, 9) | it counted dates in the stats grid only, and had no automatic-mode date without a source |
+| class-file-identity-and-provenance | a chosen file keeps its class and root; a typed path claims no choice | `itemFiles`: the class holding the path ON the class date stored at choosing (a same-date tie claims none); one file per root and path | fixed: composition, Material rows, practice disclosure · clean: `classFileChoices` "already there" by path (the same NAS file) | ac-11 (older of two classes sharing a path; typed path); courseSeed companion (course vs archive root) | provenance came from the newest class holding the path |
+| legacy-reference-display | a retained sign-in never prints in a new label, visible or accessible | `displayReferencePath` at composition and class-file choices | fixed: picker rows and Use names, Material rows, ReferenceEditor status · clean: Lessons' own list (pre-existing, not new) | ac-11 (button names and page text) | the item list only |
+| archive-decisions-reachable-and-preserving | every musical decision is reachable, and a correction keeps the file's identity | operator `outstanding` (rosters per class), `formatAssetStem` (the scanner's inverse), Swift choices; Refresh `attentionGroups` by class | fixed: roster-only classes, unnamed demos, per-file corrections keeping role and part, Refresh copy naming Setar classes · clean: the writer's own refusal of an existing destination | ac-8 (companion `offers every class decision and keeps a corrected file's role and part`); ac-10 (Refresh lines) | the fixture had no roster-only class and no numbered part |
+| operator-outcome-and-recovery | a lost Apply/Retry reply stays unknown until inspected; reopening recovers the actual state | Swift `mutating` replies, the Mac's pending-request note, operator `status` (request record, journal preview id) and `resume` (publication-only retry, which recognises an already-landed index as unchanged) | fixed: Swift apply/retry/rollback, reopen (interrupted → rollback offer, filed → finish publishing) · clean: the writer's journal and retry | ac-8 `the operator submits only the confirmed archive decision and reports its publication state` | it stopped at "unconfirmed" with the branch already holding the digest |
+| operator-compatible-release | the installed launcher, the NAS release and the journal are compatible before any change | launcher handshake (`version` digests vs `release.json`) before apply/retry/resume/rollback-change; install and rollback switch app and NAS release together; one established state folder per archive | fixed: install, rollback, every mutating command, `--state` binding · native proof: pending (below) | ac-8; launcher companion `accepts the documented configuration and refuses a change it cannot match to its release` | install and rollback switched only the Mac app; an empty alternative state folder read as "nothing filed" |
+| audit-evidence-for-performance-changes | an optimisation needs a representative measurement | the measurement above | `itemFiles` memo removed | `item material composes well inside a practice tick on a real-size archive` | no dataset or delay behind the memo |
+
+Limits, said plainly: the writer marker makes a second window that falls
+behind refuse its saves visibly (reload is the way on; typed notes survive
+through their recovery copy) — it is not a merge. The operator's portable
+proof uses the isolated publisher; THIS round's native rehearsal (reinstall
+from HEAD, NAS release, handshake and rollback over the real SSH hop) was not
+run by the builder: this session's permission policy refused SSH with the
+Keychain login, so it waits for the owner (docs/nas-topology.md).
 
 ### Sound (ac-15), bounded investigation
 

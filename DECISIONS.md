@@ -2,6 +2,46 @@
 
 Durable record of non-obvious choices. Newest first.
 
+## After the sealed review: every window's work, whole snapshots, the occurrence shown, one release (2026-11-29)
+
+Thirteen sealed families (`.prismatica/reviews/…`), reworked by family; the
+proof map is `docs/practice-session-model.md` §13 "Rework after the sealed
+review". The decisions behind them:
+
+- **Another window's acknowledged work is never written over.** The
+  generation fenced only replacements; B's ordinary write of an unfinished
+  block was invisible to an idle A, whose install — or ordinary save — then
+  erased it. Every envelope write now stamps a writer marker in its own
+  transaction and every checked write, install and export proceeds only while
+  storage holds the marker the window read or one it wrote. A refusal, not a
+  merge: the stale window says so (at once, by a broadcast) and reloads;
+  writes that change nothing are skipped, so opening a second window stales
+  nothing. Reset and clear are the same one-transaction install.
+- **A snapshot is its records AND its bytes.** Sync's three-way decision
+  compares `snapshotKey` (records hash plus each attachment's Git blob id) for
+  both sides and the agreed base commit; a bytes-only change flows alone and is
+  a conflict beside the other side's change. With no attachments the key is the
+  records' hash, so older books and remotes read as before; a device with
+  attachments and an older book is asked once whenever the sides differ.
+  Exports read storage in one transaction; an incomplete snapshot is never
+  published; a losing archive records what it lacked.
+- **A control acts on the occurrence on screen**, by its key, and a stale tap
+  changes nothing; an unsaved release of the open block keeps its clock time
+  once; a plan run from before keys existed is labelled partial.
+- **A chosen class file's class is the one holding it on the class date stored
+  when it was chosen** — no schema change, a typed path claims nothing, a
+  same-date tie claims nothing. One file is one path under one root.
+- **The Mac operator is one release, Mac and NAS together**, checked by digest
+  before every change, with one established state folder per archive; a lost
+  reply is unknown until the reopen inspects it, and an index that already
+  landed is recognised by the publication-only retry (unchanged, no commit) —
+  no new read access to the private data repo was added for it.
+- **No optimisation without a measurement**: the `itemFiles` memo was removed
+  (0.15 ms per composition on the real-size synthetic archive).
+- **Not done by the builder**: this round's native rehearsal (SSH with the
+  Keychain login was refused by the session's permission policy) — owner step,
+  commands in `docs/nas-topology.md`.
+
 ## Shape a session as you play; one commit boundary for a whole install (2026-11-29)
 
 Lane `20261129-shape-a-practice-session-as-you-play-wit-bd19` (issue #64).
