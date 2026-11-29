@@ -397,8 +397,18 @@ inspects that request first (`resume`) and does only what is left.
 same disposable folder, synthetic archive and substitute publisher as above
 (`PC_REMOTE_PUBLISH` names that substitute, since a release folder holds only
 the four modules), a new owner-only `releases` folder in it (mode 700, no
-ACL), a staged class 42 holding two new names. The commands are the runbook's:
-`install`, then every proof from the INSTALLED app's own launcher.
+ACL), a staged class 42 holding two new names. Every proof after `install`
+runs from the INSTALLED app's own launcher. To repeat it on this Mac:
+
+    ssh <rehearsal host> 'mkdir -m 700 <rehearsal folder>/releases'        # once
+    # the rehearsal configuration gains PC_REMOTE_RELEASES=<rehearsal folder>/releases
+    # and PC_REMOTE_PUBLISH=/bin/sh <rehearsal folder>/runtime/run-setar-index.sh (the substitute)
+    sh scripts/setar-operator.sh install          # release + app together
+    shasum -a 256 ~/Applications/Setar\ classes.app/Contents/Resources/setar-operator.sh scripts/setar-operator.sh   # equal
+    open ~/Applications/Setar\ classes.app        # status, outstanding, then its first question
+    sh scripts/setar-operator.sh install          # a second release, so a rollback has a compatible kept app
+    sh scripts/setar-operator.sh rollback         # app and release back together
+    sh scripts/setar-operator.sh install          # end on HEAD
 
 | step | observed |
 | --- | --- |
@@ -408,13 +418,15 @@ ACL), a staged class 42 holding two new names. The commands are the runbook's:
 | reopen: `resume` | **recognised** → confirmed at the scanned digest; nothing applied again |
 | the same request again | `duplicate`, nothing re-applied or published, publication reported as it is NOW (confirmed) |
 | `rollback` when the only kept app predates releases | refused: it records no NAS release |
+| `retry` and `rollback` with a configuration naming an unreachable host | both refused, "could not be reached"; nothing switched |
 | second `install`, then `rollback` | app and its release back together; that release answers exactly as recorded; configuration names it |
-| final `install` from HEAD, cold launch | installed launcher = HEAD's; the app started and exited without changing anything (no crash report); class 42's second name is left open as the staged question for the owner's walkthrough |
+| final `install` from HEAD, cold launch of the installed executable | installed launcher = HEAD's; the app ran its read-only `status` and `outstanding` over SSH, then stayed up on its first question (class 42's second name, left open as the staged question for the owner's walkthrough) until stopped; status and outstanding unchanged |
 
 Faults found and fixed in the same commit: the duplicate answer used to carry
 the publication recorded at apply time ("unconfirmed" after a confirmed
-resume), and a folder that does not answer `version` used to be reported as an
-unreachable NAS. Production, read-only, the same day: the four runtime files
+resume), and the release probe before a change or a rollback conflated an
+unreachable NAS with a release that does not answer as recorded (only ssh's
+own exit 255 now reads as unreachable). Production, read-only, the same day: the four runtime files
 hash exactly as on `main`, the operator is not deployed there, and the sudo
 listing shows only the one `run-setar-index.sh` rule.
 

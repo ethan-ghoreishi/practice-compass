@@ -42,9 +42,9 @@ review". The decisions behind them:
   (0.15 ms per composition on the real-size synthetic archive).
 - **Native rehearsal run by the builder** (2026‑11‑29, disposable folder,
   substitute publisher; `docs/nas-topology.md`): a duplicate request now
-  reports the publication as it is now, not as recorded; only ssh's own
-  failure reads as an unreachable NAS, any other non-answer as a release
-  mismatch.
+  reports the publication as it is now, not as recorded; in the release probe
+  before a change or a rollback only ssh's own failure reads as an
+  unreachable NAS, any other non-answer as a release mismatch.
 
 ## Shape a session as you play; one commit boundary for a whole install (2026-11-29)
 

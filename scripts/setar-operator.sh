@@ -181,8 +181,9 @@ PLIST
     # The kept app names its own NAS release; it must still answer exactly as recorded before anything switches.
     prev=$(cat "$kept/Contents/Resources/release-dir" 2>/dev/null) || prev=''
     [ -n "$prev" ] || refuse "The kept app records no NAS release, so app and NAS cannot be put back together; nothing was changed."
-    have=$(nas "$(operator "$prev") version" </dev/null) || have=''
-    [ "$have" = "$(cat "$kept/Contents/Resources/release.json")" ] || refuse "The kept app's NAS release no longer answers as recorded; nothing was changed."
+    rc=0; have=$(nas "$(operator "$prev") version" </dev/null) || rc=$?
+    [ "$rc" != 255 ] || refuse "The NAS could not be reached, or it refused this Mac's login. Nothing was changed."
+    [ "$rc" = 0 ] && [ "$have" = "$(cat "$kept/Contents/Resources/release.json")" ] || refuse "The kept app's NAS release no longer answers as recorded; nothing was changed."
     if [ -d "$app" ]; then mv -n "$app" "$apps/Setar classes (rolled back $stamp).app"; fi
     mv -n "$kept" "$app"
     set_conf PC_REMOTE_DIR "$prev"

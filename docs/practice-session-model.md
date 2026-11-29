@@ -390,10 +390,10 @@ rollback over the real SSH hop) was run by the builder on 2026‑11‑29 against
 the disposable folder with the substitute publisher (docs/nas-topology.md). It
 found two operator faults, fixed in the same commit: a duplicate request
 reported the publication as recorded at apply time (still "unconfirmed") after
-a resume had confirmed it — it now reports the current publication; and a
-configured folder that does not answer `version` was reported as an
-unreachable NAS — the launcher now says only ssh's own failure (exit 255) is
-that, and anything else is a release mismatch.
+a resume had confirmed it — it now reports the current publication; and the
+launcher's release probe (before a change, and before a rollback) conflated an
+unreachable NAS with a release that does not answer as recorded — only ssh's
+own failure (exit 255) now reads as unreachable.
 
 ### Sound (ac-15), bounded investigation
 
