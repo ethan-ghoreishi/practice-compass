@@ -752,6 +752,9 @@ const jsonStorage = createJSONStorage(() => idbStorage)!;
  * LANDED — called right after that `set()`, so `storageSettled()` is its own
  * write. A failed write keeps the bytes the on-disk records still describe.
  */
+/** Deliberate erasure's bytes, once the emptied database landed. A failed erase leaves only unreferenced bytes — harmless, never swept. */
+const eraseLandedBytes = () => eraseBlobs().catch(() => undefined);
+
 function deleteBlobsOnceLanded(ids: ID[]): void {
   if (ids.length === 0) return;
   void storageSettled().then(
@@ -2569,12 +2572,12 @@ export const useStore = create<StoreState>()(
       // had already destroyed.
       resetDemo: () => {
         set((s) => installDatabase({ db: createSeedDB(), sessionInstrumentId: s.sessionInstrumentId }));
-        void storageSettled().then(eraseBlobs, () => undefined);
+        void storageSettled().then(eraseLandedBytes, () => undefined);
       },
 
       clearAll: () => {
         set((s) => installDatabase({ db: emptyDB(), sessionInstrumentId: s.sessionInstrumentId }));
-        void storageSettled().then(eraseBlobs, () => undefined);
+        void storageSettled().then(eraseLandedBytes, () => undefined);
       },
     })),
     {
