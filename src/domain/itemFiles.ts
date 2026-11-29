@@ -1,10 +1,12 @@
 import type { AttachmentKind, AttachmentMeta, AttachmentOwnerType, ID, ISODate, LessonFileKind, PracticeDB } from './types';
 import { type CourseFileKind, courseFilesForReference, itemReferences } from './courseSeed';
+import { lessonLabel } from './questions';
 import {
   CLASS_ROLE,
   CORRECTION_ROLE,
   DEMO_ROLE,
   NOTATION_ROLE,
+  SOURCE_ROLE_LABELS,
   archiveFor,
   resourcesForPiece,
   resourcesForSession,
@@ -73,6 +75,12 @@ export interface ItemFileReference {
   archive?: ItemFileProvenance;
   /** The source no longer describes this file; its provenance is kept. */
   unavailable?: boolean;
+  /**
+   * A direct reference the owner PINNED from one of this instrument's classes
+   * — derived from the class that holds the same path, never stored. A
+   * whole-class file says so: choosing it made no piece membership.
+   */
+  pinnedFrom?: { lessonId: ID; label: string; role: string; wholeClass: boolean };
   sizeBytes?: number;
   notes?: string;
   /**
@@ -239,11 +247,16 @@ export function itemFiles(db: PracticeDB, itemId: ID): ItemFile[] {
   }
 
   // 3. DIRECT references the owner attached to the item itself — useful
-  //    material that needs no artificial lesson to hang from.
-  for (const rec of item?.references ?? []) {
+  //    material that needs no artificial lesson to hang from — each saying
+  //    which class it was pinned from, when one of this instrument's classes
+  //    holds that very file.
+  const direct = item?.references ?? [];
+  const origins = direct.length > 0 && item ? classFileOrigins(db, item.instrumentId) : new Map<string, ClassFileOrigin>();
+  for (const rec of direct) {
     const key = referenceKey(rec.path);
     if (!key || seen.has(key)) continue;
     seen.add(key);
+    const from = origins.get(key);
     out.push({
       source: 'reference',
       id: rec.id,
@@ -253,6 +266,7 @@ export function itemFiles(db: PracticeDB, itemId: ID): ItemFile[] {
       root: 'archive',
       sizeBytes: rec.sizeBytes,
       notes: rec.notes,
+      ...(from ? { pinnedFrom: from } : {}),
       inline: false,
     });
   }
@@ -363,4 +377,97 @@ export function lessonFiles(db: PracticeDB, lessonId: ID): ItemFile[] {
   }
 
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Choosing ONE class file for an item.
+//
+// The owner picks a single file inside a named class on the item's own
+// instrument — a file the owner added to that class, or one the archive index
+// gives that session — and it is pinned as an ordinary direct reference
+// (`PracticeItem.references`): the same path, the same base and resolver, no
+// copied bytes, no piece membership, nothing assigned to a sibling. The class a
+// pinned file came from is DERIVED from the class still holding that path,
+// never stored beside it.
+// ---------------------------------------------------------------------------
+
+export interface ClassFileOrigin {
+  lessonId: ID;
+  label: string;
+  /** The archive's role word, or the owner's own link on that class. */
+  role: string;
+  /** A class recording, or anything the owner added to the class: whole-class context, never one piece's. */
+  wholeClass: boolean;
+}
+
+export interface ClassFileChoice extends ClassFileOrigin {
+  /** The normalised path — the identity a reference is deduplicated by. */
+  key: string;
+  title: string;
+  path: string;
+  kind: LessonFileKind;
+  /** Already a direct reference of this item: choosing it again is refused. */
+  pinned: boolean;
+}
+
+export interface ClassFileGroup {
+  lessonId: ID;
+  label: string;
+  date: ISODate;
+  files: ClassFileChoice[];
+}
+
+/** Every file a class of this instrument holds, by normalised path, newest class first. */
+function classFilesByLesson(db: PracticeDB, instrumentId: ID): { lesson: PracticeDB['lessons'][number]; files: Omit<ClassFileChoice, 'pinned'>[] }[] {
+  return db.lessons
+    .filter((l) => l.instrumentId === instrumentId)
+    .sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id))
+    .map((lesson) => {
+      const label = lessonLabel(lesson);
+      const seen = new Set<string>();
+      const files: Omit<ClassFileChoice, 'pinned'>[] = [];
+      const add = (f: Omit<ClassFileChoice, 'pinned' | 'lessonId' | 'label'>) => {
+        if (!f.key || seen.has(f.key)) return;
+        seen.add(f.key);
+        files.push({ ...f, lessonId: lesson.id, label });
+      };
+      for (const f of lessonFiles(db, lesson.id)) {
+        if (f.source !== 'reference' || f.unavailable) continue;
+        const role = f.archive?.role ?? '';
+        add({ key: referenceKey(f.path), title: f.title, path: f.path, kind: f.kind, role: SOURCE_ROLE_LABELS[role] ?? 'class material', wholeClass: role === CLASS_ROLE });
+      }
+      for (const r of lesson.recordings ?? []) {
+        add({ key: referenceKey(r.path), title: r.title, path: r.path, kind: r.kind ?? 'video', role: 'your link on this class', wholeClass: true });
+      }
+      return { lesson, files };
+    });
+}
+
+function classFileOrigins(db: PracticeDB, instrumentId: ID): Map<string, ClassFileOrigin> {
+  const out = new Map<string, ClassFileOrigin>();
+  for (const { files } of classFilesByLesson(db, instrumentId)) {
+    for (const f of files) if (!out.has(f.key)) out.set(f.key, { lessonId: f.lessonId, label: f.label, role: f.role, wholeClass: f.wholeClass });
+  }
+  return out;
+}
+
+/** The classes of this item's instrument that hold files, each file marked if the item already has it. */
+export function classFileChoices(db: PracticeDB, itemId: ID): ClassFileGroup[] {
+  const item = db.items.find((i) => i.id === itemId);
+  if (!item) return [];
+  const pinned = new Set((item.references ?? []).map((r) => referenceKey(r.path)));
+  return classFilesByLesson(db, item.instrumentId)
+    .filter(({ files }) => files.length > 0)
+    .map(({ lesson, files }) => ({
+      lessonId: lesson.id,
+      label: lessonLabel(lesson),
+      date: lesson.date,
+      files: files.map((f) => ({ ...f, pinned: pinned.has(f.key) })),
+    }));
+}
+
+/** Is `path` already one of this item's direct references (by the same normalised identity)? */
+export function hasDirectReference(item: { references?: { path: string }[] }, path: string): boolean {
+  const key = referenceKey(path);
+  return (item.references ?? []).some((r) => referenceKey(r.path) === key);
 }

@@ -525,19 +525,23 @@ function LessonRecordings({ lesson }: { lesson: Lesson }) {
   const [title, setTitle] = useState('');
   const [path, setPath] = useState('');
   const [notes, setNotes] = useState('');
+  const [refusal, setRefusal] = useState<string | null>(null);
 
   function add() {
     if (!path.trim()) return;
     // A URL pasted from the NAS listing is stored RELATIVE to the configured
     // base, so the reference is not pinned to this device's route to the NAS.
     const stored = relativizeReference(baseUrl, path);
-    addLessonRecording(lesson.id, {
+    const added = addLessonRecording(lesson.id, {
       title: title.trim() || cleanFileTitle(stored) || 'Class file',
       path: stored,
       kind: inferKind(stored),
       date: lesson.date,
       notes: notes.trim() || undefined,
     });
+    // A refused link keeps what was typed and says why; nothing was saved.
+    if (typeof added !== 'string') return setRefusal(added.refusal);
+    setRefusal(null);
     setTitle('');
     setPath('');
     setNotes('');
@@ -652,9 +656,18 @@ function LessonRecordings({ lesson }: { lesson: Lesson }) {
           <input
             className="input"
             placeholder="Path under the archive base, or an https:// link — e.g. session-37-09-07-2026/class.mp4"
+            aria-label="Path or link"
             value={path}
-            onChange={(e) => setPath(e.target.value)}
+            onChange={(e) => {
+              setPath(e.target.value);
+              setRefusal(null);
+            }}
           />
+          {refusal && (
+            <div className="tiny" role="alert" style={{ color: 'var(--tone-alert)' }}>
+              <span dir="ltr">{refusal}</span>
+            </div>
+          )}
           <input className="input" dir="auto" placeholder="Notes (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} />
           <div className="row between" style={{ gap: 8 }}>
             <div className="tiny faint">

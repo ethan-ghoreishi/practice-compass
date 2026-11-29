@@ -25,6 +25,8 @@ import {
   retargetEntry as retargetAgendaEntry,
   completePlanSegment,
   discardPlanBlock,
+  hasDirectReference,
+  newReferenceRefusal,
   movePlanRunSegment as movePlanRunSegmentPure,
   moveRunSegment,
   ownedPlanSegment,
@@ -437,7 +439,7 @@ interface StoreState {
       durationLabel?: string;
       notes?: string;
     },
-  ) => ID;
+  ) => ID | { refusal: string };
   removeLessonRecording: (lessonId: ID, recordingId: ID) => void;
   unlinkItemFromLesson: (lessonId: ID, itemId: ID) => void;
 
@@ -527,7 +529,12 @@ interface StoreState {
    */
   commitSetarSetup: (input: { context: SetupContext; selections: SetupSelection[]; now?: Date }) => string | null;
   /** Attach a direct NAS reference to an item — no artificial lesson needed. */
-  addItemReference: (itemId: ID, ref: { title: string; path: string; kind?: LessonFileKind; notes?: string }) => void;
+  /**
+   * Attach a direct reference to an item. Refuses (returning why, writing
+   * nothing) a malformed, non-web or credential-bearing new link, a path that
+   * leaves the media base, and a file the item already has.
+   */
+  addItemReference: (itemId: ID, ref: { title: string; path: string; kind?: LessonFileKind; date?: ISODate; notes?: string }) => string | null;
   /** Remove a direct item reference. Never touches the file it points at. */
   removeItemReference: (itemId: ID, refId: ID) => void;
 
@@ -1020,6 +1027,8 @@ export const useStore = create<StoreState>()(
       },
 
       addLessonRecording: (lessonId, input) => {
+        const refusal = newReferenceRefusal(input.path);
+        if (refusal) return { refusal };
         const now = new Date();
         const rec: LessonRecording = {
           id: newId(),
@@ -1562,6 +1571,11 @@ export const useStore = create<StoreState>()(
       },
 
       addItemReference: (itemId, ref) => {
+        const refusal = newReferenceRefusal(ref.path);
+        if (refusal) return refusal;
+        const item = get().db.items.find((i) => i.id === itemId);
+        if (!item) return 'That practice item is gone.';
+        if (hasDirectReference(item, ref.path)) return 'That file is already in this item’s material.';
         const now = new Date();
         set((s) => ({
           db: {
@@ -1578,6 +1592,7 @@ export const useStore = create<StoreState>()(
                           title: ref.title.trim() || ref.path,
                           path: ref.path.trim(),
                           kind: ref.kind ?? 'video',
+                          ...(ref.date ? { date: ref.date } : {}),
                           notes: ref.notes?.trim() || undefined,
                           createdAt: nowISO(now),
                         },
@@ -1589,6 +1604,7 @@ export const useStore = create<StoreState>()(
             ),
           },
         }));
+        return null;
       },
 
       removeItemReference: (itemId, refId) => {

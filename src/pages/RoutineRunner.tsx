@@ -4,6 +4,7 @@ import {
   aggregateItemMinutes,
   describeFitDrop,
   fitRoutineToMinutes,
+  itemFiles,
   locateClock,
   moveInPreview,
   moveRunSegment,
@@ -39,7 +40,7 @@ import { CheckIcon, PauseIcon, PlayIcon } from '../components/icons';
 import { useScreenAwake } from '../components/useScreenAwake';
 import { playPracticeCue, usePracticeSound } from '../components/practiceCue';
 import TeacherQuestionCapture from '../components/TeacherQuestionCapture';
-import { Metronome, SoundNote } from './ActiveBlock';
+import { MaterialDuringPractice, Metronome, SoundNote } from './ActiveBlock';
 
 /** How long the "just arrived" cue stays visible after a segment boundary — long enough that glancing up a few seconds later still shows it, never a single-render flash. */
 const SEGMENT_ARRIVAL_WINDOW_SECONDS = 8;
@@ -470,6 +471,9 @@ export default function RoutineRunner() {
       <SoundNote state={sound} />
 
       <Metronome running={activeRoutine.running} />
+
+      {/* The bound item's own material, in the same closed disclosure as a block's. */}
+      {seg.itemId && getItem(db, seg.itemId) && itemFiles(db, seg.itemId).length > 0 && <MaterialDuringPractice key={seg.itemId} itemId={seg.itemId} />}
 
       <TeacherQuestionCapture instrumentId={captureInstrument} itemId={seg.itemId && getItem(db, seg.itemId) ? seg.itemId : undefined} session={activeRoutine.startedAt ?? 'routine'} />
 

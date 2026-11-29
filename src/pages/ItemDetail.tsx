@@ -276,8 +276,6 @@ export default function ItemDetail() {
 
       <MaterialSection item={item} />
 
-      <ItemFilesCrud itemId={item.id} />
-
       {trend.length > 0 && (
         <section className="stack-sm">
           <div className="section-label">Result trend</div>
@@ -526,23 +524,28 @@ function PartsSection({ item, now }: { item: PracticeItem; now: Date }) {
 }
 
 /**
- * Everything that already belongs to this piece, in ONE place: the class video
- * and score from the lessons it is linked to, and its own attachments,
- * composed and deduplicated by `itemFiles` — nothing new is stored to show
- * them. Files stays below for add/remove; this section is what was previously
- * unreachable (lesson references) or split across two sections (attachments).
+ * Everything that belongs to this piece, in ONE place, empty or not: the class
+ * video and score from the lessons it is linked to, files chosen from a class,
+ * direct links and its own attachments — composed and deduplicated by
+ * `itemFiles`, nothing new stored to show them — and the three ways to add
+ * one: a link, one class file, or a small file kept on this device.
  */
 function MaterialSection({ item }: { item: PracticeItem }) {
   const db = useStore((s) => s.db);
-  const files = useMemo(() => itemFiles(db, item.id), [db, item.id]);
-  // The section stays reachable with no files at all: attaching a direct link
-  // is how a piece with nothing linked to it GETS material.
-  if (files.length === 0 && (item.references ?? []).length === 0 && !item.source) return null;
+  const count = useMemo(() => itemFiles(db, item.id).length, [db, item.id]);
   return (
-    <section className="stack-sm">
-      <div className="section-label">Material</div>
+    <section className="stack-sm" aria-labelledby="pc-material">
+      <div className="section-label" id="pc-material">
+        Material{count > 0 ? ` (${count})` : ''}
+      </div>
+      {count === 0 && (
+        <p className="tiny faint" style={{ margin: 0 }}>
+          <span dir="ltr">Nothing yet — add a link, choose a file from one of your classes, or add a small file.</span>
+        </p>
+      )}
       <ItemMaterial itemId={item.id} />
       <ReferenceEditor itemId={item.id} />
+      <ItemFilesCrud itemId={item.id} />
     </section>
   );
 }
@@ -591,8 +594,10 @@ function ItemFilesCrud({ itemId }: { itemId: string }) {
   return (
     <section className="stack-sm">
       <div className="row between">
-        <div className="section-label">Files</div>
-        <button className="btn btn-ghost btn-sm" onClick={() => fileRef.current?.click()} disabled={busy}>
+        <div className="tiny faint">
+          <span dir="ltr">Files kept on this device</span>
+        </div>
+        <button className="btn btn-ghost btn-sm" style={{ minHeight: 44 }} onClick={() => fileRef.current?.click()} disabled={busy}>
           <PlusIcon /> {busy ? 'Adding…' : 'Add file'}
         </button>
       </div>

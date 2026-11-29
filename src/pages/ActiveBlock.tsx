@@ -306,13 +306,14 @@ export default function ActiveBlock() {
  * it is opened, and nothing here touches the clock, the wake lock or the
  * boundary signal: a photo renders inline, everything else opens in a tab.
  */
-function MaterialDuringPractice({ itemId }: { itemId: string }) {
+export function MaterialDuringPractice({ itemId }: { itemId: string }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="card card-quiet stack-sm" style={{ textAlign: 'left' }}>
       <button
         className="row between"
-        style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', padding: 0, width: '100%' }}
+        style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', padding: 0, width: '100%', minHeight: 44 }}
+        aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
         <span className="section-label">Material</span>
