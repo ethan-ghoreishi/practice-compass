@@ -456,20 +456,20 @@ function Summary({ plan, done = false, fromArchive }: { plan: ImportPlan; done?:
       {s.unchanged && (
         <div className="tiny faint" style={{ textAlign: 'start' }}>
           This is the index the NAS job last published. If you changed the archive and nothing moved here, the job has
-          not published yet (it runs every 15 minutes) or it failed: the maintenance tool’s status says which.
+          not published yet (it runs every 15 minutes) or it failed: opening Setar classes on the Mac says which.
         </div>
       )}
-      {/* What needs attention, ONE group per cause with the classes it concerns —
-          the path-by-path notes wait in Technical details. */}
+      {/* What needs attention, ONE group per CLASS naming each decision it
+          holds and the one way to answer them — the path-by-path notes wait
+          in Technical details. */}
       {plan.attention.length > 0 && (
         <div className="tiny stack-sm" style={{ textAlign: 'start' }}>
           {attentionGroups(plan.attention, plan.source.sessions).map((g) => (
-            <div key={g.action}>
-              <strong>
-                {ACTIONS[g.action].title} ({g.count}
-                {g.classes.length ? ` · class ${g.classes.join(', ')}` : ''})
-              </strong>{' '}
-              — {ACTIONS[g.action].step}
+            <div key={g.n ?? 'none'}>
+              <strong>{g.n === null ? 'Outside a class folder' : `Class ${g.n}`}</strong>
+              {' — '}
+              {g.causes.map((c) => `${ACTIONS[c.action].title}${c.count > 1 ? ` (${c.count})` : ''}`).join('; ')}.{' '}
+              {[...new Set(g.causes.map((c) => ACTIONS[c.action].step))].join(' ')}
             </div>
           ))}
         </div>
@@ -496,8 +496,8 @@ function AttentionDetails({ plan }: { plan: ImportPlan }) {
       </ul>
       <p className="tiny faint" style={{ textAlign: 'start', margin: 0 }}>
         <span dir="ltr">
-          These are the archive’s own words. A new piece, a class roster or a renamed file is settled with the guided
-          maintenance tool on the Mac, which edits, validates and publishes for you — never by hand-editing PIECES.csv
+          These are the archive’s own words. A new piece, a class roster or a misnamed file is settled in Setar
+          classes on the Mac (Applications or Spotlight), which edits, validates and publishes for you — never by hand-editing PIECES.csv
           or RENAME-LOG.csv, and running the NAS job again changes nothing until then.
         </span>{' '}
         <a href={RUNBOOK} target="_blank" rel="noreferrer">
@@ -668,34 +668,36 @@ function sameTarget(a: ReconcileDecision, b: ReconcileDecision): boolean {
 
 
 /** Each kind of attention, said as the one thing to do about it (by published code, never by wording). */
+/** The musical decisions are answered in the installed Mac action, which opens at the outstanding classes. */
+const IN_SETAR_CLASSES = 'Answer in Setar classes on the Mac (Applications or Spotlight): it opens at this class’s questions and shows what each answer changes before anything is written.';
+
 const ACTIONS: Record<DiagnosticAction, { title: string; step: string }> = {
-  register: {
-    title: 'A piece the archive does not know yet',
-    step: 'if it is a new piece, register it with the maintenance tool (register); if the filename is wrong, rename the file with it (rename).',
-  },
-  roster: {
-    title: 'A class roster to confirm',
-    step: 'say which pieces that class taught with the maintenance tool (roster); its demonstration stays with the class until then.',
-  },
-  rename: { title: 'A filename the archive cannot read', step: 'rename it to <role>-<piece>.<ext> with the maintenance tool (rename).' },
-  'file-type': { title: 'A file type the archive does not index', step: 'save it as .mp4, .pdf or .jpg in the same folder; nothing else is needed.' },
-  'real-file': { title: 'A link or non-file in a class folder', step: 'put the real file there instead; links are never followed.' },
-  'rename-log': { title: 'The rename log cannot say where a file went', step: 'record that one exact rename again with the maintenance tool (rename).' },
-  other: { title: 'Other notes from the archive', step: 'the details below say what each one is.' },
+  register: { title: 'a piece the archive does not know yet', step: IN_SETAR_CLASSES },
+  roster: { title: 'a class roster to confirm', step: IN_SETAR_CLASSES },
+  rename: { title: 'a filename the archive cannot read', step: 'Rename it to <role>-<piece>.<ext> with the maintenance tool (rename).' },
+  'file-type': { title: 'a file type the archive does not index', step: 'Save it as .mp4, .pdf or .jpg in the same folder; nothing else is needed.' },
+  'real-file': { title: 'a link or non-file in a class folder', step: 'Put the real file there instead; links are never followed.' },
+  'rename-log': { title: 'the rename log cannot say where a file went', step: 'Record that one exact rename again with the maintenance tool (rename).' },
+  other: { title: 'other notes from the archive', step: 'Technical details below say what each one is.' },
 };
 
-/** Attention grouped by what to DO, with the classes it concerns — matched by the published folder, never parsed. */
+/**
+ * Attention grouped by CLASS — the class each note's folder belongs to,
+ * matched by the published folder, never parsed — and within it by what to
+ * do, so one class with one cause is one line, never repeated per file.
+ */
 function attentionGroups(attention: SourceDiagnostic[], sessions: ArchiveSource['sessions']) {
-  const groups = new Map<DiagnosticAction, { action: DiagnosticAction; count: number; classes: number[] }>();
+  const groups = new Map<number | null, Map<DiagnosticAction, number>>();
   for (const d of attention) {
+    const n = sessions.find((x) => d.path === x.folder || d.path.startsWith(`${x.folder}/`))?.n ?? null;
+    const causes = groups.get(n) ?? new Map<DiagnosticAction, number>();
     const action = diagnosticAction(d);
-    const g = groups.get(action) ?? { action, count: 0, classes: [] };
-    g.count += 1;
-    const n = sessions.find((x) => d.path === x.folder || d.path.startsWith(`${x.folder}/`))?.n;
-    if (n !== undefined && !g.classes.includes(n)) g.classes.push(n);
-    groups.set(action, g);
+    causes.set(action, (causes.get(action) ?? 0) + 1);
+    groups.set(n, causes);
   }
-  return [...groups.values()].map((g) => ({ ...g, classes: g.classes.sort((a, b) => a - b) }));
+  return [...groups.entries()]
+    .sort(([a], [b]) => (a ?? Infinity) - (b ?? Infinity))
+    .map(([n, causes]) => ({ n, causes: [...causes.entries()].map(([action, count]) => ({ action, count })) }));
 }
 
 /** Plain names for the registry fields an improvement can touch (the choice group's accessible name). */

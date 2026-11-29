@@ -295,6 +295,15 @@ export function parseAssetStem(stem) {
   return { role, piece, part };
 }
 
+/**
+ * The one way back from a parsed stem to a filename stem — `parseAssetStem`'s
+ * inverse, so a correction renames the PIECE and keeps the role and the part
+ * number exactly (`<role>-<piece>[-<n>]`).
+ */
+export function formatAssetStem({ role, piece, part }) {
+  return [role, piece, part === null || part === undefined ? null : String(part)].filter((x) => x !== null && x !== undefined && x !== '').join('-');
+}
+
 /** Display title: the stem with "-"/"_" as spaces. Never used as identity. */
 export function displayTitle(stem) {
   return stem.replace(/[-_]+/g, ' ').trim();

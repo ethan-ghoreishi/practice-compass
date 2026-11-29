@@ -237,10 +237,17 @@ describe('the Setar lesson lifecycle, rendered', () => {
           // --- 6. The material goes into the ordinary folder; the scanner publishes
           publishSourceIndex(remote, withSession42, 'source-index-commit-42');
           await refresh(app);
-          // Refresh says what needs the owner, grouped by the one thing to do.
-          await page.getByText(/A piece the archive does not know yet \(3 · class 40, 41, 42\)/).waitFor();
-          await page.getByText(/A file type the archive does not index \(2 · class 39, 42\)/).waitFor();
-          await page.getByText(/A class roster to confirm \(2 · class 40, 42\)/).waitFor();
+          // Refresh says what needs the owner, ONE line per class naming each
+          // decision it holds, and the installed Mac action that answers them.
+          const MAC = 'Answer in Setar classes on the Mac (Applications or Spotlight): it opens at this class’s questions and shows what each answer changes before anything is written.';
+          const SAVE = 'Save it as .mp4, .pdf or .jpg in the same folder; nothing else is needed.';
+          await page.getByText(/^Class 39 — /).waitFor();
+          expect(await page.getByText(/^Class \d+ — /).allInnerTexts(), label).toEqual([
+            `Class 39 — a filename the archive cannot read; a file type the archive does not index. Rename it to <role>-<piece>.<ext> with the maintenance tool (rename). ${SAVE}`,
+            `Class 40 — a piece the archive does not know yet; a class roster to confirm. ${MAC}`,
+            `Class 41 — a piece the archive does not know yet. ${MAC}`,
+            `Class 42 — a class roster to confirm; a file type the archive does not index; a piece the archive does not know yet. ${MAC} ${SAVE}`,
+          ]);
           // The file-by-file notes wait behind Technical details, on demand.
           await page.locator('summary', { hasText: 'Technical details' }).click();
           await page.getByText('Needing attention, file by file (8)').waitFor();

@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
-import { applyDecision, outstanding, previewDecision, publicationStatus, retryPublication } from '../scripts/setar-operator.mjs';
+import { applyDecision, outstanding, previewDecision, requestStatus, resumeRequest, retryPublication } from '../scripts/setar-operator.mjs';
 import { PublishFailed } from '../scripts/setar-archive-maintenance.mjs';
-import { scanToIndex } from '../scripts/scan-setar-classes.mjs';
+import { formatAssetStem, parseAssetStem, scanToIndex } from '../scripts/scan-setar-classes.mjs';
 import SOURCE from './fixtures/setar-lifecycle-source.json' with { type: 'json' };
 
 // ---------------------------------------------------------------------------
@@ -149,26 +149,136 @@ describe('the Setar operator', () => {
     git.mode.next = 'lost';
     const lost = await retryPublication({ root, state, publish: git.publish });
     expect([lost.status, lost.publication.state]).toEqual(['publish-failed', 'filed-unconfirmed']);
-    expect(JSON.parse(git.branch.text!).contentHash).toBe(scanToIndex(root).contentHash);
-    // REOPENED: status says unconfirmed; the retry finds it already published — confirmed, no new edit.
-    expect(publicationStatus(state).state).toBe('filed-unconfirmed');
+    const intended = scanToIndex(root).contentHash;
+    expect(git.branch.hash).toBe(intended);
+    // REOPENED: inspection first. The NAS journal alone cannot know that the
+    // branch already holds it, so the request reads as filed and unconfirmed —
+    // never "nothing was changed" — and resuming does publication ONLY: the
+    // job finds the intended digest already there, makes no new commit, and
+    // the publication that landed before the reply was lost is RECOGNISED.
+    expect(requestStatus(state, { requestId: 'req-2', previewId: fresh.id })).toMatchObject({ state: 'filed-unconfirmed', applied: true });
     const declared = declarations(root);
-    const confirmed = await retryPublication({ root, state, publish: git.publish });
-    expect([confirmed.status, confirmed.publication]).toEqual(['published', { state: 'confirmed', contentHash: scanToIndex(root).contentHash }]);
+    const callsBefore = git.calls.length;
+    const resumed = await resumeRequest({ root, state, publish: git.publish, requestId: 'req-2', previewId: fresh.id });
+    expect([resumed.resumed, resumed.status, resumed.publication, git.calls.length - callsBefore, git.branch.hash]).toEqual([
+      'recognised',
+      'published',
+      { state: 'confirmed', contentHash: intended },
+      1,
+      intended,
+    ]);
     expect(declarations(root)).toEqual(declared);
+    // Reopened again, it is already known; a retry has nothing left to do; a request never applied says so.
+    expect((await resumeRequest({ root, state, publish: git.publish, requestId: 'req-2', previewId: fresh.id })).resumed).toBe('already-known');
     await expect(retryPublication({ root, state, publish: git.publish })).rejects.toThrow(/already published/);
+    expect((await resumeRequest({ root, state, publish: git.publish, requestId: 'req-never', previewId: 'no-such-preview' })).resumed).toBe('not-applied');
 
     // THE FIXED CLI ENTRY: data on stdin, JSON out; the decision never reaches a command line.
-    const cli = (cmd: string, input = '') => {
-      const child = run('node', [join(process.cwd(), 'scripts', 'setar-operator.mjs'), '--root', root, '--state', state, cmd], { encoding: 'utf8' });
+    const home = mkdtempSync(join(tmpdir(), 'setar-operator-home-'));
+    const cli = (cmd: string, input = '', stateDir = state) => {
+      const child = run('node', [join(process.cwd(), 'scripts', 'setar-operator.mjs'), '--root', root, '--state', stateDir, cmd], {
+        encoding: 'utf8',
+        env: { ...process.env, PC_OPERATOR_HOME: home },
+      });
       child.child.stdin!.end(input);
-      return child.then((r) => JSON.parse(r.stdout));
+      return child.then(
+        (r) => JSON.parse(r.stdout),
+        (e: { stdout: string }) => JSON.parse(e.stdout),
+      );
     };
-    expect(await cli('status')).toEqual({ state: 'confirmed', contentHash: scanToIndex(root).contentHash });
+    // ONE PRIVATE STATE FOLDER per archive: until it is established nothing
+    // reads or writes a journal; once it is, another — even an empty one that
+    // would report "nothing filed" — is refused, never a second journal.
+    expect(await cli('status')).toEqual({ state: 'not-established' });
+    expect(await cli('establish')).toEqual({ established: 'now' });
+    expect(await cli('status')).toMatchObject({ state: 'confirmed', contentHash: scanToIndex(root).contentHash });
+    const elsewhere = mkdtempSync(join(tmpdir(), 'setar-operator-other-state-'));
+    for (const cmd of ['status', 'retry', 'resume', 'rollback']) {
+      expect(await cli(cmd, '{}', elsewhere)).toMatchObject({ refused: true, error: expect.stringContaining('established private folder') });
+    }
+    expect(readdirSync(elsewhere)).toEqual([]);
+    // THE HANDSHAKE the Mac checks before any change: this release's own module digests.
+    const version = await cli('version');
+    for (const f of ['setar-operator.mjs', 'setar-archive-maintenance.mjs', 'scan-setar-classes.mjs', 'publish-setar-index.mjs']) {
+      expect(version.modules[f]).toBe(sha(readFileSync(join(process.cwd(), 'scripts', f))));
+    }
     const viaCli = await cli('preview', JSON.stringify({ kind: 'roster', session: 41, pieces: [EBADI] }));
     expect([viaCli.action, viaCli.roster]).toEqual([{ kind: 'roster', session: 41, pieces: [EBADI] }, [NEW_PIECE, EBADI]]);
     // The correction made class 40's files agree with its roster, so the scanner
     // now attributes its demonstration: nothing is outstanding any more.
     expect((await cli('outstanding')).classes).toEqual([]);
+  });
+});
+
+describe('the Setar operator', () => {
+  it('offers every class decision and keeps a corrected file\'s role and part', () => {
+    const { root } = scratch();
+    // A registered piece in a class whose roster lacks it; a misspelled name
+    // split over two numbered demonstration parts.
+    const TYPO = `${EBADI}ی`;
+    writeFileSync(join(root, S41, `نت-${EBADI}.pdf`), Buffer.from('synthetic notation'));
+    writeFileSync(join(root, S40, `نمونه-${TYPO}-1.mp4`), Buffer.alloc(16, 1));
+    writeFileSync(join(root, S40, `نمونه-${TYPO}-2.mp4`), Buffer.alloc(16, 2));
+    const open = outstanding(root);
+    const c40 = open.classes.find((c: { session: number }) => c.session === 40);
+    const c41 = open.classes.find((c: { session: number }) => c.session === 41);
+    // A ROSTER-ONLY question is offered with the class's whole current roster.
+    expect([c41.roster, c41.rosterGaps.map((g: { piece: string; files: string[] }) => [g.piece, g.files])]).toEqual([[], [[EBADI, [`${S41}/نت-${EBADI}.pdf`]]]]);
+    const rosterAnswer = previewDecision(root, { kind: 'roster', session: 41, pieces: [...c41.roster, EBADI] });
+    expect([rosterAnswer.action, rosterAnswer.roster]).toEqual([{ kind: 'roster', session: 41, pieces: [EBADI] }, [EBADI]]);
+    // An unnamed demonstration comes with its class's roster, so a roster answer can name it.
+    expect(c40.unnamedDemos.map((d: { roster: string[] }) => d.roster)).toEqual([c40.roster]);
+    // A CORRECTION renames the piece only: role and part number kept, so two parts never converge.
+    expect(c40.newNames.find((n: { name: string }) => n.name === TYPO).files).toEqual([`${S40}/نمونه-${TYPO}-1.mp4`, `${S40}/نمونه-${TYPO}-2.mp4`]);
+    const part2 = previewDecision(root, { kind: 'correction', file: `${S40}/نمونه-${TYPO}-2.mp4`, to: EBADI });
+    const part1 = previewDecision(root, { kind: 'correction', file: `${S40}/نمونه-${TYPO}-1.mp4`, to: EBADI });
+    expect([part1.action.to, part2.action.to]).toEqual([`${S40}/نمونه-${EBADI}-1.mp4`, `${S40}/نمونه-${EBADI}-2.mp4`]);
+    // A destination that already exists is refused by the writer, never overwritten.
+    writeFileSync(join(root, S40, `نمونه-${EBADI}-2.mp4`), Buffer.alloc(16, 3));
+    expect(() => previewDecision(root, { kind: 'correction', file: `${S40}/نمونه-${TYPO}-2.mp4`, to: EBADI })).toThrow(/already exists/);
+    // The grammar's inverse round-trips every shape: role alone, role-piece, role-part, role-piece-part.
+    for (const stem of ['ضبط-کلاس', 'ضبط-کلاس-2', 'نمونه-1', `نمونه-${EBADI}`, `تمرین-من-${EBADI}-3`, `تصحیح-${EBADI}`]) {
+      expect(formatAssetStem(parseAssetStem(stem))).toBe(stem);
+    }
+  });
+});
+
+describe('the Mac launcher', () => {
+  it('accepts the documented configuration and refuses a change it cannot match to its release', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'setar-launcher-'));
+    // A copy of the launcher with NO release record beside it, as a broken or half-done install would leave.
+    const launcher = join(dir, 'setar-operator.sh');
+    writeFileSync(launcher, readFileSync(join(process.cwd(), 'scripts', 'setar-operator.sh')));
+    const conf = join(dir, 'setar-operator.conf');
+    // Every key docs/nas-topology.md documents — synthetic values, never real hosts or roots.
+    writeFileSync(
+      conf,
+      [
+        'PC_NAS_HOST=nas.invalid',
+        'PC_NAS_ACCOUNT=operator',
+        'PC_KEYCHAIN_ACCOUNT=Operator',
+        'PC_REMOTE_NODE=/opt/node/bin/node',
+        'PC_REMOTE_DIR=/home/operator/setar-releases/one',
+        'PC_REMOTE_RELEASES=/home/operator/setar-releases',
+        'PC_ARCHIVE_ROOT=/archive/setar-classes',
+        'PC_STATE_DIR=/home/operator/setar-state',
+        'PC_REMOTE_PUBLISH=sudo -n -u indexer /bin/sh /runtime/run-setar-index.sh',
+        '',
+      ].join('\n'),
+    );
+    const sh = (cmd: string, file = conf) =>
+      run('sh', [launcher, cmd], { encoding: 'utf8', env: { ...process.env, PC_OPERATOR_CONF: file } }).then(
+        (r) => JSON.parse(r.stdout.trim().split('\n').pop()!),
+        (e: { stdout: string }) => JSON.parse(e.stdout.trim().split('\n').pop()!),
+      );
+    expect(await sh('check')).toEqual({ ok: true, releases: true, publish: true });
+    // A line it does not understand is refused, never executed.
+    const bad = join(dir, 'bad.conf');
+    writeFileSync(bad, `${readFileSync(conf, 'utf8')}PATH=/tmp/evil\n`);
+    expect(await sh('check', bad)).toEqual({ refused: true, error: 'The operator configuration has a line it does not understand.' });
+    // No release record: every change is refused BEFORE any connection is made.
+    for (const cmd of ['apply', 'retry', 'resume', 'rollback-change']) {
+      expect(await sh(cmd)).toEqual({ refused: true, error: 'This installation records no NAS release, so no change is sent. Install it again (setar-operator.sh install).' });
+    }
   });
 });

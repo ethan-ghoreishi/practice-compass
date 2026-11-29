@@ -6,8 +6,12 @@
 //   node setar-operator.mjs --root <archive> --state <private dir> outstanding
 //   node setar-operator.mjs --root <archive> --state <dir> preview   < decision.json
 //   node setar-operator.mjs --root <archive> --state <dir> apply     < {decision, previewId, requestId}
-//   node setar-operator.mjs --root <archive> --state <dir> status
+//   node setar-operator.mjs --root <archive> --state <dir> status    [< {requestId, previewId}]
 //   node setar-operator.mjs --root <archive> --state <dir> retry
+//   node setar-operator.mjs --root <archive> --state <dir> resume    < {requestId, previewId}
+//   node setar-operator.mjs --root <archive> --state <dir> rollback
+//   node setar-operator.mjs --root <archive> --state <dir> establish
+//   node setar-operator.mjs --root <archive> --state <dir> version
 //
 // It is an ADAPTER and nothing more. What is outstanding comes from the
 // scanner's own attention report; every decision becomes exactly ONE action
@@ -19,12 +23,14 @@
 // never put on a command line or into a shell. Output is JSON on stdout.
 // Node stdlib only.
 
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { applyMaintenance, planMaintenance, publishWithRunner, Refusal, retryMaintenance } from './setar-archive-maintenance.mjs';
-import { attentionReport, buildIndex, fileExt, parseAssetStem, parseRegistry, parseSessionFolderName, readStableSource } from './scan-setar-classes.mjs';
+import { applyMaintenance, planMaintenance, publishWithRunner, Refusal, retryMaintenance, rollbackMaintenance } from './setar-archive-maintenance.mjs';
+import { attentionReport, buildIndex, fileExt, formatAssetStem, parseAssetStem, parseRegistry, parseSessionFolderName, readStableSource } from './scan-setar-classes.mjs';
 
 /**
  * What needs the owner, grouped by CLASS: a name the registry does not know
@@ -34,10 +40,14 @@ import { attentionReport, buildIndex, fileExt, parseAssetStem, parseRegistry, pa
  * scanner by themselves.
  */
 export function outstanding(root) {
-  const r = attentionReport(readStableSource(resolve(root)));
+  const source = readStableSource(resolve(root));
+  const r = attentionReport(source);
+  // Each class's roster as the registry declares it now — so a roster answer
+  // says the WHOLE resulting roster, never only the piece being added.
+  const rosters = parseRegistry(source.registryText);
   const classes = new Map();
   const at = (n) => {
-    if (!classes.has(n)) classes.set(n, { session: n, newNames: [], rosterGaps: [], unnamedDemos: [] });
+    if (!classes.has(n)) classes.set(n, { session: n, roster: rosters.filter((p) => p.sessions.includes(n)).map((p) => p.key), newNames: [], rosterGaps: [], unnamedDemos: [] });
     return classes.get(n);
   };
   for (const id of r.newIdentities) {
@@ -45,8 +55,8 @@ export function outstanding(root) {
   }
   for (const c of r.rosterCandidates) for (const n of c.missing) at(n).rosterGaps.push({ piece: c.key, files: c.files.filter((f) => parseSessionFolderName(f.split('/')[0])?.n === n) });
   for (const d of r.unattributedDemos) at(d.session).unnamedDemos.push({ file: d.path, roster: d.roster });
-  // The registered pieces a correction may name — the registry's own keys, never a guess at which one is meant.
-  const registered = buildIndex(readStableSource(resolve(root))).pieces.map((p) => p.key);
+  // The registered pieces a correction or a roster answer may name — the registry's own keys, never a guess at which one is meant.
+  const registered = buildIndex(source).pieces.map((p) => p.key);
   return { contentHash: r.contentHash, classes: [...classes.values()].sort((a, b) => a.session - b.session), registered };
 }
 
@@ -59,7 +69,8 @@ export function outstanding(root) {
  *    (`taughtInClass`); registering is never consent to a roster. `inClass`
  *    names the class whose question this answers, for showing its roster.
  *  - `correction`: the file names an existing piece wrongly — rename that one
- *    file so it names the chosen registered piece, role and extension kept.
+ *    file so it names the chosen registered piece, its role, part number and
+ *    extension kept (`formatAssetStem`, the scanner's own inverse).
  *  - `roster`: say which registered pieces a class taught.
  */
 export function actionFor(decision) {
@@ -73,7 +84,7 @@ export function actionFor(decision) {
     const ext = name ? fileExt(name) : '';
     const parsed = name ? parseAssetStem(ext ? name.slice(0, -ext.length) : name) : null;
     if (!folder || !parsed) throw new Refusal(`"${from}" is not a class file this tool can correct.`);
-    return { kind: 'rename', from, to: `${folder}/${parsed.role}-${String(d.to ?? '')}${ext}` };
+    return { kind: 'rename', from, to: `${folder}/${formatAssetStem({ ...parsed, piece: String(d.to ?? '') })}${ext}` };
   }
   throw new Refusal('That is not a decision this tool knows.');
 }
@@ -142,6 +153,86 @@ export function publicationStatus(state) {
   return { state: 'filed-unconfirmed', publication, contentHash: j.contentHash ?? null, next: 'retry' };
 }
 
+/**
+ * What became of ONE request — the inspection a reopened Mac makes before
+ * anything else, because a lost reply says nothing about what happened: the
+ * request's own record if it was answered; otherwise whether the journal holds
+ * the change its preview named (the writer's journal id IS the preview id), so
+ * a change filed but unanswered is never mistaken for one never made.
+ */
+export function requestStatus(state, { requestId, previewId } = {}) {
+  const publication = publicationStatus(state);
+  const recorded = requestId ? (readRequests(state)[requestId] ?? null) : null;
+  const p = join(state, 'journal.json');
+  const journalId = existsSync(p) ? JSON.parse(readFileSync(p, 'utf8')).id : null;
+  const applied = recorded ? recorded.status !== 'left-unresolved' : previewId ? journalId === previewId : null;
+  return { ...publication, request: recorded, applied };
+}
+
+/**
+ * REOPENED after a lost reply: inspect first, then do only what is left. A
+ * change never filed is said so (decide again); one filed whose publication
+ * is pending or unknown gets a publication-only retry, which makes no new
+ * commit when the branch already holds it — so a publication that landed
+ * before the reply was lost is RECOGNISED, not repeated; an interrupted one
+ * names its rollback. Nothing is ever applied again.
+ */
+export async function resumeRequest({ root, state, publish, requestId, previewId }) {
+  const seen = requestStatus(state, { requestId, previewId });
+  if (seen.state === 'interrupted') return { ...seen, resumed: 'interrupted' };
+  if (!seen.applied) return { ...seen, resumed: 'not-applied' };
+  if (seen.state !== 'filed-unconfirmed') return { ...seen, resumed: 'already-known' };
+  const out = await retryPublication({ root, state, publish });
+  return { ...out, request: seen.request, applied: true, resumed: out.publication.state === 'confirmed' ? 'recognised' : 'still-unconfirmed' };
+}
+
+/** Put an interrupted change back — the writer's own rollback, nothing more. */
+export async function rollbackChange({ root, state, publish }) {
+  const out = await rollbackMaintenance({ root: resolve(root), state, publish });
+  return { status: out.status, contentHash: out.contentHash ?? null, message: out.message ?? null, publication: publicationStatus(state) };
+}
+
+// --- one private state folder per archive ------------------------------------
+//
+// The writer's journal lives in the --state folder, and a pending change can
+// be recovered only from THAT folder. A configuration naming another — new,
+// empty — folder would report "nothing filed" beside an outstanding operation
+// and start a second journal for it. So the folder an archive's changes use is
+// ESTABLISHED once, explicitly, in the operator's own home (owner-only,
+// outside every Drive pair and served folder), and every command that reads
+// or writes the journal refuses any other.
+
+const bindingsPath = () => join(process.env.PC_OPERATOR_HOME || homedir(), '.practice-compass', 'setar-state.json');
+const archiveIdOf = (root) => createHash('sha256').update(realpathSync.native(resolve(root)).normalize('NFC')).digest('hex');
+const readBindings = () => (existsSync(bindingsPath()) ? JSON.parse(readFileSync(bindingsPath(), 'utf8')) : {});
+
+/** The state folder established for this archive, or null; refused when `state` is another. */
+export function establishedState(root, state) {
+  const bound = readBindings()[archiveIdOf(root)] ?? null;
+  if (bound && bound !== realpathSync.native(resolve(state))) {
+    throw new Refusal(`This archive's changes are kept in its established private folder, not this one; using another would start a second journal beside one that may be pending. Nothing was changed. Point the configuration back at the established folder.`);
+  }
+  return bound;
+}
+
+/** Establish `state` as this archive's private folder — once, deliberately (the installer does it). */
+export function establishState(root, state) {
+  const real = realpathSync.native(resolve(state));
+  if (establishedState(root, state) === real) return { established: 'unchanged' };
+  const all = { ...readBindings(), [archiveIdOf(root)]: real };
+  mkdirSync(dirname(bindingsPath()), { recursive: true, mode: 0o700 });
+  writeFileSync(`${bindingsPath()}.tmp`, `${JSON.stringify(all, null, 2)}\n`, { mode: 0o600 });
+  renameSync(`${bindingsPath()}.tmp`, bindingsPath());
+  return { established: 'now' };
+}
+
+/** This release's identity: the sha256 of every module the operator runs — the handshake the Mac checks before any change. */
+export function releaseVersion() {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const files = ['setar-operator.mjs', 'setar-archive-maintenance.mjs', 'scan-setar-classes.mjs', 'publish-setar-index.mjs'];
+  return { modules: Object.fromEntries(files.map((f) => [f, createHash('sha256').update(readFileSync(join(here, f))).digest('hex')])) };
+}
+
 /** Publication only — never a new edit: offered while the last change's publication is pending or unknown. */
 export async function retryPublication({ root, state, publish }) {
   const before = publicationStatus(state);
@@ -161,17 +252,26 @@ async function main() {
     const text = readFileSync(0, 'utf8');
     return text.trim() ? JSON.parse(text) : {};
   };
+  if (command === 'version') return releaseVersion();
   if (!root || !state) throw new Refusal('Give --root (the archive) and --state (its private folder).');
   const publish = publishWithRunner(resolve(root));
   if (command === 'outstanding') return outstanding(root);
   if (command === 'preview') return previewDecision(root, input());
+  if (command === 'establish') return establishState(root, state);
+  // Everything that reads or writes the journal uses the archive's ONE established folder.
+  if (!establishedState(root, state)) {
+    if (command === 'status') return { state: 'not-established' };
+    throw new Refusal('This archive has no established private state folder yet; nothing was changed. Install the Setar classes action again — it establishes the folder its configuration names.');
+  }
   if (command === 'apply') {
     const { decision, previewId, requestId } = input();
     return applyDecision({ root, state, decision, previewId, requestId, publish });
   }
-  if (command === 'status') return publicationStatus(state);
+  if (command === 'status') return requestStatus(state, input());
   if (command === 'retry') return retryPublication({ root, state, publish });
-  throw new Refusal(`Unknown command "${command ?? ''}". Use outstanding, preview, apply, status or retry.`);
+  if (command === 'resume') return resumeRequest({ root, state, publish, ...input() });
+  if (command === 'rollback') return rollbackChange({ root, state, publish });
+  throw new Refusal(`Unknown command "${command ?? ''}". Use outstanding, preview, apply, status, retry, resume, rollback, establish or version.`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

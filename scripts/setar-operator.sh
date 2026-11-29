@@ -1,19 +1,28 @@
 #!/bin/sh
 # The Mac half of the "Setar classes" action.
 #
-#   setar-operator.sh outstanding|preview|apply|status|retry   JSON on stdin → JSON on stdout
-#   setar-operator.sh install    build and install "Setar classes.app" (the one it replaces is kept, renamed)
-#   setar-operator.sh rollback   put the most recent kept app back (the current one is kept, renamed)
+#   setar-operator.sh outstanding|preview|status|version     read-only: JSON on stdin → JSON on stdout
+#   setar-operator.sh apply|retry|resume|rollback-change     a change: checked against this release first
+#   setar-operator.sh check      read the configuration and say whether it is complete (no connection)
+#   setar-operator.sh install    install a NAS release and "Setar classes.app" TOGETHER (the ones replaced are kept)
+#   setar-operator.sh rollback   put the most recent kept app AND its NAS release back (the current ones are kept)
 #
-# Nothing is ever deleted: every replaced app is renamed aside with its time.
+# Nothing is ever deleted: every replaced app is renamed aside with its time,
+# and every NAS release stays in its own folder.
 #
-# It runs ONE fixed command on the NAS — setar-operator.mjs, beside the
-# maintenance tool — over SSH that must already know the NAS's host key
+# It runs ONE fixed command on the NAS — setar-operator.mjs in this release's
+# own owner-only folder, with the maintenance writer, scanner and publisher
+# modules it imports — over SSH that must already know the NAS's host key
 # (StrictHostKeyChecking=yes: a new or changed key fails, never accepted). The
 # login is the one this Mac already keeps in its Keychain: ssh asks this same
 # script for it (SSH_ASKPASS), and the script asks the Keychain, so the
 # secret travels only through ssh's own pipe — never into a file, an argument,
 # the environment or a log. macOS may ask the owner once to allow that.
+#
+# Before ANY change the NAS release answers `version` (its four modules'
+# sha256) and it must be exactly the release this app was installed with
+# (Contents/Resources/release.json); otherwise nothing is sent and the owner
+# is told to install again or roll back.
 #
 # Everything untrusted (a filename, a piece key, a choice) goes over stdin as
 # JSON; the remote command line is built only from the private configuration
@@ -22,11 +31,14 @@
 # Private configuration (owner-controlled, never committed), one KEY=value per line:
 #   ~/Library/Application Support/PracticeCompass/setar-operator.conf
 #   PC_NAS_HOST  PC_NAS_ACCOUNT  PC_KEYCHAIN_ACCOUNT  PC_REMOTE_NODE  PC_REMOTE_DIR  PC_ARCHIVE_ROOT  PC_STATE_DIR
+#   PC_REMOTE_RELEASES (the owner-only NAS folder that holds one folder per release; install sets PC_REMOTE_DIR inside it)
 #   PC_REMOTE_PUBLISH (optional: the publish command, e.g. the one-command sudo rule; absent = the runner beside the scripts)
 set -eu
 
 CONF="${PC_OPERATOR_CONF:-$HOME/Library/Application Support/PracticeCompass/setar-operator.conf}"
+SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 refuse() { printf '{"refused":true,"error":"%s"}\n' "$1"; exit 2; }
+KEYS='PC_NAS_HOST PC_NAS_ACCOUNT PC_KEYCHAIN_ACCOUNT PC_REMOTE_NODE PC_REMOTE_DIR PC_ARCHIVE_ROOT PC_STATE_DIR'
 
 # KEY=value lines only, known keys only — the configuration is read, never executed.
 load_conf() {
@@ -34,12 +46,12 @@ load_conf() {
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in
       ''|'#'*) ;;
-      PC_NAS_HOST=*|PC_NAS_ACCOUNT=*|PC_KEYCHAIN_ACCOUNT=*|PC_REMOTE_NODE=*|PC_REMOTE_DIR=*|PC_ARCHIVE_ROOT=*|PC_STATE_DIR=*|PC_REMOTE_PUBLISH=*)
+      PC_NAS_HOST=*|PC_NAS_ACCOUNT=*|PC_KEYCHAIN_ACCOUNT=*|PC_REMOTE_NODE=*|PC_REMOTE_DIR=*|PC_ARCHIVE_ROOT=*|PC_STATE_DIR=*|PC_REMOTE_PUBLISH=*|PC_REMOTE_RELEASES=*)
         key=${line%%=*}; value=${line#*=}; export "$key=$value" ;;
       *) refuse "The operator configuration has a line it does not understand." ;;
     esac
   done < "$CONF"
-  for k in PC_NAS_HOST PC_NAS_ACCOUNT PC_KEYCHAIN_ACCOUNT PC_REMOTE_NODE PC_REMOTE_DIR PC_ARCHIVE_ROOT PC_STATE_DIR; do
+  for k in $KEYS; do
     eval "[ -n \"\${$k:-}\" ]" || refuse "The operator configuration lacks $k."
   done
 }
@@ -52,26 +64,88 @@ if [ "${PC_OPERATOR_ASKPASS:-}" = 1 ]; then
   exec /usr/bin/security find-internet-password -s "$PC_NAS_HOST" -a "$PC_KEYCHAIN_ACCOUNT" -w
 fi
 
+# One remote command line, over the one host-verified connection.
+nas() {
+  PC_OPERATOR_ASKPASS=1 SSH_ASKPASS="$SELF" SSH_ASKPASS_REQUIRE=force DISPLAY="${DISPLAY:-:0}" \
+    /usr/bin/ssh -T -o StrictHostKeyChecking=yes -o BatchMode=no -o ConnectTimeout=15 \
+      -o PreferredAuthentications=keyboard-interactive,password -o NumberOfPasswordPrompts=1 \
+      "$PC_NAS_ACCOUNT@$PC_NAS_HOST" "$1"
+}
+
+# The operator command for release folder $1.
+operator() { printf '%s %s --root %s --state %s' "$(q "$PC_REMOTE_NODE")" "$(q "$1/setar-operator.mjs")" "$(q "$PC_ARCHIVE_ROOT")" "$(q "$PC_STATE_DIR")"; }
+
+# Rewrite ONE key of the private configuration in place; every other line is kept.
+set_conf() {
+  tmp="$CONF.tmp.$$"
+  { grep -v "^$1=" "$CONF" || true; printf '%s=%s\n' "$1" "$2"; } > "$tmp"
+  chmod 600 "$tmp"
+  mv -f "$tmp" "$CONF"
+}
+
+ours() { [ "$(/usr/bin/defaults read "$1/Contents/Info" CFBundleIdentifier 2>/dev/null)" = local.practice-compass.setar-classes ]; }
+apps="$HOME/Applications"; app="$apps/Setar classes.app"
+MODULES='setar-operator.mjs setar-archive-maintenance.mjs scan-setar-classes.mjs publish-setar-index.mjs'
+
 cmd="${1:-}"
 case "$cmd" in
-  outstanding|preview|apply|status|retry)
+  outstanding|preview|status|version)
     load_conf
-    remote="$(q "$PC_REMOTE_NODE") $(q "$PC_REMOTE_DIR/setar-operator.mjs") --root $(q "$PC_ARCHIVE_ROOT") --state $(q "$PC_STATE_DIR") $cmd"
-    # Production publishes through the job's own account by the fixed sudo rule (docs/nas-topology.md).
-    if [ -n "${PC_REMOTE_PUBLISH:-}" ]; then remote="PC_MAINT_PUBLISH=$(q "$PC_REMOTE_PUBLISH") $remote"; fi
-    PC_OPERATOR_ASKPASS=1 SSH_ASKPASS="$0" SSH_ASKPASS_REQUIRE=force DISPLAY="${DISPLAY:-:0}" \
+    remote="$(operator "$PC_REMOTE_DIR") $cmd"
+    PC_OPERATOR_ASKPASS=1 SSH_ASKPASS="$SELF" SSH_ASKPASS_REQUIRE=force DISPLAY="${DISPLAY:-:0}" \
       exec /usr/bin/ssh -T -o StrictHostKeyChecking=yes -o BatchMode=no -o ConnectTimeout=15 \
         -o PreferredAuthentications=keyboard-interactive,password -o NumberOfPasswordPrompts=1 \
         "$PC_NAS_ACCOUNT@$PC_NAS_HOST" "$remote"
     ;;
+  apply|retry|resume|rollback-change)
+    load_conf
+    release="$(dirname "$SELF")/release.json"
+    [ -f "$release" ] || refuse "This installation records no NAS release, so no change is sent. Install it again (setar-operator.sh install)."
+    # The handshake, BEFORE the change: this app's release, answering from the folder the configuration names.
+    have=$(nas "$(operator "$PC_REMOTE_DIR") version" </dev/null) || refuse "The NAS could not be reached, or it refused this Mac's login. Nothing was changed."
+    [ "$have" = "$(cat "$release")" ] || refuse "The NAS release is not the one this Mac app was installed with, so no change was sent. Install again (setar-operator.sh install) or roll back (setar-operator.sh rollback)."
+    word=$cmd; [ "$cmd" = rollback-change ] && word=rollback
+    remote="$(operator "$PC_REMOTE_DIR") $word"
+    # Production publishes through the job's own account by the fixed sudo rule (docs/nas-topology.md).
+    if [ -n "${PC_REMOTE_PUBLISH:-}" ]; then remote="PC_MAINT_PUBLISH=$(q "$PC_REMOTE_PUBLISH") $remote"; fi
+    PC_OPERATOR_ASKPASS=1 SSH_ASKPASS="$SELF" SSH_ASKPASS_REQUIRE=force DISPLAY="${DISPLAY:-:0}" \
+      exec /usr/bin/ssh -T -o StrictHostKeyChecking=yes -o BatchMode=no -o ConnectTimeout=15 \
+        -o PreferredAuthentications=keyboard-interactive,password -o NumberOfPasswordPrompts=1 \
+        "$PC_NAS_ACCOUNT@$PC_NAS_HOST" "$remote"
+    ;;
+  check)
+    load_conf
+    printf '{"ok":true,"releases":%s,"publish":%s}\n' "$([ -n "${PC_REMOTE_RELEASES:-}" ] && echo true || echo false)" "$([ -n "${PC_REMOTE_PUBLISH:-}" ] && echo true || echo false)"
+    ;;
   install)
-    here=$(cd "$(dirname "$0")" && pwd)
-    apps="$HOME/Applications"; app="$apps/Setar classes.app"; stamp=$(date +%Y%m%d-%H%M%S)
+    load_conf
+    [ -n "${PC_REMOTE_RELEASES:-}" ] || refuse "The operator configuration lacks PC_REMOTE_RELEASES, the owner-only NAS folder for releases; nothing was installed."
+    here=$(cd "$(dirname "$SELF")" && pwd)
+    stamp=$(date +%Y%m%d-%H%M%S)
+    if [ -d "$app" ]; then ours "$app" || refuse "Something else is installed as Setar classes.app; it was left as it is."; fi
+    # 1. THE NAS RELEASE: a NEW owner-only folder (mode 700, no link) inside the releases folder, its four
+    #    modules streamed over the verified connection, then verified by sha256 against these files.
+    rel="$PC_REMOTE_RELEASES/$stamp-$(/usr/bin/shasum -a 256 "$here/setar-operator.mjs" | cut -c1-12)"
+    nas "umask 077 && [ -d $(q "$PC_REMOTE_RELEASES") ] && [ ! -L $(q "$PC_REMOTE_RELEASES") ] && [ \"\$(stat -c %a $(q "$PC_REMOTE_RELEASES"))\" = 700 ] && mkdir $(q "$rel")" </dev/null ||
+      refuse "The NAS releases folder is missing, a link or not owner-only (mode 700); nothing was installed."
+    for f in $MODULES; do
+      nas "umask 077 && [ ! -e $(q "$rel/$f") ] && cat > $(q "$rel/$f")" < "$here/$f" || refuse "Copying $f to the NAS failed; the app was not changed and the configuration still names the previous release."
+    done
+    want=$(cd "$here" && /usr/bin/shasum -a 256 $MODULES | awk '{print $1}' | tr '\n' ' ')
+    got=$(nas "cd $(q "$rel") && sha256sum $MODULES" </dev/null | awk '{print $1}' | tr '\n' ' ') || got=''
+    [ "$want" = "$got" ] || refuse "The NAS copy of this release does not match these files; the app was not changed and the configuration still names the previous release."
+    version=$(nas "$(operator "$rel") version" </dev/null) || refuse "The new NAS release did not answer; the app was not changed."
+    # 2. ITS STATE FOLDER, established once for this archive (refused if another is already established).
+    established=$(nas "$(operator "$rel") establish" </dev/null) || established=''
+    case "$established" in *'"established"'*) ;; *) refuse "The NAS would not establish the configured private state folder for this archive; nothing was switched. $established" ;; esac
+    # 3. THE MAC APP, recording the release it belongs to.
     work=$(mktemp -d)
     mkdir -p "$work/Setar classes.app/Contents/MacOS" "$work/Setar classes.app/Contents/Resources"
     /usr/bin/swiftc -O -o "$work/Setar classes.app/Contents/MacOS/Setar classes" "$here/setar-operator.swift"
     cp "$here/setar-operator.sh" "$work/Setar classes.app/Contents/Resources/setar-operator.sh"
     chmod 755 "$work/Setar classes.app/Contents/Resources/setar-operator.sh"
+    printf '%s\n' "$version" > "$work/Setar classes.app/Contents/Resources/release.json"
+    printf '%s\n' "$rel" > "$work/Setar classes.app/Contents/Resources/release-dir"
     cat > "$work/Setar classes.app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -81,33 +155,33 @@ case "$cmd" in
   <key>CFBundleIdentifier</key><string>local.practice-compass.setar-classes</string>
   <key>CFBundleExecutable</key><string>Setar classes</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>2</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
 </dict></plist>
 PLIST
+    # 4. SWITCH both together: the app replaced (the old one kept, whole), the configuration naming the new release.
     mkdir -p "$apps"
-    # The app it replaces is kept, whole, for `rollback` — and only when it is provably THIS action
-    # (its bundle identifier), never because of its name; the configuration and the NAS state are never touched.
-    if [ -d "$app" ]; then
-      [ "$(/usr/bin/defaults read "$app/Contents/Info" CFBundleIdentifier 2>/dev/null)" = local.practice-compass.setar-classes ] ||
-        refuse "Something else is installed as Setar classes.app; it was left as it is."
-      mv -n "$app" "$apps/Setar classes (kept $stamp).app"
-    fi
+    if [ -d "$app" ]; then mv -n "$app" "$apps/Setar classes (kept $stamp).app"; fi
     mv -n "$work/Setar classes.app" "$app"
-    printf '{"installed":"%s"}\n' "$app"
+    set_conf PC_REMOTE_DIR "$rel"
+    printf '{"installed":"%s","release":"%s"}\n' "$app" "$rel"
     ;;
   rollback)
-    apps="$HOME/Applications"; app="$apps/Setar classes.app"; stamp=$(date +%Y%m%d-%H%M%S)
+    load_conf
+    stamp=$(date +%Y%m%d-%H%M%S)
     kept=$(ls -d "$apps"/"Setar classes (kept "*").app" 2>/dev/null | sort | tail -n 1)
     [ -n "$kept" ] || refuse "There is no kept Setar classes app to put back."
-    ours() { [ "$(/usr/bin/defaults read "$1/Contents/Info" CFBundleIdentifier 2>/dev/null)" = local.practice-compass.setar-classes ]; }
     ours "$kept" || refuse "The kept copy is not this action; nothing was changed."
-    if [ -d "$app" ]; then
-      ours "$app" || refuse "Something else is installed as Setar classes.app; it was left as it is."
-      mv -n "$app" "$apps/Setar classes (rolled back $stamp).app"
-    fi
+    if [ -d "$app" ]; then ours "$app" || refuse "Something else is installed as Setar classes.app; it was left as it is."; fi
+    # The kept app names its own NAS release; it must still answer exactly as recorded before anything switches.
+    prev=$(cat "$kept/Contents/Resources/release-dir" 2>/dev/null) || prev=''
+    [ -n "$prev" ] || refuse "The kept app records no NAS release, so app and NAS cannot be put back together; nothing was changed."
+    have=$(nas "$(operator "$prev") version" </dev/null) || have=''
+    [ "$have" = "$(cat "$kept/Contents/Resources/release.json")" ] || refuse "The kept app's NAS release no longer answers as recorded; nothing was changed."
+    if [ -d "$app" ]; then mv -n "$app" "$apps/Setar classes (rolled back $stamp).app"; fi
     mv -n "$kept" "$app"
-    printf '{"restored":"%s"}\n' "$app"
+    set_conf PC_REMOTE_DIR "$prev"
+    printf '{"restored":"%s","release":"%s"}\n' "$app" "$prev"
     ;;
-  *) refuse "Use outstanding, preview, apply, status, retry, install or rollback." ;;
+  *) refuse "Use outstanding, preview, status, version, apply, retry, resume, rollback-change, check, install or rollback." ;;
 esac
