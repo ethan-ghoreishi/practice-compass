@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  aggregateItemMinutes,
   describeFitDrop,
   fitRoutineToMinutes,
   itemFiles,
@@ -26,7 +25,6 @@ import {
   type PracticeDB,
   type RoutinePreview,
   type RoutineSegment,
-  type RunSegment,
   type RunSegmentState,
 } from '../domain';
 import { useStore } from '../store/useStore';
@@ -82,7 +80,8 @@ export default function RoutineRunner() {
   // Snapshot of what was actually recorded, frozen at the moment of finishing
   // — the finished screen must show exactly what was saved, never a value
   // recomputed later against a clock that has since stopped advancing.
-  const [result, setResult] = useState<{ segs: RunSegment[]; elapsedSeconds: number; blockIds: ID[]; startedAt: string } | null>(null);
+  const [result, setResult] = useState<{ elapsedSeconds: number; blockIds: ID[]; startedAt: string } | null>(null);
+  const previewTotalRef = useRef<HTMLDivElement>(null);
   // Whether what Finish wrote has reached IndexedDB — "Saved" is said only
   // then. A failed write keeps the run's outcome in memory (no second credit)
   // and Try again writes it again.
@@ -196,9 +195,12 @@ export default function RoutineRunner() {
   }
 
   function finish() {
-    if (!isMine || result) return;
-    // The minutes are saved HERE, before Routine complete offers any capture.
-    setResult({ segs, elapsedSeconds, startedAt: activeRoutine?.startedAt ?? 'routine', blockIds: finishRoutine() });
+    if (!isMine || result || !activeRoutine) return;
+    // The minutes are saved HERE, before Routine complete offers any capture —
+    // judged at the TAP, and the screen reports that same instant, never the last render.
+    const at = new Date();
+    const { spentSeconds } = routineSessionTime(activeRoutine.segs, runElapsedSeconds(activeRoutine.accumulatedSeconds, activeRoutine.runningSince, activeRoutine.running, at));
+    setResult({ elapsedSeconds: spentSeconds, startedAt: activeRoutine.startedAt ?? 'routine', blockIds: finishRoutine(at) });
     acknowledge();
   }
 
@@ -228,7 +230,13 @@ export default function RoutineRunner() {
       : '/';
 
   if (result) {
-    const recorded = aggregateItemMinutes(result.segs, result.elapsedSeconds);
+    // What was SAVED, read back from the records — never re-derived from the segments.
+    const recorded = new Map(
+      result.blockIds.flatMap((id) => {
+        const b = db.blocks.find((x) => x.id === id);
+        return b ? [[b.practiceItemId, b.durationMinutes] as const] : [];
+      }),
+    );
     return (
       <div className="stack-lg" style={{ textAlign: 'center', paddingTop: 'var(--space-7)' }}>
         <div className="timer-ring" style={{ background: 'var(--tone-good-soft)' }}>
@@ -282,9 +290,13 @@ export default function RoutineRunner() {
           </div>
         ) : (
           <p className="page-sub">
-            <span dir="ltr">Nothing was recorded — no item-bound segment was practised in this run.</span>
+            <span dir="ltr">Nothing was recorded from this run.</span>
           </p>
         )}
+        {/* Clock time is not recorded practice: said apart, from the same instant. */}
+        <p className="tiny faint" style={{ margin: 0 }}>
+          <span dir="ltr">{Math.floor(result.elapsedSeconds / 60)} min of session time</span>
+        </p>
         {/* A question typed as the run ended stays open, its words and controls intact. */}
         <TeacherQuestionCapture recover session={result.startedAt} />
         {recorded.size > 0 && <RoutineCapture blockIds={result.blockIds} />}
@@ -306,7 +318,8 @@ export default function RoutineRunner() {
               is an inline LTR isolate inside it. */}
           <div className="stack-sm" dir="auto" style={{ textAlign: 'start' }}>
             <h1 className="page-title">{routine.name}</h1>
-            <div className="tiny faint">
+            {/* Where focus lands once freed time is given: the total it changed. */}
+            <div className="tiny faint" ref={previewTotalRef} tabIndex={-1}>
               <span dir="ltr">
                 {chosen.length} segments · {chosenMinutes} min{shortOnTime ? ' · short on time' : ''}
                 {fitMinutes !== null ? ` · fitted to ${fitMinutes} min` : ''}
@@ -333,6 +346,7 @@ export default function RoutineRunner() {
           recipients={edits.segments.map((seg, i) => ({ index: i, title: segmentTitle(db, seg) })).filter((r) => !edits.removed.includes(r.index))}
           onSpread={chosen.length > 0 ? () => edit(reuseFreedRoutineMinutes(edits, 'spread')) : undefined}
           onGive={(i) => edit(reuseFreedRoutineMinutes(edits, i))}
+          returnFocus={previewTotalRef}
         />
         {chosen.length === 0 ? (
           <p className="small faint" style={{ textAlign: 'center' }}>

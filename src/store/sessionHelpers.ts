@@ -22,6 +22,6 @@ export function defaultStartInput(item: PracticeItem): StartSessionInput {
 
 /** The running plan's session line now: its own rows' clock time plus the block begun for it — never an off-plan block. */
 export function livePlanTime(activePlan: ActivePlan, active: ActiveSession | null, now: Date = new Date()) {
-  const index = active ? ownedPlanSegment(activePlan, active.plan) : -1;
+  const index = ownedPlanSegment(activePlan, active);
   return planSessionTime(activePlan, index >= 0 && active ? { index, elapsedSeconds: sessionElapsedSeconds(active, now) } : null);
 }

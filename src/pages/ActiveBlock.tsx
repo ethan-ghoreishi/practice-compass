@@ -110,7 +110,7 @@ export default function ActiveBlock() {
   const deg = Math.min(elapsed / targetSeconds, 1) * 360;
   // The plan row this block was BEGUN for — never matched by item, so an
   // ordinary start of the same piece is ordinary practice here too.
-  const planOwned = activePlan ? ownedPlanSegment(activePlan, active.plan) >= 0 : false;
+  const planOwned = activePlan ? ownedPlanSegment(activePlan, active) >= 0 : false;
   const planTime = planOwned && activePlan ? livePlanTime(activePlan, active) : null;
 
   return (

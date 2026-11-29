@@ -290,18 +290,25 @@ export function FreedTime({
   recipients,
   onSpread,
   onGive,
+  returnFocus,
 }: {
   minutes: number;
   recipients: { index: number; title: string }[];
   onSpread?: () => void;
   onGive: (index: number) => void;
+  /** Where focus goes once the time is given and these controls are gone: the total that changed. */
+  returnFocus: React.RefObject<HTMLElement | null>;
 }) {
   const [choosing, setChoosing] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
+  const spread = useRef<HTMLButtonElement>(null);
   const close = () => {
     setChoosing(false);
     requestAnimationFrame(() => opener.current?.focus());
   };
+  // A choice that used up the freed time removes the control that held focus: never leave it on nothing.
+  const settle = (stay: React.RefObject<HTMLButtonElement | null>) =>
+    requestAnimationFrame(() => (stay.current?.isConnected ? stay.current : returnFocus.current)?.focus());
   if (minutes <= 0) return null;
   return (
     <div className="card card-quiet stack-sm" role="group" aria-label="Freed time">
@@ -323,6 +330,7 @@ export function FreedTime({
               onClick={() => {
                 onGive(r.index);
                 setChoosing(false);
+                settle(opener);
               }}
             >
               <span dir="auto">{r.title}</span>
@@ -335,7 +343,16 @@ export function FreedTime({
       ) : recipients.length > 0 || onSpread ? (
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           {onSpread && (
-            <button type="button" className="btn btn-sm" style={{ minHeight: 44 }} onClick={onSpread}>
+            <button
+              ref={spread}
+              type="button"
+              className="btn btn-sm"
+              style={{ minHeight: 44 }}
+              onClick={() => {
+                onSpread();
+                settle(spread);
+              }}
+            >
               Spread over the rest
             </button>
           )}

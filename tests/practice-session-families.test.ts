@@ -70,7 +70,7 @@ const T = NOW.toISOString();
 const SETAR = 'inst-setar';
 const TAR = 'inst-tar';
 
-const storage = { fail: false, writes: 0, pending: Promise.resolve() as Promise<void> };
+const storage = { fail: false, writes: 0, pending: Promise.resolve() as Promise<void>, envelope: null as string | null };
 type Store = typeof import('../src/store/useStore').useStore;
 let useStore: Store;
 let livePlanTime: typeof import('../src/store/sessionHelpers').livePlanTime;
@@ -80,7 +80,8 @@ beforeAll(async () => {
   vi.doMock('../src/store/idb', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../src/store/idb')>()),
     idbStorage: {
-      getItem: async () => null,
+      // What a reopened device reads back: the envelope a test hands the real hydration door.
+      getItem: async () => storage.envelope,
       setItem: async () => {
         storage.writes += 1;
         const write = storage.fail ? Promise.reject(new Error('storage is full')) : Promise.resolve();
@@ -528,8 +529,19 @@ describe('the shared session-control policy', () => {
 // ac-4 — reordering the Session Plan preview
 // ---------------------------------------------------------------------------
 
+/**
+ * REOPEN through the real hydration door: the store's own `persist.rehydrate`
+ * reads this envelope back (its `merge`, its validation), exactly as a reload does.
+ */
+async function reopen(over: Record<string, unknown> = {}) {
+  const S = useStore.getState();
+  storage.envelope = JSON.stringify({ state: { ...useStore.persist.getOptions().partialize!(S), ...over }, version: SCHEMA_VERSION });
+  await useStore.persist.rehydrate();
+  storage.envelope = null;
+}
+
 describe('session plan reordering', () => {
-  it('session plan reordering preserves segment identity allocation and execution order', () => {
+  it('session plan reordering preserves segment identity allocation and execution order', async () => {
     const items = [
       item('a', 'Darāmad', { itemType: 'gusheh' }),
       item('b', 'Kereshme', { itemType: 'technique', difficulty: 2, timesPractised: 5 }),
@@ -661,7 +673,9 @@ describe('session plan reordering', () => {
     S().pauseSession();
     const persisted = JSON.parse(JSON.stringify({ active: S().active, activePlan: S().activePlan }));
     expect(validateUnfinishedRun(persisted)).toBeNull();
-    useStore.setState({ active: persisted.active, activePlan: persisted.activePlan });
+    useStore.setState({ active: null, activePlan: null });
+    await reopen(persisted);
+    expect([S().active, S().activePlan]).toEqual([persisted.active, persisted.activePlan]);
     expect(line()).toEqual([2, 13, false]);
     S().closeSession({ result: 'same', durationMinutes: 5, answer: 'unanswered', now: NOW }); // 1′ played, 5′ saved
     expect([S().activePlan!.pointer, rows()[0], S().activePlan!.segments[0].actualMinutes, line()]).toEqual([1, ['s2', 'a', 'done'], 5, [2, 4, false]]);
@@ -718,6 +732,39 @@ describe('session plan reordering', () => {
     ]);
     expect(S().beginPlanSegment()).toMatchObject({ ok: true });
     expect(S().active!.plan).toEqual({ runStartedAt: T, segmentKey: 's1' });
+    // REOPENED WITH A TAG THAT PROVES NOTHING. (1) A block for b whose tag
+    // names a's pending row: it is not that occurrence, so closing it saves
+    // ordinary practice and credits no row. (2) An older run keyed only now,
+    // beside an open block tagged with a key it was never given: the tag is
+    // dropped at hydration, so the key minted here can never match it.
+    seed(db({ items }));
+    S().startPlan({ ...plan, budgetMinutes: 30, segments: [seg('a', 10, 'lesson'), seg('c', 12, 'deep')] });
+    const mixed = S().activePlan!;
+    await reopen({ active: { itemId: 'b', instrumentId: SETAR, mode: 'learn', focus: 'tone', targetMinutes: 10, startedAt: T, accumulatedSeconds: 180, running: false, plan: { runStartedAt: mixed.startedAt, segmentKey: 's0' } } });
+    expect(livePlanTime(S().activePlan!, S().active).spentSeconds).toBe(0);
+    S().closeSession({ result: 'same', durationMinutes: 3, answer: 'unanswered', now: NOW });
+    expect([S().db.blocks.map((x) => [x.practiceItemId, x.durationMinutes]), S().activePlan!.segments.map((s) => [s.key, s.status, s.elapsedSeconds])]).toEqual([
+      [['b', 3]],
+      [
+        ['s0', 'pending', undefined],
+        ['s1', 'pending', undefined],
+      ],
+    ]);
+    seed(db({ items }));
+    await reopen({
+      activePlan: legacyRun,
+      active: { itemId: 'c', instrumentId: SETAR, mode: 'learn', focus: 'tone', targetMinutes: 12, startedAt: T, accumulatedSeconds: 240, running: false, plan: { runStartedAt: T, segmentKey: 's1' } },
+    });
+    expect([S().activePlan!.segments.map((s) => s.key), S().active!.plan, S().active!.itemId]).toEqual([['s0', 's1'], undefined, 'c']);
+    S().closeSession({ result: 'same', durationMinutes: 4, answer: 'unanswered', now: NOW });
+    expect([S().db.blocks.map((x) => [x.practiceItemId, x.durationMinutes]), S().activePlan!.segments.map((s) => [s.key, s.status])]).toEqual([
+      [['c', 4]],
+      [
+        ['s0', 'done'],
+        ['s1', 'pending'],
+      ],
+    ]);
+
     // An older run whose row was SKIPPED AFTER PLAYING (no measured time then)
     // beside a pending 4′ row: the total is never a confident zero — partial.
     const skippedAfterPlaying = {

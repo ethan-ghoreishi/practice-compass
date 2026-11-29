@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   buildSessionPlan,
@@ -91,6 +91,7 @@ function PlanPreview() {
   const [nowOverride, setNowOverride] = useState<Date | null>(null);
   // A refused Start says why, until the preview changes under it.
   const [refusal, setRefusal] = useState<string | null>(null);
+  const plannedRef = useRef<HTMLDivElement>(null);
   const decisionNow = useDecisionNow();
   const now = nowOverride ?? decisionNow;
 
@@ -362,7 +363,8 @@ function PlanPreview() {
               </div>
             </div>
           ))}
-          <div className="list-row">
+          {/* Where focus lands once freed time is given: the total it changed. */}
+          <div className="list-row" ref={plannedRef} tabIndex={-1}>
             <span className="grow tiny faint">Planned</span>
             <span className="mono-num" style={{ fontWeight: 600 }}>{total} min</span>
           </div>
@@ -380,6 +382,7 @@ function PlanPreview() {
         recipients={recipients}
         onSpread={spreadable ? () => edit(reuseFreedMinutes(plan, 'spread', scheduling)) : undefined}
         onGive={(i) => edit(reuseFreedMinutes(plan, i, scheduling))}
+        returnFocus={plannedRef}
       />
 
       {stale && (
@@ -519,7 +522,7 @@ function PlanRunner() {
   const time = planRunTime(activePlan);
   const session = livePlanTime(activePlan, active);
   // The row a live block was BEGUN for: it never moves or skips from here — open it instead.
-  const open = active ? ownedPlanSegment(activePlan, active.plan) : -1;
+  const open = ownedPlanSegment(activePlan, active);
   // A segment refused at Start (required class work now worth more than its slot), for the row it was refused at.
   const [short, setShort] = useState<{ key?: string; floorMinutes: number } | null>(null);
 
@@ -564,9 +567,14 @@ function PlanRunner() {
         <div className="card card-accent stack-sm">
           <h2 className="title-md">Session complete</h2>
           <p className="dim">
+            {/* Clock time, recorded blocks and missing evidence are three different facts. */}
             {done > 0
               ? 'You worked through the plan. End on that — rest is where it consolidates.'
-              : 'Nothing from this plan was practised — every segment was skipped, and nothing was recorded.'}
+              : session.partial
+                ? 'Nothing from this plan was recorded, and how long its earlier blocks ran was not measured.'
+                : session.spentSeconds > 0
+                  ? 'Nothing from this plan was recorded — the session time above went into blocks that were skipped or discarded.'
+                  : 'Nothing from this plan was practised — every segment was skipped, and nothing was recorded.'}
           </p>
           <button className="btn btn-primary btn-lg" onClick={finish}>
             <CheckIcon /> Done

@@ -1200,11 +1200,30 @@ export function withPlanKeys<R extends PlanRun>(run: R): R {
  * The row a live block was BEGUN for, or -1. Only Begin tags a block
  * (`PlanBlockOrigin`); an ordinary start of the same item, a block begun for
  * an ended run, or an older untagged block owns nothing — its practice is
- * saved as ordinary practice and the plan's rows stay where they are.
+ * saved as ordinary practice and the plan's rows stay where they are. A block
+ * owns a row only when it DEMONSTRABLY is that occurrence: the same run, a
+ * pending row with that key, and that row's own item — a tag naming another
+ * item's row (a mixed-up or hand-edited state) credits nothing.
  */
-export function ownedPlanSegment(run: PlanRun | null | undefined, origin: PlanBlockOrigin | undefined): number {
-  if (!run || !origin || origin.runStartedAt !== run.startedAt) return -1;
-  return run.segments.findIndex((s) => s.key === origin.segmentKey && s.status === 'pending');
+export function ownedPlanSegment(run: PlanRun | null | undefined, active: { itemId: string; plan?: PlanBlockOrigin } | null | undefined): number {
+  const origin = active?.plan;
+  if (!run || !active || !origin || origin.runStartedAt !== run.startedAt) return -1;
+  return run.segments.findIndex((s) => s.key === origin.segmentKey && s.status === 'pending' && s.itemId === active.itemId);
+}
+
+/**
+ * A persisted run and its open block as they re-enter live state. An older run
+ * is keyed here once (`withPlanKeys`); a key minted NOW proves nothing about a
+ * block that was already open, so such a block keeps its practice but loses
+ * any plan tag — it can never be matched to a row by a key it was never given.
+ */
+export function hydratePlanRun<A extends { plan?: PlanBlockOrigin }>(run: PlanRun | null | undefined, active: A | null | undefined): { activePlan: PlanRun | null | undefined; active: A | null | undefined } {
+  if (!run) return { activePlan: run, active };
+  const keyed = withPlanKeys(run);
+  if (keyed === run || !active?.plan) return { activePlan: keyed, active };
+  const untagged = { ...active };
+  delete untagged.plan;
+  return { activePlan: keyed, active: untagged };
 }
 
 /** The row with this key, or -1: a control acts on the occurrence it named, never on whatever now sits at its old position. */
