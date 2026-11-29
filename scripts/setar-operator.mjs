@@ -10,6 +10,7 @@
 //   node setar-operator.mjs --root <archive> --state <dir> retry
 //   node setar-operator.mjs --root <archive> --state <dir> resume    < {requestId, previewId}
 //   node setar-operator.mjs --root <archive> --state <dir> rollback
+//   node setar-operator.mjs --root <archive> --state <dir> preflight
 //   node setar-operator.mjs --root <archive> --state <dir> establish
 //   node setar-operator.mjs --root <archive> --state <dir> version
 //
@@ -23,13 +24,14 @@
 // never put on a command line or into a shell. Output is JSON on stdout.
 // Node stdlib only.
 
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { applyMaintenance, planMaintenance, publishWithRunner, Refusal, retryMaintenance, rollbackMaintenance } from './setar-archive-maintenance.mjs';
+import { applyMaintenance, DEFAULT_RUNNER, planMaintenance, publishWithRunner, recordedJournal, Refusal, retryMaintenance, rollbackMaintenance } from './setar-archive-maintenance.mjs';
 import { attentionReport, buildIndex, fileExt, formatAssetStem, parseAssetStem, parseRegistry, parseSessionFolderName, readStableSource } from './scan-setar-classes.mjs';
 
 /**
@@ -121,37 +123,71 @@ function recordRequest(state, requestId, outcome) {
  * Apply ONE confirmed decision: exactly the action its preview showed (by the
  * preview's id), through the maintenance writer, then report what is known
  * about its publication. A request already answered (its `requestId`) is
- * never applied twice — the earlier outcome is returned instead.
+ * never applied twice — the earlier outcome is returned instead, with the
+ * publication of ITS OWN change (`publicationOf`), never of a later one.
  */
 export async function applyDecision({ root, state, decision, previewId, requestId, publish }) {
   if (!requestId || typeof requestId !== 'string') throw new Refusal('Every apply carries its request id; nothing was changed.');
   const earlier = readRequests(state)[requestId];
-  // The recorded outcome, but the publication as it is now (a later resume may have confirmed it).
-  if (earlier) return { ...earlier, duplicate: true, publication: publicationStatus(state) };
+  // The recorded outcome, but the publication of that change as it stands now (a later resume may have confirmed it).
+  if (earlier) return { ...earlier, duplicate: true, publication: publicationOf(state, earlier.journalId ?? previewId, earlier.settled) ?? earlier.publication };
   const action = actionFor(decision);
   if (!action) return { status: 'left-unresolved', publication: publicationStatus(state) };
+  // The change about to be replaced keeps the outcome it reached, with its own request.
+  settleCurrent(state);
   const out = await applyMaintenance({ root: resolve(root), state, action, previewId, publish });
-  const outcome = { status: out.status, contentHash: out.contentHash ?? null, message: out.message ?? null, publication: publicationStatus(state) };
+  // The writer's journal id IS the preview id; an unchanged archive files no journal at all.
+  const journalId = out.status === 'unchanged' ? null : previewId;
+  const outcome = {
+    status: out.status,
+    contentHash: out.contentHash ?? null,
+    message: out.message ?? null,
+    journalId,
+    publication: journalId ? publicationStatus(state) : { state: 'nothing-to-publish' },
+  };
   recordRequest(state, requestId, outcome);
   return outcome;
 }
 
 /**
- * What is known of the last change, in the owner's terms — read from the
- * writer's own private journal: filed on the NAS with its publication
- * PENDING or UNKNOWN (only a retry may follow), or CONFIRMED at the index
- * digest the publisher reported. A scheduled run or an exit code is never
- * evidence; only the journal's recorded publication is.
+ * What is known of the change the journal holds NOW, in the owner's terms —
+ * read through the writer's own reading of it (`recordedJournal`): filed on
+ * the NAS with its publication PENDING or UNKNOWN (only a retry may follow),
+ * CONFIRMED at the index digest the publisher reported, or PUT BACK. A
+ * scheduled run or an exit code is never evidence; only the journal's
+ * recorded publication is.
  */
 export function publicationStatus(state) {
-  const p = join(state, 'journal.json');
-  if (!existsSync(p)) return { state: 'nothing-filed' };
-  const j = JSON.parse(readFileSync(p, 'utf8'));
-  const publication = j.publication === 'failed' || j.publication === 'publish-failed' ? 'unknown' : (j.publication ?? 'pending');
+  const j = recordedJournal(state);
+  if (!j) return { state: 'nothing-filed' };
   if (j.status === 'prepared' || j.status === 'rolling-back') return { state: 'interrupted', next: 'rollback' };
-  if (publication === 'published') return { state: 'confirmed', contentHash: j.contentHash ?? null };
-  if (publication === 'not-needed') return { state: 'nothing-to-publish' };
-  return { state: 'filed-unconfirmed', publication, contentHash: j.contentHash ?? null, next: 'retry' };
+  const open = j.publication !== 'published' && j.publication !== 'not-needed';
+  if (j.status === 'rolled-back') return open ? { state: 'filed-unconfirmed', publication: j.publication, contentHash: j.contentHash ?? null, next: 'retry', rolledBack: true } : { state: 'rolled-back' };
+  if (j.publication === 'published') return { state: 'confirmed', contentHash: j.contentHash ?? null };
+  if (j.publication === 'not-needed') return { state: 'nothing-to-publish' };
+  return { state: 'filed-unconfirmed', publication: j.publication, contentHash: j.contentHash ?? null, next: 'retry' };
+}
+
+/**
+ * The publication of the change ONE journal id names: the journal's own state
+ * while it is still the current one; once a later change replaced it, the
+ * outcome it had settled at (`settleCurrent`) — or, when that was never seen
+ * here, only that it was filed and superseded. Null: never filed here.
+ */
+function publicationOf(state, journalId, settled) {
+  if (!journalId) return null;
+  if (recordedJournal(state)?.id === journalId) return publicationStatus(state);
+  if (settled) return settled;
+  // Each apply keeps its private copy as `<time>-<preview id>`: the change was filed, and a later one followed it.
+  return readdirSync(state).some((n) => n.endsWith(`-${journalId}`)) ? { state: 'superseded' } : null;
+}
+
+/** Before the journal is replaced, the request that made it keeps the outcome it reached. */
+function settleCurrent(state) {
+  const j = recordedJournal(state);
+  if (!j) return;
+  const all = readRequests(state);
+  for (const [id, r] of Object.entries(all)) if (r.journalId === j.id) recordRequest(state, id, { ...r, settled: publicationStatus(state) });
 }
 
 /**
@@ -159,24 +195,26 @@ export function publicationStatus(state) {
  * anything else, because a lost reply says nothing about what happened: the
  * request's own record if it was answered; otherwise whether the journal holds
  * the change its preview named (the writer's journal id IS the preview id), so
- * a change filed but unanswered is never mistaken for one never made.
+ * a change filed but unanswered is never mistaken for one never made. The
+ * publication reported is always THAT change's, never whichever came after it.
+ * Asked about no request, it is the current journal's.
  */
 export function requestStatus(state, { requestId, previewId } = {}) {
-  const publication = publicationStatus(state);
+  if (!requestId && !previewId) return { ...publicationStatus(state), request: null, applied: null };
   const recorded = requestId ? (readRequests(state)[requestId] ?? null) : null;
-  const p = join(state, 'journal.json');
-  const journalId = existsSync(p) ? JSON.parse(readFileSync(p, 'utf8')).id : null;
-  const applied = recorded ? recorded.status !== 'left-unresolved' : previewId ? journalId === previewId : null;
-  return { ...publication, request: recorded, applied };
+  const own = publicationOf(state, recorded?.journalId ?? previewId, recorded?.settled);
+  const applied = recorded ? recorded.status !== 'left-unresolved' && recorded.status !== 'unchanged' : !!own;
+  return { ...(own ?? recorded?.publication ?? { state: 'nothing-filed' }), request: recorded, applied };
 }
 
 /**
  * REOPENED after a lost reply: inspect first, then do only what is left. A
  * change never filed is said so (decide again); one filed whose publication
- * is pending or unknown gets a publication-only retry, which makes no new
- * commit when the branch already holds it — so a publication that landed
- * before the reply was lost is RECOGNISED, not repeated; an interrupted one
- * names its rollback. Nothing is ever applied again.
+ * is pending or unknown — ITS OWN, the journal still being its own — gets a
+ * publication-only retry, which makes no new commit when the branch already
+ * holds it, so a publication that landed before the reply was lost is
+ * RECOGNISED, not repeated; an interrupted one names its rollback. Nothing is
+ * ever applied again, and another request's publication is never retried.
  */
 export async function resumeRequest({ root, state, publish, requestId, previewId }) {
   const seen = requestStatus(state, { requestId, previewId });
@@ -220,8 +258,9 @@ export function establishedState(root, state) {
  * Establish `state` as this archive's private folder — once, deliberately
  * (the installer does it). Only a folder that already holds THIS archive's
  * journal (the writer's own `rootId`), or one the owner explicitly declares
- * new (`PC_OPERATOR_NEW_STATE=1`): an empty folder named by mistake while the
- * real one holds a pending change is refused, never bound.
+ * new (`PC_OPERATOR_NEW_STATE=1`) AND that holds no journal or request record
+ * at all: an empty folder named by mistake while the real one holds a pending
+ * change, or another archive's folder, is refused, never bound.
  */
 export function establishState(root, state) {
   const real = realpathSync.native(resolve(state));
@@ -230,6 +269,9 @@ export function establishState(root, state) {
   const ours = existsSync(journal) && JSON.parse(readFileSync(journal, 'utf8')).rootId === archiveIdOf(root);
   if (!ours && process.env.PC_OPERATOR_NEW_STATE !== '1') {
     throw new Refusal('This folder holds no journal of this archive, so it may not be the one its changes are kept in; nothing was established. Name the folder that holds them, or — only if this archive has never had a change — install with PC_NEW_STATE=1.');
+  }
+  if (!ours && (existsSync(journal) || existsSync(requestsPath(real)))) {
+    throw new Refusal('This folder already holds another archive’s journal (or requests), so it is not a new one; nothing was established. Name this archive’s own folder, or an empty one.');
   }
   const all = { ...readBindings(), [archiveIdOf(root)]: real };
   mkdirSync(dirname(bindingsPath()), { recursive: true, mode: 0o700 });
@@ -243,6 +285,30 @@ export function releaseVersion() {
   const here = dirname(fileURLToPath(import.meta.url));
   const files = ['setar-operator.mjs', 'setar-archive-maintenance.mjs', 'scan-setar-classes.mjs', 'publish-setar-index.mjs'];
   return { modules: Object.fromEntries(files.map((f) => [f, createHash('sha256').update(readFileSync(join(here, f))).digest('hex')])) };
+}
+
+/**
+ * The publisher a change will use is HERE before anything is written — so an
+ * Apply never files a change a Retry cannot publish. The configured command
+ * (`PC_MAINT_PUBLISH`, always given by the Mac launcher), or the runner beside
+ * the writer; a `sudo -n` command is checked by sudo's own non-executing
+ * policy query for exactly that command, any other by the absolute paths it
+ * names. A check, never a run.
+ */
+export function publisherReady(env = process.env) {
+  const words = (env.PC_MAINT_PUBLISH ?? '').trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) {
+    if (existsSync(DEFAULT_RUNNER)) return { publisher: 'beside the writer' };
+    throw new Refusal('This release has no publisher: none is configured (PC_MAINT_PUBLISH) and none ships beside it, so a change could be filed but never published. Nothing was changed. Install the Setar classes action again with its publisher (PC_REMOTE_PUBLISH).');
+  }
+  if (words[0] === 'sudo' && words[1] === '-n') {
+    const probe = spawnSync('sudo', ['-n', '-l', ...words.slice(2), '0'.repeat(64), 'preflight'], { encoding: 'utf8' });
+    if (probe.status !== 0) throw new Refusal('The configured publisher is not one this account may run without a password (sudo’s own policy check refused it). Nothing was changed.');
+    return { publisher: 'permitted by sudo' };
+  }
+  const missing = words.find((w) => w.startsWith('/') && !existsSync(w));
+  if (missing) throw new Refusal(`The configured publisher names ${missing}, which is not on this NAS. Nothing was changed.`);
+  return { publisher: 'present' };
 }
 
 /** Publication only — never a new edit: offered while the last change's publication is pending or unknown. */
@@ -275,18 +341,30 @@ async function main() {
     if (command === 'status') return { state: 'not-established' };
     throw new Refusal('This archive has no established private state folder yet; nothing was changed. Install the Setar classes action again — it establishes the folder its configuration names.');
   }
+  if (command === 'status') return requestStatus(state, input());
+  // Before ANY change: its publisher is usable here (the installer asks the same with `preflight`).
+  if (command === 'preflight') return { ready: true, ...publisherReady() };
+  if (['apply', 'retry', 'resume', 'rollback'].includes(command)) publisherReady();
   if (command === 'apply') {
     const { decision, previewId, requestId } = input();
     return applyDecision({ root, state, decision, previewId, requestId, publish });
   }
-  if (command === 'status') return requestStatus(state, input());
   if (command === 'retry') return retryPublication({ root, state, publish });
   if (command === 'resume') return resumeRequest({ root, state, publish, ...input() });
   if (command === 'rollback') return rollbackChange({ root, state, publish });
-  throw new Refusal(`Unknown command "${command ?? ''}". Use outstanding, preview, apply, status, retry, resume, rollback, establish or version.`);
+  throw new Refusal(`Unknown command "${command ?? ''}". Use outstanding, preview, apply, status, preflight, retry, resume, rollback, establish or version.`);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+/** By REAL path, as the writer does: run through a symlinked folder (DSM's /var/services/…, macOS's /var), this must still run — never exit silently. */
+function isDirectRun() {
+  try {
+    return realpathSync.native(process.argv[1]) === realpathSync.native(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isDirectRun()) {
   main().then(
     (out) => process.stdout.write(`${JSON.stringify(out)}\n`),
     (err) => {

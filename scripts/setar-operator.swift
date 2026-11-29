@@ -11,7 +11,9 @@
 // A change whose reply never came back is NOT "nothing changed": it is
 // unknown until inspected. Before each change the request is noted on this
 // Mac; the next launch inspects that request on the NAS first and does only
-// what is left (a publication-only retry), never the change again.
+// what is left (a publication-only retry), never the change again; a second
+// change is never sent while one is unanswered. After every change it reads
+// what is outstanding AGAIN — an answer can move the next question's premise.
 // Built by `setar-operator.sh install`.
 
 import AppKit
@@ -70,6 +72,8 @@ func publicationLine(_ p: [String: Any]?) -> String {
   case "filed-unconfirmed": return "Saved on the NAS, but its publication is not confirmed yet. Open Setar classes again to finish publishing it — nothing else is redone."
   case "interrupted": return "An earlier change did not finish. Nothing new is applied until it is put back."
   case "nothing-to-publish": return "Nothing needed publishing."
+  case "rolled-back": return "Put back — that change is no longer in the archive."
+  case "superseded": return "It was settled before a later change was made."
   default: return ""
   }
 }
@@ -86,32 +90,39 @@ func pending() -> [String: Any]? {
 }
 func clearPending() { try? FileManager.default.removeItem(at: pendingFile) }
 
-/// A definite answer (made, refused, or found on inspection) clears the note; an unknown one keeps it.
-func settled(_ r: [String: Any]) -> Bool {
-  if r["unknown"] as? Bool == true { _ = failed(r); return false }
-  clearPending()
-  return !failed(r)
-}
+/// What one answer led to: the next question is asked only after a DEFINITE one.
+enum Outcome { case applied, cancelled, failed, unknown }
 
 /// Put an interrupted change back, on Confirm — the writer's own rollback.
 func offerRollback(_ status: [String: Any]) {
   guard ask("An earlier change did not finish", "Nothing new can be applied until it is put back. Putting it back restores the files and declarations exactly as they were before it.", ["Put it back", "Not now"]) == 0 else { return }
   let r = op("rollback-change", mutating: true)
-  if settled(r) { ask("Setar classes", "Put back. \(publicationLine(r["publication"] as? [String: Any]))", ["OK"]) }
+  if !failed(r) { ask("Setar classes", "Put back. \(publicationLine(r["publication"] as? [String: Any]))", ["OK"]) }
 }
 
-/// Preview, show the effect and the roster, then apply on Confirm.
-func confirmAndApply(_ decision: [String: Any]) {
+/// Preview, show the effect and the roster, then apply on Confirm. One change
+/// is in flight at a time: an earlier one whose answer never came is inspected
+/// on the next launch, and its note is never overwritten.
+func confirmAndApply(_ decision: [String: Any]) -> Outcome {
+  if pending() != nil {
+    ask("An earlier change is still unanswered", "Open Setar classes again: it looks on the NAS first and does only what is left. Nothing was sent.", ["OK"])
+    return .unknown
+  }
   let preview = op("preview", decision)
-  if failed(preview) { return }
-  guard let id = preview["id"] as? String else { return }
+  if failed(preview) { return .failed }
+  guard let id = preview["id"] as? String else { return .failed }
   var text = ((preview["lines"] as? [String]) ?? []).joined(separator: "\n")
   if let roster = preview["roster"] as? [String] { text += "\n\nThe class roster will be: \(roster.isEmpty ? "(none named)" : roster.joined(separator: ", "))" }
-  guard ask("Confirm this change?", text, ["Confirm", "Cancel"]) == 0 else { return }
+  guard ask("Confirm this change?", text, ["Confirm", "Cancel"]) == 0 else { return .cancelled }
   let request: [String: Any] = ["decision": decision, "previewId": id, "requestId": UUID().uuidString]
   notePending(request)
   let out = op("apply", request, mutating: true)
-  if settled(out) { ask("Done", publicationLine(out["publication"] as? [String: Any]), ["OK"]) }
+  // A lost reply keeps the note — the next launch inspects THAT request — and ends this visit.
+  if out["unknown"] as? Bool == true { _ = failed(out); return .unknown }
+  clearPending()
+  if failed(out) { return .failed }
+  ask("Done", publicationLine(out["publication"] as? [String: Any]), ["OK"])
+  return .applied
 }
 
 /// A pop-up of the registry's own pieces — never typed, never guessed.
@@ -122,26 +133,97 @@ func piecePicker(_ registered: [String]) -> NSPopUpButton {
 }
 
 /// "Which piece did class n teach?" → the class's WHOLE roster with it added, shown before Confirm.
-func answerRoster(_ n: Int, roster: [String], piece: String?, registered: [String]) {
+func answerRoster(_ n: Int, roster: [String], piece: String?, registered: [String]) -> Outcome {
   var chosen = piece
   if chosen == nil {
     let menu = piecePicker(registered.filter { !roster.contains($0) })
-    guard ask("Which piece did class \(n) teach?", "It is added to class \(n)'s roster; the roster it leaves is shown before anything is written.", ["Continue", "Cancel"], accessory: menu) == 0 else { return }
+    guard ask("Which piece did class \(n) teach?", "It is added to class \(n)'s roster; the roster it leaves is shown before anything is written.", ["Continue", "Cancel"], accessory: menu) == 0 else { return .cancelled }
     chosen = menu.titleOfSelectedItem
   }
-  guard let p = chosen else { return }
-  confirmAndApply(["kind": "roster", "session": n, "pieces": roster + [p]])
+  guard let p = chosen else { return .cancelled }
+  return confirmAndApply(["kind": "roster", "session": n, "pieces": roster + [p]])
+}
+
+/// One outstanding musical question, named so a "leave it for now" holds for this visit.
+struct Question {
+  let id: String
+  let ask: () -> Outcome
+}
+
+/// Every question the NAS's CURRENT outstanding list holds, class by class.
+func questions(_ open: [String: Any]) -> [Question] {
+  let registered = open["registered"] as? [String] ?? []
+  var out: [Question] = []
+  for c in open["classes"] as? [[String: Any]] ?? [] {
+    let n = c["session"] as? Int ?? 0
+    let roster = c["roster"] as? [String] ?? []
+    for name in c["newNames"] as? [[String: Any]] ?? [] {
+      let key = name["name"] as? String ?? ""
+      let files = name["files"] as? [String] ?? []
+      out.append(Question(id: "new:\(n):\(key)") {
+        let choice = ask("Class \(n): “\(key)”", "No registered piece has this name. The file\(files.count == 1 ? "" : "s"):\n\(files.joined(separator: "\n"))\n\nWhat is it?", ["A new piece", "A misspelling of a piece…", "Leave it for now"])
+        if choice == 0 {
+          let taught = NSButton(checkboxWithTitle: "Class \(n) taught this piece", target: nil, action: nil)
+          guard ask("Register “\(key)”", "It is registered exactly as the files spell it. Say separately whether class \(n) taught it — registering alone changes no roster.", ["Continue", "Cancel"], accessory: taught) == 0 else { return .cancelled }
+          var d: [String: Any] = ["kind": "new-piece", "piece": key, "inClass": n]
+          if taught.state == .on { d["taughtInClass"] = n }
+          return confirmAndApply(d)
+        }
+        guard choice == 1 else { return .cancelled }
+        let menu = piecePicker(registered)
+        guard ask("Which piece did the file\(files.count == 1 ? "" : "s") mean?", "Each file is renamed to name it — its role, part number and type kept, its bytes untouched. Each rename is shown and confirmed on its own.", ["Continue", "Cancel"], accessory: menu) == 0,
+          let to = menu.titleOfSelectedItem
+        else { return .cancelled }
+        var any = Outcome.cancelled
+        for file in files {
+          switch confirmAndApply(["kind": "correction", "file": file, "to": to]) {
+          case .applied: any = .applied
+          case .unknown: return .unknown
+          case .failed: return any == .applied ? .applied : .failed
+          case .cancelled: break
+          }
+        }
+        return any
+      })
+    }
+    // A registered piece the class's files show but its roster does not list.
+    for gap in c["rosterGaps"] as? [[String: Any]] ?? [] {
+      let piece = gap["piece"] as? String ?? ""
+      let files = (gap["files"] as? [String] ?? []).joined(separator: "\n")
+      out.append(Question(id: "gap:\(n):\(piece)") {
+        guard ask("Class \(n): “\(piece)”", "This class's files show this registered piece, but its roster does not list it:\n\(files)\n\nDid class \(n) teach it?", ["Yes — add it to the roster", "Leave it for now"]) == 0 else { return .cancelled }
+        return answerRoster(n, roster: roster, piece: piece, registered: registered)
+      })
+    }
+    // An unnamed demonstration: attributed by the roster, so the one musical answer is the roster.
+    for demo in c["unnamedDemos"] as? [[String: Any]] ?? [] {
+      let file = demo["file"] as? String ?? ""
+      let current = demo["roster"] as? [String] ?? []
+      out.append(Question(id: "demo:\(n):\(file)") {
+        guard ask("Class \(n): an unnamed demonstration", "\(file)\n\nIt stays with the class, usable as it is. The class roster now: \(current.isEmpty ? "(none named)" : current.joined(separator: ", ")). Say which piece the class taught only if you are sure.", ["Leave it with the class", "Class \(n) taught a piece…"]) == 1 else { return .cancelled }
+        return answerRoster(n, roster: roster, piece: nil, registered: registered)
+      })
+    }
+  }
+  return out
 }
 
 func run() {
   // 1. A change whose answer never came back: inspect it before anything else.
+  //    Only an answer ABOUT that request settles it — a refused handshake or a
+  //    lost reply inspected nothing, so the note stays for the next launch.
   if let request = pending() {
     let r = op("resume", ["requestId": request["requestId"] ?? "", "previewId": request["previewId"] ?? ""], mutating: true)
-    guard settled(r) else { return }
-    switch r["resumed"] as? String {
+    guard let resumed = r["resumed"] as? String else {
+      if !failed(r) { ask("Setar classes", "The NAS did not say what became of your last change. Nothing was changed; open Setar classes again to look once more.", ["OK"]) }
+      return
+    }
+    clearPending()
+    switch resumed {
     case "not-applied": ask("Your last change was not made", "The NAS has no record of it, so nothing was changed. You can decide it again now.", ["OK"])
     case "interrupted": offerRollback(r); return
-    default: ask("Your last change", publicationLine(r["publication"] as? [String: Any]), ["OK"])
+    // A retried publication answers under `publication`; an inspection, at the top level.
+    default: ask("Your last change", publicationLine((r["publication"] as? [String: Any]) ?? r), ["OK"])
     }
   }
   // 2. What the NAS knows of the last change, whoever made it.
@@ -157,56 +239,32 @@ func run() {
   case "filed-unconfirmed":
     if ask("A change is waiting to be published", publicationLine(status), ["Finish publishing", "Not now"]) == 0 {
       let r = op("retry", mutating: true)
-      if settled(r) { ask("Setar classes", publicationLine(r["publication"] as? [String: Any]), ["OK"]) }
+      if !failed(r) { ask("Setar classes", publicationLine(r["publication"] as? [String: Any]), ["OK"]) }
     }
     return
   default: break
   }
-  // 3. The classes, one at a time, each decision it holds.
-  let open = op("outstanding")
-  if failed(open) { return }
-  let classes = open["classes"] as? [[String: Any]] ?? []
-  let registered = open["registered"] as? [String] ?? []
-  if classes.isEmpty {
-    ask("Nothing needs a decision", "Every class file names a piece the archive knows. New files follow by themselves once the NAS job runs and you Refresh.", ["OK"])
-    return
-  }
-  for c in classes {
-    let n = c["session"] as? Int ?? 0
-    let roster = c["roster"] as? [String] ?? []
-    for name in c["newNames"] as? [[String: Any]] ?? [] {
-      let key = name["name"] as? String ?? ""
-      let files = name["files"] as? [String] ?? []
-      let choice = ask("Class \(n): “\(key)”", "No registered piece has this name. The file\(files.count == 1 ? "" : "s"):\n\(files.joined(separator: "\n"))\n\nWhat is it?", ["A new piece", "A misspelling of a piece…", "Leave it for now"])
-      if choice == 0 {
-        let taught = NSButton(checkboxWithTitle: "Class \(n) taught this piece", target: nil, action: nil)
-        guard ask("Register “\(key)”", "It is registered exactly as the files spell it. Say separately whether class \(n) taught it — registering alone changes no roster.", ["Continue", "Cancel"], accessory: taught) == 0 else { continue }
-        var d: [String: Any] = ["kind": "new-piece", "piece": key, "inClass": n]
-        if taught.state == .on { d["taughtInClass"] = n }
-        confirmAndApply(d)
-      } else if choice == 1 {
-        let menu = piecePicker(registered)
-        guard ask("Which piece did the file\(files.count == 1 ? "" : "s") mean?", "Each file is renamed to name it — its role, part number and type kept, its bytes untouched. Each rename is shown and confirmed on its own.", ["Continue", "Cancel"], accessory: menu) == 0,
-          let to = menu.titleOfSelectedItem
-        else { continue }
-        for file in files { confirmAndApply(["kind": "correction", "file": file, "to": to]) }
+  // 3. The classes' questions, one at a time — read AGAIN from the NAS after
+  //    every change, because an answer can move the premise of the next (a
+  //    piece registered in one class is a roster question in another, never a
+  //    second registration). A question left for now stays left this visit.
+  var leftForNow = Set<String>()
+  var answered = 0
+  while true {
+    let open = op("outstanding")
+    if failed(open) { return }
+    guard let q = questions(open).first(where: { !leftForNow.contains($0.id) }) else {
+      if answered == 0 && leftForNow.isEmpty {
+        ask("Nothing needs a decision", "Every class file names a piece the archive knows. New files follow by themselves once the NAS job runs and you Refresh.", ["OK"])
+      } else if !leftForNow.isEmpty {
+        ask("That is all for now", "\(leftForNow.count) question\(leftForNow.count == 1 ? " is" : "s are") left for another time; the class material stays usable.", ["OK"])
       }
+      return
     }
-    // A registered piece the class's files show but its roster does not list.
-    for gap in c["rosterGaps"] as? [[String: Any]] ?? [] {
-      let piece = gap["piece"] as? String ?? ""
-      let files = (gap["files"] as? [String] ?? []).joined(separator: "\n")
-      if ask("Class \(n): “\(piece)”", "This class's files show this registered piece, but its roster does not list it:\n\(files)\n\nDid class \(n) teach it?", ["Yes — add it to the roster", "Leave it for now"]) == 0 {
-        answerRoster(n, roster: roster, piece: piece, registered: registered)
-      }
-    }
-    // An unnamed demonstration: attributed by the roster, so the one musical answer is the roster.
-    for demo in c["unnamedDemos"] as? [[String: Any]] ?? [] {
-      let file = demo["file"] as? String ?? ""
-      let current = demo["roster"] as? [String] ?? []
-      if ask("Class \(n): an unnamed demonstration", "\(file)\n\nIt stays with the class, usable as it is. The class roster now: \(current.isEmpty ? "(none named)" : current.joined(separator: ", ")). Say which piece the class taught only if you are sure.", ["Leave it with the class", "Class \(n) taught a piece…"]) == 1 {
-        answerRoster(n, roster: roster, piece: nil, registered: registered)
-      }
+    switch q.ask() {
+    case .applied: answered += 1
+    case .unknown: return
+    case .cancelled, .failed: leftForNow.insert(q.id)
     }
   }
 }

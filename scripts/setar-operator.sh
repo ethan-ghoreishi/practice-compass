@@ -32,7 +32,8 @@
 #   ~/Library/Application Support/PracticeCompass/setar-operator.conf
 #   PC_NAS_HOST  PC_NAS_ACCOUNT  PC_KEYCHAIN_ACCOUNT  PC_REMOTE_NODE  PC_REMOTE_DIR  PC_ARCHIVE_ROOT  PC_STATE_DIR
 #   PC_REMOTE_RELEASES (the owner-only NAS folder that holds one folder per release; install sets PC_REMOTE_DIR inside it)
-#   PC_REMOTE_PUBLISH (optional: the publish command, e.g. the one-command sudo rule; absent = the runner beside the scripts)
+#   PC_REMOTE_PUBLISH (the publish command, e.g. the one-command sudo rule — required by install and every change:
+#     a release folder holds only the four modules, never a runner of its own)
 set -eu
 
 CONF="${PC_OPERATOR_CONF:-$HOME/Library/Application Support/PracticeCompass/setar-operator.conf}"
@@ -99,6 +100,7 @@ case "$cmd" in
     ;;
   apply|retry|resume|rollback-change)
     load_conf
+    [ -n "${PC_REMOTE_PUBLISH:-}" ] || refuse "The operator configuration lacks PC_REMOTE_PUBLISH, so a change could never be published; nothing was sent."
     release="$(dirname "$SELF")/release.json"
     [ -f "$release" ] || refuse "This installation records no NAS release, so no change is sent. Install it again (setar-operator.sh install)."
     # The handshake, BEFORE the change: this app's release, answering from the folder the configuration names.
@@ -109,7 +111,7 @@ case "$cmd" in
     word=$cmd; [ "$cmd" = rollback-change ] && word=rollback
     remote="$(operator "$PC_REMOTE_DIR") $word"
     # Production publishes through the job's own account by the fixed sudo rule (docs/nas-topology.md).
-    if [ -n "${PC_REMOTE_PUBLISH:-}" ]; then remote="PC_MAINT_PUBLISH=$(q "$PC_REMOTE_PUBLISH") $remote"; fi
+    remote="PC_MAINT_PUBLISH=$(q "$PC_REMOTE_PUBLISH") $remote"
     PC_OPERATOR_ASKPASS=1 SSH_ASKPASS="$SELF" SSH_ASKPASS_REQUIRE=force DISPLAY="${DISPLAY:-:0}" \
       exec /usr/bin/ssh -T -o StrictHostKeyChecking=yes -o BatchMode=no -o ConnectTimeout=15 \
         -o PreferredAuthentications=keyboard-interactive,password -o NumberOfPasswordPrompts=1 \
@@ -122,6 +124,8 @@ case "$cmd" in
   install)
     load_conf
     [ -n "${PC_REMOTE_RELEASES:-}" ] || refuse "The operator configuration lacks PC_REMOTE_RELEASES, the owner-only NAS folder for releases; nothing was installed."
+    # A release folder holds only the four modules: without its publisher a change could be filed but never published.
+    [ -n "${PC_REMOTE_PUBLISH:-}" ] || refuse "The operator configuration lacks PC_REMOTE_PUBLISH, the command that publishes the archive index; nothing was installed."
     here=$(cd "$(dirname "$SELF")" && pwd)
     stamp=$(date +%Y%m%d-%H%M%S)
     if [ -d "$app" ]; then ours "$app" || refuse "Something else is installed as Setar classes.app; it was left as it is."; fi
@@ -143,6 +147,9 @@ case "$cmd" in
     newstate=''; [ "${PC_NEW_STATE:-}" = 1 ] && newstate='PC_OPERATOR_NEW_STATE=1 '
     established=$(nas "$newstate$(operator "$rel") establish" </dev/null) || established=''
     case "$established" in *'"established"'*) ;; *) refuse "The NAS would not establish the configured private state folder for this archive; nothing was switched. $established" ;; esac
+    # 2b. ITS PUBLISHER, checked from the new release exactly as a change will use it (a policy check, never a run).
+    ready=$(nas "PC_MAINT_PUBLISH=$(q "$PC_REMOTE_PUBLISH") $(operator "$rel") preflight" </dev/null) || ready=''
+    case "$ready" in *'"ready":true'*) ;; *) refuse "The new NAS release cannot use the configured publisher, so no change could be published; nothing was switched. $ready" ;; esac
     # 3. THE MAC APP, recording the release it belongs to.
     work=$(mktemp -d)
     mkdir -p "$work/Setar classes.app/Contents/MacOS" "$work/Setar classes.app/Contents/Resources"

@@ -1,11 +1,12 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { applyDecision, outstanding, previewDecision, requestStatus, resumeRequest, retryPublication } from '../scripts/setar-operator.mjs';
+import { copyFileSync } from 'node:fs';
 import { PublishFailed } from '../scripts/setar-archive-maintenance.mjs';
 import { formatAssetStem, parseAssetStem, scanToIndex } from '../scripts/scan-setar-classes.mjs';
 import SOURCE from './fixtures/setar-lifecycle-source.json' with { type: 'json' };
@@ -142,6 +143,19 @@ describe('the Setar operator', () => {
     expect(mediaAfter[`${S40}/تمرین-من-${EBADI}.mp4`]).toBe(mediaBefore[MISNAMED]);
     expect(Object.keys(mediaAfter).sort()).toEqual(Object.keys(mediaBefore).map((p) => (p === MISNAMED ? `${S40}/تمرین-من-${EBADI}.mp4` : p)).sort());
     expect(declarations(root).log).toBe(`${SOURCE.renameLogBefore.replace(/\n?$/, '\n')}${MISNAMED},${S40}/تمرین-من-${EBADI}.mp4,\n`);
+    // EACH REQUEST KEEPS ITS OWN OUTCOME: repeating the confirmed first request
+    // while the second is pending answers with the FIRST change's publication,
+    // and resuming it retries nothing — the pending one is another request's.
+    const repeatFirst = await applyDecision({ root, state, decision: { kind: 'new-piece', piece: NEW_PIECE, taughtInClass: 41 }, previewId: taught.id, requestId: 'req-1', publish: git.publish });
+    expect([repeatFirst.duplicate, repeatFirst.publication]).toEqual([true, { state: 'confirmed', contentHash: first.contentHash }]);
+    const callsAtSecond = git.calls.length;
+    const resumedFirst = await resumeRequest({ root, state, publish: git.publish, requestId: 'req-1', previewId: taught.id });
+    expect([resumedFirst.resumed, resumedFirst.state, git.calls.length - callsAtSecond, requestStatus(state, { requestId: 'req-2', previewId: fresh.id }).state]).toEqual([
+      'already-known',
+      'confirmed',
+      0,
+      'filed-unconfirmed',
+    ]);
     // Nothing new may be applied over an unconfirmed publication: only a retry.
     const anotherPreview = previewDecision(root, { kind: 'roster', session: 41, pieces: [EBADI] });
     await expect(applyDecision({ root, state, decision: { kind: 'roster', session: 41, pieces: [EBADI] }, previewId: anotherPreview.id, requestId: 'req-3', publish: git.publish })).rejects.toThrow(/not yet published/);
@@ -175,6 +189,11 @@ describe('the Setar operator', () => {
     expect([dup.duplicate, dup.status, dup.publication, declarations(root)]).toEqual([true, 'publish-failed', { state: 'confirmed', contentHash: intended }, declared]);
     await expect(retryPublication({ root, state, publish: git.publish })).rejects.toThrow(/already published/);
     expect((await resumeRequest({ root, state, publish: git.publish, requestId: 'req-never', previewId: 'no-such-preview' })).resumed).toBe('not-applied');
+    // A JOURNAL WRITTEN BY AN EARLIER VERSION (status "published", no
+    // publication field) reads exactly as the writer reads it: confirmed.
+    const older = mkdtempSync(join(tmpdir(), 'setar-operator-older-state-'));
+    writeFileSync(join(older, 'journal.json'), JSON.stringify({ id: 'p-old', status: 'published', contentHash: 'c0ffee', rootId: 'r' }));
+    expect(requestStatus(older, {})).toMatchObject({ state: 'confirmed', contentHash: 'c0ffee' });
 
     // THE FIXED CLI ENTRY: data on stdin, JSON out; the decision never reaches a command line.
     const home = mkdtempSync(join(tmpdir(), 'setar-operator-home-'));
@@ -205,6 +224,37 @@ describe('the Setar operator', () => {
     for (const f of ['setar-operator.mjs', 'setar-archive-maintenance.mjs', 'scan-setar-classes.mjs', 'publish-setar-index.mjs']) {
       expect(version.modules[f]).toBe(sha(readFileSync(join(process.cwd(), 'scripts', f))));
     }
+    // NO USABLE PUBLISHER, NO CHANGE: a configured publisher that is not on
+    // this machine — and a release folder holding only the four modules, with
+    // none configured — refuse the apply BEFORE anything is written: no
+    // declaration, no journal, nothing a Retry could not publish.
+    const rosterDecision = { kind: 'roster', session: 41, pieces: [NEW_PIECE, EBADI] };
+    const unpublishable = JSON.stringify({ decision: rosterDecision, previewId: previewDecision(root, rosterDecision).id, requestId: 'req-no-publisher' });
+    const journalBefore = readFileSync(join(state, 'journal.json'), 'utf8');
+    const declaredBefore = declarations(root);
+    const viaMissing = await run('node', [join(process.cwd(), 'scripts', 'setar-operator.mjs'), '--root', root, '--state', state, 'apply'], {
+      encoding: 'utf8',
+      env: { ...process.env, PC_OPERATOR_HOME: home, PC_MAINT_PUBLISH: '/nonexistent/run-setar-index.sh' },
+    }).then(
+      (r) => JSON.parse(r.stdout),
+      (e: { stdout: string }) => JSON.parse(e.stdout),
+    );
+    expect(viaMissing).toMatchObject({ refused: true, error: 'The configured publisher names /nonexistent/run-setar-index.sh, which is not on this NAS. Nothing was changed.' });
+    const release = mkdtempSync(join(tmpdir(), 'setar-operator-release-'));
+    for (const f of ['setar-operator.mjs', 'setar-archive-maintenance.mjs', 'scan-setar-classes.mjs', 'publish-setar-index.mjs']) copyFileSync(join(process.cwd(), 'scripts', f), join(release, f));
+    const releaseRun = (cmd: string, input = '') => {
+      const env: NodeJS.ProcessEnv = { ...process.env, PC_OPERATOR_HOME: home };
+      delete env.PC_MAINT_PUBLISH;
+      const child = run('node', [join(release, 'setar-operator.mjs'), '--root', root, '--state', state, cmd], { encoding: 'utf8', env });
+      child.child.stdin!.end(input);
+      return child.then(
+        (r) => JSON.parse(r.stdout),
+        (e: { stdout: string }) => JSON.parse(e.stdout),
+      );
+    };
+    expect(await releaseRun('preflight')).toMatchObject({ refused: true, error: expect.stringContaining('This release has no publisher') });
+    expect(await releaseRun('apply', unpublishable)).toMatchObject({ refused: true, error: expect.stringContaining('This release has no publisher') });
+    expect([readFileSync(join(state, 'journal.json'), 'utf8'), declarations(root), (await cli('status', JSON.stringify({ requestId: 'req-no-publisher' }))).request]).toEqual([journalBefore, declaredBefore, null]);
     const viaCli = await cli('preview', JSON.stringify({ kind: 'roster', session: 41, pieces: [EBADI] }));
     expect([viaCli.action, viaCli.roster]).toEqual([{ kind: 'roster', session: 41, pieces: [EBADI] }, [NEW_PIECE, EBADI]]);
     // The correction made class 40's files agree with its roster, so the scanner
@@ -226,6 +276,10 @@ describe('the Setar operator', () => {
         (e: { stdout: string }) => JSON.parse(e.stdout),
       );
     expect(await establish({})).toMatchObject({ refused: true, error: expect.stringContaining('holds no journal of this archive') });
+    // "New" is never a folder that already holds ANOTHER archive's journal.
+    writeFileSync(join(state, 'journal.json'), JSON.stringify({ id: 'p-elsewhere', status: 'applied', publication: 'pending', rootId: 'another-archive' }));
+    expect(await establish({ PC_OPERATOR_NEW_STATE: '1' })).toMatchObject({ refused: true, error: expect.stringContaining('already holds another archive’s journal') });
+    rmSync(join(state, 'journal.json'));
     expect(await establish({ PC_OPERATOR_NEW_STATE: '1' })).toEqual({ established: 'now' });
     // A registered piece in a class whose roster lacks it; a misspelled name
     // split over two numbered demonstration parts.
@@ -250,6 +304,21 @@ describe('the Setar operator', () => {
     // A destination that already exists is refused by the writer, never overwritten.
     writeFileSync(join(root, S40, `نمونه-${EBADI}-2.mp4`), Buffer.alloc(16, 3));
     expect(() => previewDecision(root, { kind: 'correction', file: `${S40}/نمونه-${TYPO}-2.mp4`, to: EBADI })).toThrow(/already exists/);
+    // ONE NEW NAME IN TWO CLASSES: once it is registered (taught in class 41),
+    // the question about class 40 is no longer "a new piece?" — the premise
+    // moved — but whether class 40 taught the registered piece: the decision
+    // a Finder refresh offers next, and the one a register could not answer.
+    const scratch2 = scratch();
+    writeFileSync(join(scratch2.root, S40, `نت-${NEW_PIECE}.pdf`), Buffer.from('synthetic score'));
+    const both = outstanding(scratch2.root);
+    expect(both.classes.filter((c: { newNames: { name: string }[] }) => c.newNames.some((n) => n.name === NEW_PIECE)).map((c: { session: number }) => c.session)).toEqual([40, 41]);
+    const reg = previewDecision(scratch2.root, { kind: 'new-piece', piece: NEW_PIECE, taughtInClass: 41 });
+    const git2 = { publish: async () => ({ status: 'created' }) };
+    expect((await applyDecision({ root: scratch2.root, state: scratch2.state, decision: { kind: 'new-piece', piece: NEW_PIECE, taughtInClass: 41 }, previewId: reg.id, requestId: 'two-1', publish: git2.publish })).status).toBe('published');
+    const after = outstanding(scratch2.root).classes.find((c: { session: number }) => c.session === 40);
+    expect([after.newNames.map((n: { name: string }) => n.name), after.rosterGaps.map((g: { piece: string }) => g.piece)]).toEqual([[`نت-${EBADI}`], [NEW_PIECE]]);
+    const taught40 = previewDecision(scratch2.root, { kind: 'roster', session: 40, pieces: [...after.roster, NEW_PIECE] });
+    expect(taught40.roster).toEqual([...after.roster, NEW_PIECE].sort());
     // The grammar's inverse round-trips every shape: role alone, role-piece, role-part, role-piece-part.
     for (const stem of ['ضبط-کلاس', 'ضبط-کلاس-2', 'نمونه-1', `نمونه-${EBADI}`, `تمرین-من-${EBADI}-3`, `تصحیح-${EBADI}`]) {
       expect(formatAssetStem(parseAssetStem(stem))).toBe(stem);
@@ -293,6 +362,16 @@ describe('the Mac launcher', () => {
     // No release record: every change is refused BEFORE any connection is made.
     for (const cmd of ['apply', 'retry', 'resume', 'rollback-change']) {
       expect(await sh(cmd)).toEqual({ refused: true, error: 'This installation records no NAS release, so no change is sent. Install it again (setar-operator.sh install).' });
+    }
+    // NO PUBLISHER CONFIGURED: a release folder holds only the four modules,
+    // so nothing installs and no change is sent — before any connection (the
+    // host does not even resolve).
+    const unpublished = join(dir, 'unpublished.conf');
+    writeFileSync(unpublished, readFileSync(conf, 'utf8').replace(/^PC_REMOTE_PUBLISH=.*\n/m, ''));
+    expect(await sh('check', unpublished)).toEqual({ ok: true, releases: true, publish: false });
+    expect(await sh('install', unpublished)).toEqual({ refused: true, error: 'The operator configuration lacks PC_REMOTE_PUBLISH, the command that publishes the archive index; nothing was installed.' });
+    for (const cmd of ['apply', 'retry', 'resume', 'rollback-change']) {
+      expect(await sh(cmd, unpublished)).toEqual({ refused: true, error: 'The operator configuration lacks PC_REMOTE_PUBLISH, so a change could never be published; nothing was sent.' });
     }
   });
 });

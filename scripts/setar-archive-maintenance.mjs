@@ -288,6 +288,16 @@ function journalFor(state, arc, recovering) {
   if (j.rootIno !== undefined && j.rootIno !== arc.ino) {
     throw new Refusal('The folder at this archive’s path is not the one this change was made in (it was moved, or another folder put there); nothing was changed. Put the archive back where it was, then run this again.');
   }
+  return normalizeJournal(j);
+}
+
+/**
+ * THE one reading of a journal's status and publication — the writer's and
+ * every reader's (the operator's status, resume and duplicate answers), so an
+ * older journal never means one thing here and another there.
+ */
+export function normalizeJournal(journal) {
+  let j = journal;
   // Earlier versions of this lane folded status and publication together; read them conservatively.
   if (j.status === 'published') j = { ...j, status: 'applied', publication: 'published' };
   else if (j.status === 'publish-failed') j = { ...j, status: 'applied', publication: 'unknown' };
@@ -300,6 +310,15 @@ function journalFor(state, arc, recovering) {
   const open = ['pending', 'unknown'].includes(j.publication) ? [j.contentHash ?? 'unrecorded'] : [];
   return { ...j, unresolved: j.unresolved ?? open };
 }
+
+/** The journal in `state` as the writer reads it (`normalizeJournal`), or null — read-only, for reporting. */
+export function recordedJournal(state) {
+  const j = readJournal(state);
+  return j ? normalizeJournal(j) : null;
+}
+
+/** The runner `publishWithRunner` uses when no command is configured. */
+export const DEFAULT_RUNNER = join(dirname(fileURLToPath(import.meta.url)), 'run-setar-index.sh');
 
 // --- the archive, bound -------------------------------------------------------
 //
@@ -1211,7 +1230,7 @@ export async function rollbackMaintenance({ root: rootArg, state: stateArg, publ
  */
 export function publishWithRunner(expectedRoot) {
   return async (_text, contentHash, holder) => {
-    const runner = join(dirname(fileURLToPath(import.meta.url)), 'run-setar-index.sh');
+    const runner = DEFAULT_RUNNER;
     const custom = process.env.PC_MAINT_PUBLISH;
     const args = [contentHash, holder];
     const out = spawnSync('sh', custom ? ['-c', `${custom} "$@"`, 'sh', ...args] : [runner, ...args], { encoding: 'utf8', env: process.env });
