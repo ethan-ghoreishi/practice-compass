@@ -126,7 +126,8 @@ function recordRequest(state, requestId, outcome) {
 export async function applyDecision({ root, state, decision, previewId, requestId, publish }) {
   if (!requestId || typeof requestId !== 'string') throw new Refusal('Every apply carries its request id; nothing was changed.');
   const earlier = readRequests(state)[requestId];
-  if (earlier) return { ...earlier, duplicate: true };
+  // The recorded outcome, but the publication as it is now (a later resume may have confirmed it).
+  if (earlier) return { ...earlier, duplicate: true, publication: publicationStatus(state) };
   const action = actionFor(decision);
   if (!action) return { status: 'left-unresolved', publication: publicationStatus(state) };
   const out = await applyMaintenance({ root: resolve(root), state, action, previewId, publish });

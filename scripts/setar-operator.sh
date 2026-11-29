@@ -102,8 +102,10 @@ case "$cmd" in
     release="$(dirname "$SELF")/release.json"
     [ -f "$release" ] || refuse "This installation records no NAS release, so no change is sent. Install it again (setar-operator.sh install)."
     # The handshake, BEFORE the change: this app's release, answering from the folder the configuration names.
-    have=$(nas "$(operator "$PC_REMOTE_DIR") version" </dev/null) || refuse "The NAS could not be reached, or it refused this Mac's login. Nothing was changed."
-    [ "$have" = "$(cat "$release")" ] || refuse "The NAS release is not the one this Mac app was installed with, so no change was sent. Install again (setar-operator.sh install) or roll back (setar-operator.sh rollback)."
+    rc=0; have=$(nas "$(operator "$PC_REMOTE_DIR") version" </dev/null) || rc=$?
+    # 255 is ssh's own failure; any other exit is the configured folder not answering as a release.
+    [ "$rc" != 255 ] || refuse "The NAS could not be reached, or it refused this Mac's login. Nothing was changed."
+    [ "$rc" = 0 ] && [ "$have" = "$(cat "$release")" ] || refuse "The NAS release is not the one this Mac app was installed with, so no change was sent. Install again (setar-operator.sh install) or roll back (setar-operator.sh rollback)."
     word=$cmd; [ "$cmd" = rollback-change ] && word=rollback
     remote="$(operator "$PC_REMOTE_DIR") $word"
     # Production publishes through the job's own account by the fixed sudo rule (docs/nas-topology.md).

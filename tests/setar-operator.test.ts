@@ -170,6 +170,9 @@ describe('the Setar operator', () => {
     expect(declarations(root)).toEqual(declared);
     // Reopened again, it is already known; a retry has nothing left to do; a request never applied says so.
     expect((await resumeRequest({ root, state, publish: git.publish, requestId: 'req-2', previewId: fresh.id })).resumed).toBe('already-known');
+    // A duplicate after the resume keeps its recorded outcome but reports the publication as it is NOW.
+    const dup = await applyDecision({ root, state, decision: correction, previewId: fresh.id, requestId: 'req-2', publish: git.publish });
+    expect([dup.duplicate, dup.status, dup.publication, declarations(root)]).toEqual([true, 'publish-failed', { state: 'confirmed', contentHash: intended }, declared]);
     await expect(retryPublication({ root, state, publish: git.publish })).rejects.toThrow(/already published/);
     expect((await resumeRequest({ root, state, publish: git.publish, requestId: 'req-never', previewId: 'no-such-preview' })).resumed).toBe('not-applied');
 

@@ -378,16 +378,22 @@ now a step of the named test, beside a sibling the earlier test also missed.
 | legacy-reference-display | a retained sign-in never prints in a new label, visible or accessible | `displayReferencePath` at composition and class-file choices | fixed: picker rows and Use names, Material rows, ReferenceEditor status · clean: Lessons' own list (pre-existing, not new) | ac-11 (button names and page text) | the item list only |
 | archive-decisions-reachable-and-preserving | every musical decision is reachable, and a correction keeps the file's identity | operator `outstanding` (rosters per class), `formatAssetStem` (the scanner's inverse), Swift choices; Refresh `attentionGroups` by class | fixed: roster-only classes, unnamed demos, per-file corrections keeping role and part, Refresh copy naming Setar classes · clean: the writer's own refusal of an existing destination | ac-8 (companion `offers every class decision and keeps a corrected file's role and part`); ac-10 (Refresh lines) | the fixture had no roster-only class and no numbered part |
 | operator-outcome-and-recovery | a lost Apply/Retry reply stays unknown until inspected; reopening recovers the actual state | Swift `mutating` replies, the Mac's pending-request note, operator `status` (request record, journal preview id) and `resume` (publication-only retry, which recognises an already-landed index as unchanged) | fixed: Swift apply/retry/rollback, reopen (interrupted → rollback offer, filed → finish publishing) · clean: the writer's journal and retry | ac-8 `the operator submits only the confirmed archive decision and reports its publication state` | it stopped at "unconfirmed" with the branch already holding the digest |
-| operator-compatible-release | the installed launcher, the NAS release and the journal are compatible before any change | launcher handshake (`version` digests vs `release.json`) before apply/retry/resume/rollback-change; install and rollback switch app and NAS release together; one established state folder per archive | fixed: install, rollback, every mutating command, `--state` binding · native proof: pending (below) | ac-8; launcher companion `accepts the documented configuration and refuses a change it cannot match to its release` | install and rollback switched only the Mac app; an empty alternative state folder read as "nothing filed" |
+| operator-compatible-release | the installed launcher, the NAS release and the journal are compatible before any change | launcher handshake (`version` digests vs `release.json`) before apply/retry/resume/rollback-change; install and rollback switch app and NAS release together; one established state folder per archive | fixed: install, rollback, every mutating command, `--state` binding · native proof: rehearsed 2026‑11‑29 (docs/nas-topology.md) | ac-8; launcher companion `accepts the documented configuration and refuses a change it cannot match to its release` | install and rollback switched only the Mac app; an empty alternative state folder read as "nothing filed" |
 | audit-evidence-for-performance-changes | an optimisation needs a representative measurement | the measurement above | `itemFiles` memo removed | `item material composes well inside a practice tick on a real-size archive` | no dataset or delay behind the memo |
 
 Limits, said plainly: the writer marker makes a second window that falls
 behind refuse its saves visibly (reload is the way on; typed notes survive
 through their recovery copy) — it is not a merge. The operator's portable
-proof uses the isolated publisher; THIS round's native rehearsal (reinstall
-from HEAD, NAS release, handshake and rollback over the real SSH hop) was not
-run by the builder: this session's permission policy refused SSH with the
-Keychain login, so it waits for the owner (docs/nas-topology.md).
+proof uses the isolated publisher; THIS round's native rehearsal (install from
+HEAD, NAS release, handshake both ways, lost reply → resume, duplicate,
+rollback over the real SSH hop) was run by the builder on 2026‑11‑29 against
+the disposable folder with the substitute publisher (docs/nas-topology.md). It
+found two operator faults, fixed in the same commit: a duplicate request
+reported the publication as recorded at apply time (still "unconfirmed") after
+a resume had confirmed it — it now reports the current publication; and a
+configured folder that does not answer `version` was reported as an
+unreachable NAS — the launcher now says only ssh's own failure (exit 255) is
+that, and anything else is a release mismatch.
 
 ### Sound (ac-15), bounded investigation
 
@@ -399,6 +405,16 @@ recovery action was found, so nothing changed; `metronome scheduling and cue
 priority survive sound lifecycle changes` remains the portable baseline. A
 simulated clock cannot establish physical audibility after a long idle — that
 stays the owner's optional observation (ac-16).
+
+**Intermittent failure, 2026‑11‑29.** A full Check at `e68dfcd` failed once in
+`practice cues preserve wall clock boundaries and every recorded minute`
+("expected 1 to be +0"); that commit and its successor touched no cue, clock or
+session code, the test passed three isolated runs, and the next full Check (at
+`a1737d2`) passed. The page clock is installed running, so the likeliest cause
+is real time under full-suite load carrying the 598 s fast-forward past the
+600 s target before the "no cue yet" read; the post-reload zero is the other
+reading the message fits. No regression is shown, so the test is unchanged; a
+recurrence is to be diagnosed from vitest's failure location, not re-run.
 
 ### Owner walkthrough (ac-16) — about ten minutes
 

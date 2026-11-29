@@ -393,22 +393,30 @@ command, so an empty one can never read as "nothing filed" beside a pending
 change. A lost reply to a change is reported as unknown; the next launch
 inspects that request first (`resume`) and does only what is left.
 
-**Native rehearsal of this round — waiting for the owner.** The builder could
-not run it: this session's permission policy refused SSH with the Keychain
-login. The installed app still carries the earlier launcher (sha256
-`c9c0f6fb…`, not HEAD's). On this Mac, from the lane, with the rehearsal
-configuration (synthetic archive, substitute publisher) the commands are:
+**Native rehearsal of this round, measured 2026‑11‑29 by the builder** — the
+same disposable folder, synthetic archive and substitute publisher as above
+(`PC_REMOTE_PUBLISH` names that substitute, since a release folder holds only
+the four modules), a new owner-only `releases` folder in it (mode 700, no
+ACL), a staged class 42 holding two new names. The commands are the runbook's:
+`install`, then every proof from the INSTALLED app's own launcher.
 
-    ssh <rehearsal host> 'mkdir -m 700 <rehearsal folder>/releases'        # once
-    echo 'PC_REMOTE_RELEASES=<rehearsal folder>/releases' >> ~/Library/Application\ Support/PracticeCompass/setar-operator.conf
-    sh scripts/setar-operator.sh install          # release + app; prints {"installed":…,"release":…}
-    shasum -a 256 ~/Applications/Setar\ classes.app/Contents/Resources/setar-operator.sh scripts/setar-operator.sh   # equal
-    open ~/Applications/Setar\ classes.app        # status, then outstanding; Cancel or answer a staged question
-    sh scripts/setar-operator.sh install          # a second release, so a rollback has a compatible kept app
-    sh scripts/setar-operator.sh rollback         # app and release back together; configuration retained
+| step | observed |
+| --- | --- |
+| `install` (no `PC_NEW_STATE`) | release folder created and digest-verified; the existing state folder (this archive's journal) established; app installed with `release.json` / `release-dir`; `PC_REMOTE_DIR` switched; installed launcher sha256 = the lane's |
+| preview → apply a new piece taught in class 42, publication reply lost | `publish-failed`, **filed-unconfirmed**, `next: retry` — one registry row |
+| a configuration naming another release (one that answers `version`, and the older runtime that does not) | both refused, "not the one this Mac app was installed with"; nothing published |
+| reopen: `resume` | **recognised** → confirmed at the scanned digest; nothing applied again |
+| the same request again | `duplicate`, nothing re-applied or published, publication reported as it is NOW (confirmed) |
+| `rollback` when the only kept app predates releases | refused: it records no NAS release |
+| second `install`, then `rollback` | app and its release back together; that release answers exactly as recorded; configuration names it |
+| final `install` from HEAD, cold launch | installed launcher = HEAD's; the app started and exited without changing anything (no crash report); class 42's second name is left open as the staged question for the owner's walkthrough |
 
-What each proves is the table above, with the new handshake, the state-folder
-binding and the reopen inspection over the real hop.
+Faults found and fixed in the same commit: the duplicate answer used to carry
+the publication recorded at apply time ("unconfirmed" after a confirmed
+resume), and a folder that does not answer `version` used to be reported as an
+unreachable NAS. Production, read-only, the same day: the four runtime files
+hash exactly as on `main`, the operator is not deployed there, and the sudo
+listing shows only the one `run-setar-index.sh` rule.
 
 **Rollout (owner-authorised, not done in the lane).** Point the Mac
 configuration at the real archive root, at the EXISTING maintenance `--state`
