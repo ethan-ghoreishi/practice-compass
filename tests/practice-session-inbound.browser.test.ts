@@ -65,6 +65,25 @@ const LEGACY_RUN = {
   startedAt: '2026-10-23T08:40:00.000Z',
 };
 
+/** The durable install generation (idb.ts): +1 for every whole-database install that LANDED, unchanged by a refusal. */
+const generation = (page: import('playwright').Page) =>
+  page.evaluate(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        const req = indexedDB.open('practice-compass');
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const dbh = req.result;
+          const get = dbh.transaction('kv', 'readonly').objectStore('kv').get('practice-compass:generation');
+          get.onsuccess = () => {
+            dbh.close();
+            resolve(Number((get.result as { value?: string } | undefined)?.value ?? 0));
+          };
+          get.onerror = () => reject(get.error);
+        };
+      }),
+  );
+
 const attachmentText = (page: import('playwright').Page) =>
   page.evaluate(
     () =>
@@ -149,11 +168,13 @@ describe('every inbound door reaches the same v17 model', () => {
           expect(JSON.stringify(await readPersistedState(app)), `${engine} ${name}`).toBe(written);
         }
         // COLD-START RECOVERY is the same validated door: a v16 backup gets the owner back in.
+        const g3 = await generation(page);
         await page.getByLabel('Restore backup file').setInputFiles({ name: 'v16.json', mimeType: 'application/json', buffer: Buffer.from(wrap({ ...v16, attachments: [] }), 'utf8') });
         await page.locator('main').waitFor({ timeout: 20_000 });
         await goTo(app, '/repertoire');
         await reload(app);
         expect(((await persistedDb(app)) as unknown as Db).schemaVersion, engine).toBe(SCHEMA_VERSION);
+        expect(await generation(page), `${engine} recovery installs once`).toBe(g3 + 1);
         // A NEWER schema is refused with update guidance, bytes untouched.
         const restored = await readPersistedState(app);
         await writePersistedState(app, { ...(restored.state as object), db: { ...(restored.state as { db: Db }).db, schemaVersion: SCHEMA_VERSION + 1 } }, SCHEMA_VERSION + 1);
@@ -168,6 +189,7 @@ describe('every inbound door reaches the same v17 model', () => {
 
         // --- 4. STATE IMPORT: invalid v17 semantics refused, nothing replaced --
         const before = JSON.stringify(await readPersistedState(app));
+        const g4 = await generation(page);
         const live = ((await persistedDb(app)) as unknown as Db);
         for (const [name, text, says] of [
           ['bad scope', wrap({ ...live, attachments: [], blocks: live.blocks.map((b, i) => (i === 0 ? { ...b, scope: 7 } : b)) }), /evidence scope/],
@@ -188,6 +210,8 @@ describe('every inbound door reaches the same v17 model', () => {
         await importBackup(app, 'while-practising.json', wrap({ ...v16, attachments: [] }));
         expect(await importOutcome(app), engine).toMatch(/unfinished practice block/);
         expect(JSON.stringify(await readPersistedState(app)), engine).toBe(guarded);
+        // Refused imports — invalid, too new, or blocked by practice — moved no generation.
+        expect(await generation(page), `${engine} refusals install nothing`).toBe(g4);
         const remote = newFakeRemote();
         await installFakeGitHub(page, remote);
         await connectSync(app);
@@ -205,12 +229,14 @@ describe('every inbound door reaches the same v17 model', () => {
         await syncNow(app);
         expect(await syncMessage(page), engine).toMatch(/Brought the GitHub copy/i);
         await persistedUntil(app, (s) => (s.state as { db: Db }).db.items.find((it) => it.id === 'i-unfinished')?.returnIntent, (v) => v === 'keep_fresh');
+        expect(await generation(page), `${engine} a pull installs once`).toBe(g4 + 1);
         const afterPull = JSON.stringify(await persistedDb(app));
         const badPull = { ...pulled, blocks: pulled.blocks.map((b, i) => (i === 0 ? { ...b, scope: 'part' } : b)) };
         publishRemote(remote, remoteStateText(badPull), await hashState(badPull), 51);
         await syncNow(app);
         expect(await syncMessage(page), engine).toMatch(/evidence scope/i);
         expect(JSON.stringify(await persistedDb(app)), engine).toBe(afterPull);
+        expect(await generation(page), `${engine} a refused pull installs nothing`).toBe(g4 + 1);
 
         // --- 7. KEEP REMOTE on a both-changed conflict, then RESTORE the archive
         const mine = { ...pulled, items: pulled.items.map((it) => (it.id === 'i-user' ? { ...it, returnIntent: 'keep_fresh' } : it)) };
@@ -221,8 +247,11 @@ describe('every inbound door reaches the same v17 model', () => {
         await page.getByRole('button', { name: 'Sync now' }).click();
         await page.getByRole('button', { name: 'Take the GitHub copy' }).click();
         await persistedUntil(app, (s) => (s.state as { db: Db }).db.blocks[0]?.scope, (v) => v === 'whole');
+        // The local import, then Keep remote: one install each.
+        expect(await generation(page), `${engine} import + Keep remote`).toBe(g4 + 3);
         await page.getByRole('button', { name: 'Restore it' }).click();
         await persistedUntil(app, (s) => (s.state as { db: Db }).db.items.find((it) => it.id === 'i-user')?.returnIntent, (v) => v === 'keep_fresh');
+        expect(await generation(page), `${engine} the archive restore`).toBe(g4 + 4);
         expect(((await persistedDb(app)) as unknown as Db).blocks[0].scope, engine).toBeUndefined();
 
         // --- 8. TWO CLOCKS from an old build: both frozen, nothing lost --------

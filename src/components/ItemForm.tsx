@@ -69,6 +69,14 @@ export default function ItemForm({
   // Recurring preferences live behind ONE optional entry: a title alone
   // creates, and the shipped defaults stand until the owner opens this.
   const [showPrefs, setShowPrefs] = useState(false);
+  // The defaults standing behind that entry, said in one generated line (labels only, never owner text).
+  const prefsSummary = [
+    ITEM_STATUS_LABELS[v.status],
+    v.primaryFocus ? FOCUS_LABELS[v.primaryFocus] : 'no primary focus',
+    `${RATING_LABELS.importance.toLowerCase()} ${v.importance}`,
+    `${RATING_LABELS.difficulty.toLowerCase()} ${v.difficulty}`,
+    `${REVIEW_MODE_OPTIONS.find((o) => o.value === v.reviewMode)?.label.toLowerCase() ?? v.reviewMode} reminders`,
+  ].join(' · ');
   const [newSourceName, setNewSourceNameState] = useState('');
   // The inline "new study source" is saved like every other registry edit:
   // the name stays on screen until IndexedDB acknowledged THAT name, a failed
@@ -333,10 +341,7 @@ export default function ItemForm({
       </button>
       {!showPrefs && (
         <p className="tiny faint" style={{ margin: 0 }}>
-          <span dir="ltr">
-            {ITEM_STATUS_LABELS[v.status]} · {v.primaryFocus ? FOCUS_LABELS[v.primaryFocus] : 'no primary focus'} · {RATING_LABELS.importance.toLowerCase()} {v.importance} · {RATING_LABELS.difficulty.toLowerCase()} {v.difficulty} ·{' '}
-            {REVIEW_MODE_OPTIONS.find((o) => o.value === v.reviewMode)?.label.toLowerCase() ?? v.reviewMode} reminders
-          </span>
+          <span dir="ltr">{prefsSummary}</span>
         </p>
       )}
       {showPrefs && (

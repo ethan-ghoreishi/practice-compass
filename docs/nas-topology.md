@@ -348,7 +348,16 @@ the job's evidence line — never GitHub):
 | preview → confirm a new piece taught in class 41 | exactly one registry row; roster shown before confirming; published (substitute) and **confirmed** at the scanned digest |
 | the same request again | answered from its record (`duplicate`), nothing re-applied |
 | a correction whose publication answer is lost | **filed-unconfirmed**; reopened, `status` still unconfirmed; `retry` (publication only) → confirmed; one file renamed, its bytes unchanged, one log row |
-| app update, then rollback | the replaced app kept by rename (never deleted); the Mac configuration and the NAS journal unchanged |
+| app update, then rollback | the replaced app kept by rename (never deleted), and only when its bundle identifier is this action's; the Mac configuration and the NAS journal unchanged |
+| a CHANGED host key (a scratch `known_hosts` holding another key) | "REMOTE HOST IDENTIFICATION HAS CHANGED … strict checking" — refused before any command ran; nothing written |
+| a login the Keychain cannot supply | the askpass finds no item; "Permission denied"; nothing written, the journal unchanged |
+| cold launch of the installed app | it starts, makes its read-only `status` / `outstanding` calls over SSH, and waits on its first dialog (closed again by the builder; the owner's walkthrough answers it) |
+
+Substitutes, said plainly: the archive is synthetic, the publisher is the
+rehearsal runner (no GitHub, no `setar-indexer`, no sudo), and a "lost
+connection" is that runner failing once on purpose. The SSH hop, the Keychain
+login, the NAS's Node, the maintenance writer, the scanner, the journal and the
+installed app are the real ones.
 
 Read-only checks of the PRODUCTION hand-off, the same day: the four runtime
 files in `/volume1/practice-compass-index` hash exactly as on `main`

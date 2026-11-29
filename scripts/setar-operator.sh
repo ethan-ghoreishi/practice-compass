@@ -86,8 +86,13 @@ case "$cmd" in
 </dict></plist>
 PLIST
     mkdir -p "$apps"
-    # The app it replaces is kept, whole, for `rollback`; the configuration and the NAS state are never touched.
-    if [ -d "$app" ]; then mv -n "$app" "$apps/Setar classes (kept $stamp).app"; fi
+    # The app it replaces is kept, whole, for `rollback` — and only when it is provably THIS action
+    # (its bundle identifier), never because of its name; the configuration and the NAS state are never touched.
+    if [ -d "$app" ]; then
+      [ "$(/usr/bin/defaults read "$app/Contents/Info" CFBundleIdentifier 2>/dev/null)" = local.practice-compass.setar-classes ] ||
+        refuse "Something else is installed as Setar classes.app; it was left as it is."
+      mv -n "$app" "$apps/Setar classes (kept $stamp).app"
+    fi
     mv -n "$work/Setar classes.app" "$app"
     printf '{"installed":"%s"}\n' "$app"
     ;;
@@ -95,7 +100,12 @@ PLIST
     apps="$HOME/Applications"; app="$apps/Setar classes.app"; stamp=$(date +%Y%m%d-%H%M%S)
     kept=$(ls -d "$apps"/"Setar classes (kept "*").app" 2>/dev/null | sort | tail -n 1)
     [ -n "$kept" ] || refuse "There is no kept Setar classes app to put back."
-    if [ -d "$app" ]; then mv -n "$app" "$apps/Setar classes (rolled back $stamp).app"; fi
+    ours() { [ "$(/usr/bin/defaults read "$1/Contents/Info" CFBundleIdentifier 2>/dev/null)" = local.practice-compass.setar-classes ]; }
+    ours "$kept" || refuse "The kept copy is not this action; nothing was changed."
+    if [ -d "$app" ]; then
+      ours "$app" || refuse "Something else is installed as Setar classes.app; it was left as it is."
+      mv -n "$app" "$apps/Setar classes (rolled back $stamp).app"
+    fi
     mv -n "$kept" "$app"
     printf '{"restored":"%s"}\n' "$app"
     ;;

@@ -1,6 +1,6 @@
 ---
 contractId: 20261129-shape-a-practice-session-as-you-play-wit-bd19
-at: 2026-11-29T06:07:03.282Z
+at: 2026-11-29T09:39:27.452Z
 by: agent
 none: false
 entries:
@@ -15,17 +15,6 @@ entries:
     steps: []
     reverify: []
     truthHash: 46fbd286e3a887c581ee3e619d2cb7212b6a79c2be0c67a8b3f5de3e210c8557
-  - flowId: back-up-and-restore
-    status: mechanics-updated
-    reason: "Mapped implementation touched: touchpoint(s) src/store/backup.ts,
-      src/store/idb.ts, src/pages/Settings.tsx, src/store/useStore.ts matched
-      changed file(s) src/pages/Settings.tsx, src/store/backup.ts,
-      src/store/idb.ts, src/store/useStore.ts. Derived from the diff alone —
-      this says nothing about whether any test ran or whether behaviour
-      changed."
-    steps: []
-    reverify: []
-    truthHash: 0ec576d7c25b79efb580481021a0d46b3870781626f4bf4bcae0a10eaeca4e59
   - flowId: browse-my-repertoire
     status: mechanics-updated
     reason: "Mapped implementation touched: touchpoint(s) src/pages/ItemDetail.tsx
@@ -35,17 +24,6 @@ entries:
     steps: []
     reverify: []
     truthHash: 6dcacf73222002da377340a3771d81526322e55ffc5ee2bfc012ce9c0e6ac7d2
-  - flowId: capture-a-practice-item
-    status: mechanics-updated
-    reason: "Mapped implementation touched: touchpoint(s)
-      src/components/ItemForm.tsx, src/pages/ItemDetail.tsx,
-      src/store/useStore.ts matched changed file(s) src/components/ItemForm.tsx,
-      src/pages/ItemDetail.tsx, src/store/useStore.ts. Derived from the diff
-      alone — this says nothing about whether any test ran or whether behaviour
-      changed."
-    steps: []
-    reverify: []
-    truthHash: 42cd58fd38634a08a6c2d111247fee85e986e3336ed840b9582a88c16a8a679c
   - flowId: clear-a-due-review
     status: mechanics-updated
     reason: "Mapped implementation touched: touchpoint(s) src/store/useStore.ts
@@ -150,23 +128,38 @@ entries:
     steps: []
     reverify: []
     truthHash: d1952a7f00f8a54077b28d8a52507c21f54c07712aed4e99bc01e4d17d9c9946
+  - flowId: capture-a-practice-item
+    status: mechanics-updated
+    reason: "Implementation touched AND one shown sentence is now stale: the full
+      form no longer ends in 'the first practice setup' — status, focus,
+      priority, effort and reminders sit behind one optional 'Practice
+      preferences (optional)' entry with a one-line summary of the defaults
+      (ItemForm.tsx). Title-only creation and every default are unchanged
+      (ac-5). The canonical truth needs the owner's update of that step."
+    steps: []
+    reverify: []
+    truthHash: 42cd58fd38634a08a6c2d111247fee85e986e3336ed840b9582a88c16a8a679c
+  - flowId: back-up-and-restore
+    status: mechanics-updated
+    reason: "Implementation touched AND step 4's 'changes' is now stronger than
+      written: the files and the database are installed in ONE IndexedDB
+      transaction after the last practice/edit check (installSnapshot), memory
+      only after commit, and a durable generation refuses stale windows; an
+      export missing bytes now says INCOMPLETE. The outcome the Flow promises
+      holds; its wording 'and only then the data' needs the owner's update
+      (ac-12)."
+    steps: []
+    reverify: []
+    truthHash: 0ec576d7c25b79efb580481021a0d46b3870781626f4bf4bcae0a10eaeca4e59
 ---
 
 ## adjust-how-scheduling-works — mechanics-updated
 
 Mapped implementation touched: touchpoint(s) src/pages/Settings.tsx, src/pages/CloseBlock.tsx, src/domain/plan.ts, src/store/useStore.ts matched changed file(s) src/domain/plan.ts, src/pages/CloseBlock.tsx, src/pages/Settings.tsx, src/store/useStore.ts. Derived from the diff alone — this says nothing about whether any test ran or whether behaviour changed.
 
-## back-up-and-restore — mechanics-updated
-
-Mapped implementation touched: touchpoint(s) src/store/backup.ts, src/store/idb.ts, src/pages/Settings.tsx, src/store/useStore.ts matched changed file(s) src/pages/Settings.tsx, src/store/backup.ts, src/store/idb.ts, src/store/useStore.ts. Derived from the diff alone — this says nothing about whether any test ran or whether behaviour changed.
-
 ## browse-my-repertoire — mechanics-updated
 
 Mapped implementation touched: touchpoint(s) src/pages/ItemDetail.tsx matched changed file(s) src/pages/ItemDetail.tsx. Derived from the diff alone — this says nothing about whether any test ran or whether behaviour changed.
-
-## capture-a-practice-item — mechanics-updated
-
-Mapped implementation touched: touchpoint(s) src/components/ItemForm.tsx, src/pages/ItemDetail.tsx, src/store/useStore.ts matched changed file(s) src/components/ItemForm.tsx, src/pages/ItemDetail.tsx, src/store/useStore.ts. Derived from the diff alone — this says nothing about whether any test ran or whether behaviour changed.
 
 ## clear-a-due-review — mechanics-updated
 
@@ -207,4 +200,12 @@ Mapped implementation touched: touchpoint(s) src/pages/RoutineRunner.tsx, src/do
 ## see-practice-patterns — unchanged
 
 Insights read blocks and items exactly as before; this change adds no field to PracticeItem's history and changes no count, total or insight (practiceTotals, generateInsights untouched).
+
+## capture-a-practice-item — mechanics-updated
+
+Implementation touched AND one shown sentence is now stale: the full form no longer ends in 'the first practice setup' — status, focus, priority, effort and reminders sit behind one optional 'Practice preferences (optional)' entry with a one-line summary of the defaults (ItemForm.tsx). Title-only creation and every default are unchanged (ac-5). The canonical truth needs the owner's update of that step.
+
+## back-up-and-restore — mechanics-updated
+
+Implementation touched AND step 4's 'changes' is now stronger than written: the files and the database are installed in ONE IndexedDB transaction after the last practice/edit check (installSnapshot), memory only after commit, and a durable generation refuses stale windows; an export missing bytes now says INCOMPLETE. The outcome the Flow promises holds; its wording 'and only then the data' needs the owner's update (ac-12).
 

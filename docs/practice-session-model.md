@@ -363,3 +363,24 @@ recovery action was found, so nothing changed; `metronome scheduling and cue
 priority survive sound lifecycle changes` remains the portable baseline. A
 simulated clock cannot establish physical audibility after a long idle — that
 stays the owner's optional observation (ac-16).
+
+### Owner walkthrough (ac-16) — about ten minutes
+
+On the phone or the Mac, with any Setar data:
+
+1. Today → **Plan**, 60 min. Remove two rows; **Give to one…** and give each
+   release to the same row. The plan shows 60 planned, nothing unused.
+2. **Start plan**, Start the first row. The quiet line under the timer reads
+   "N min spent · M min left". Pause.
+3. Back to the plan: move an upcoming row with ↑/↓ (the open row stays put).
+   Reload the page; the order and the clock are as you left them. Resume,
+   Finish, choose a result, **Save block** — two taps on the close screen.
+4. On an item with no material: **Material → Choose a class file**, pick a
+   class and **Use** one file. It shows where it came from; nothing else moved.
+5. On the Mac, open **Setar classes** (Applications / Spotlight). It is pointed
+   at a staged copy, so its question and choices are safe to try: recognise
+   the question, pick an answer, see the preview and the roster, Cancel or
+   Confirm.
+
+Optional: after a long idle, Test the sound and start the beat — an
+observation only, never a pass condition.

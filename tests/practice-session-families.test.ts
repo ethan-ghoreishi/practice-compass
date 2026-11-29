@@ -675,6 +675,20 @@ describe('session plan reordering', () => {
     ]);
     expect(S().beginPlanSegment()).toMatchObject({ ok: true });
     expect(S().active!.plan).toEqual({ runStartedAt: T, segmentKey: 's1' });
+
+    // THE CLASS START GUARD survives a reorder: a row committed to the next
+    // class AFTER Start, holding less than its useful floor (a whole work, 10′),
+    // moved to the front, is refused `short` and starts nothing; the row it
+    // displaced, moved back, starts as ever.
+    const nextClass = { ...createLesson({ instrumentId: SETAR, date: '2026-10-27' }, NOW), id: 'L-next' };
+    seed(db({ items, lessons: [nextClass] }));
+    S().startPlan({ ...plan, budgetMinutes: 30, segments: [seg('a', 10, 'lesson'), seg('c', 4, 'deep')] });
+    useStore.setState((st) => ({ db: { ...st.db, lessonAgenda: [createPreparation({ id: 'prep-c', itemId: 'c', instrumentId: SETAR, lessonId: 'L-next', now: NOW })] } }));
+    S().movePlanRunSegment('s1', -1);
+    expect([S().activePlan!.segments.map((s) => s.key), S().beginPlanSegment(), S().active]).toEqual([['s1', 's0'], { ok: false, reason: 'short', floorMinutes: 10 }, null]);
+    S().movePlanRunSegment('s1', 1);
+    expect(S().beginPlanSegment()).toMatchObject({ ok: true });
+    expect(S().active!.plan!.segmentKey).toBe('s0');
   });
 });
 

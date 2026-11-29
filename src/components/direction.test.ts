@@ -193,6 +193,10 @@ const GROUP_SITE_INVENTORY: { file: string; tagName: string; classValue: string 
   { file: "components/ReferenceChoices.tsx", tagName: "span", classValue: "" },
   { file: "components/ReferenceChoices.tsx", tagName: "span", classValue: "" },
   { file: "components/ReferenceEditor.tsx", tagName: "li", classValue: "row between" },
+  // A held link's own title, inside the "not saved yet" line's isolate; then a
+  // chosen class file's title with its generated kind/role line (this lane).
+  { file: "components/ReferenceEditor.tsx", tagName: "span", classValue: "" },
+  { file: "components/ReferenceEditor.tsx", tagName: "div", classValue: "grow" },
   // Review Setar setup (this lane): a declared source's own text, an owner's
   // value in a before/after line (its own isolate), then the two GROUPS —
   // a Keeping fresh row and an organisation card — each resolving from its
@@ -755,7 +759,7 @@ const LTR_ISOLATE_SITES: { file: string; snippet: string }[] = [
   // Refresh Setar archive: a difference line and an attention line, each ONE
   // isolate with its values nested.
   { file: 'components/ArchiveRefresh.tsx', snippet: "<span dir=\"ltr\">\n            {FIELD_NAMES[sg.field]}: {sg.from ? <span dir=\"auto\">{sg.from}</span> : 'none'} → <span dir=\"auto\">{sg.to}</span>" },
-  { file: 'components/ArchiveRefresh.tsx', snippet: '<span dir="ltr">\n                      <span dir="auto">{d.path}</span> — {d.reason}' },
+  { file: 'components/ArchiveRefresh.tsx', snippet: '<span dir="ltr">\n              <span dir="auto">{d.path}</span> — {d.reason}' },
   { file: 'pages/Today.tsx', snippet: '<span dir="ltr">{recs.best.reason}</span>' },
   { file: 'pages/Today.tsx', snippet: '<span dir="ltr">{rec.reason}</span>' },
   { file: 'pages/Today.tsx', snippet: '<span dir="ltr">due {relativeDay(r.dueDate, now)}</span>' },
