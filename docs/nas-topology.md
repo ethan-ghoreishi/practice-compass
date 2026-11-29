@@ -450,6 +450,7 @@ one more into class 42 as the owner walkthrough's question. Every step after
 | the app launched again with the real configuration | it inspected that request first and finished ONLY its publication — "Your last change: Published"; the note cleared; one publisher call, at that request's digest |
 | `rollback`, then `install` from HEAD again | app and release back together and answering as recorded; ended on HEAD |
 | launch of the installed app | its first question: the staged class 42 name, with A new piece / A misspelling of a piece… / Leave it for now (left open for the owner's walkthrough) |
+| after the final install, a roster change whose publication failed once, then the app launched | before any question: "A change is waiting to be published" — Finish publishing / Not now; nothing asked over it (closed by the builder; the publication then finished with `retry`, confirmed) |
 | launch from Finder (`open`) of the freshly installed build | macOS asked "Allow “Setar classes” to find devices on local networks?" — an OS authorisation for the owner (the build is ad-hoc signed, so an update asks once again); not answered by the builder |
 
 Read-only checks of the PRODUCTION hand-off, the same day: the four runtime

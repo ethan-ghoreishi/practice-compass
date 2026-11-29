@@ -421,10 +421,19 @@ and fails there.
 
 Native evidence for the operator rows is the builder's rehearsal of this round
 (docs/nas-topology.md), over the real SSH hop with the substitute publisher.
-Limits: the Swift loop's choices are driven by hand-built dialogs, so its
-re-read and its one-change-at-a-time rule are proved natively (pending note
-kept on a refused handshake, then resumed to "Published"; the first question
-after a fresh install), not by a portable test.
+Limits: the Swift loop's choices are driven by modal dialogs, so its re-read,
+its status gate before every question round and its one-change-at-a-time rule
+are proved natively (pending note kept on a refused handshake, then resumed to
+"Published"; "A change is waiting to be published" before any question; the
+first question after a fresh install), not by a portable test.
+
+Siblings found while closing these families, fixed in the same round: a book
+compared whole made another window's in-sync run (time only) read as a move
+(now only the agreed key and commit, and a move reruns); a request could
+settle an unconfirmed state and a resume could then publish a later hand-made
+change (now final states only, and resume only on its own journal); the
+operator compared paths, so a symlinked release folder exited silently (now
+by real path); and install lost the NAS's own refusal text.
 
 ### Sound (ac-15), bounded investigation
 
