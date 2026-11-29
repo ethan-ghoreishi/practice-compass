@@ -39,6 +39,8 @@ set -eu
 CONF="${PC_OPERATOR_CONF:-$HOME/Library/Application Support/PracticeCompass/setar-operator.conf}"
 SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 refuse() { printf '{"refused":true,"error":"%s"}\n' "$1"; exit 2; }
+# The NAS's own refusal text out of its JSON answer, so a refusal here stays one JSON line.
+why() { printf '%s' "$1" | sed -n 's/.*"error":"\([^"]*\)".*/\1/p'; }
 KEYS='PC_NAS_HOST PC_NAS_ACCOUNT PC_KEYCHAIN_ACCOUNT PC_REMOTE_NODE PC_REMOTE_DIR PC_ARCHIVE_ROOT PC_STATE_DIR'
 
 # KEY=value lines only, known keys only — the configuration is read, never executed.
@@ -145,11 +147,12 @@ case "$cmd" in
     #    or if this one holds no journal of the archive and nobody said it is new).
     # Only a folder holding this archive's journal — or, said explicitly with PC_NEW_STATE=1, a new one.
     newstate=''; [ "${PC_NEW_STATE:-}" = 1 ] && newstate='PC_OPERATOR_NEW_STATE=1 '
-    established=$(nas "$newstate$(operator "$rel") establish" </dev/null) || established=''
-    case "$established" in *'"established"'*) ;; *) refuse "The NAS would not establish the configured private state folder for this archive; nothing was switched. $established" ;; esac
+    established=$(nas "$newstate$(operator "$rel") establish" </dev/null) || :
+    case "$established" in *'"established"'*) ;; *) refuse "The NAS would not establish the configured private state folder for this archive; nothing was switched. $(why "$established")" ;; esac
     # 2b. ITS PUBLISHER, checked from the new release exactly as a change will use it (a policy check, never a run).
-    ready=$(nas "PC_MAINT_PUBLISH=$(q "$PC_REMOTE_PUBLISH") $(operator "$rel") preflight" </dev/null) || ready=''
-    case "$ready" in *'"ready":true'*) ;; *) refuse "The new NAS release cannot use the configured publisher, so no change could be published; nothing was switched. $ready" ;; esac
+    # Its answer is kept even when it refuses: the NAS says why.
+    ready=$(nas "PC_MAINT_PUBLISH=$(q "$PC_REMOTE_PUBLISH") $(operator "$rel") preflight" </dev/null) || :
+    case "$ready" in *'"ready":true'*) ;; *) refuse "The new NAS release cannot use the configured publisher, so no change could be published; nothing was switched. $(why "$ready")" ;; esac
     # 3. THE MAC APP, recording the release it belongs to.
     work=$(mktemp -d)
     mkdir -p "$work/Setar classes.app/Contents/MacOS" "$work/Setar classes.app/Contents/Resources"
