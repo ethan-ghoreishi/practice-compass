@@ -168,7 +168,22 @@ export function itemOwnedAttachments(attachments: AttachmentMeta[], itemId: ID):
  * kind then creation, then attachments oldest first (the order the Files
  * section already lists them in).
  */
+// Composed per DATABASE, once: every store mutation replaces `db`, so a cache
+// keyed by its identity can never be stale — and the practice screens, which
+// re-render every second, stop recomposing (and re-deriving provenance) per tick.
+const composed = new WeakMap<PracticeDB, Map<ID, ItemFile[]>>();
+
 export function itemFiles(db: PracticeDB, itemId: ID): ItemFile[] {
+  let forDb = composed.get(db);
+  if (!forDb) composed.set(db, (forDb = new Map()));
+  const hit = forDb.get(itemId);
+  if (hit) return hit;
+  const out = composeItemFiles(db, itemId);
+  forDb.set(itemId, out);
+  return out;
+}
+
+function composeItemFiles(db: PracticeDB, itemId: ID): ItemFile[] {
   const out: ItemFile[] = [];
   const seen = new Set<string>();
   const item = db.items.find((i) => i.id === itemId);

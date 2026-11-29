@@ -317,3 +317,59 @@ share's inherited ACE, `setar-indexer` can write its own scripts and
 root-only rollback folder holds a second copy of `config.env` (the token):
 delete `/volume1/@practice-compass-rollback/20261031/` once this repair is
 accepted.
+
+## The Setar operator — native rehearsal and rollout (2026‑11‑29, issue #64)
+
+**The connection.** The Mac reaches the NAS as `ethan` over SSH that must
+already know its host key (`StrictHostKeyChecking=yes`; `known_hosts` holds
+it). Key-only login is refused by the NAS (measured again 2026‑11‑29); the
+login this Mac already keeps is its Keychain internet password for the NAS
+(account `Ethan`, protocol SMB). `scripts/setar-operator.sh` is its own
+`SSH_ASKPASS`: ssh asks it, it asks the Keychain, and the secret travels only
+through ssh's pipe — never a file, argument, environment value or log. macOS
+may ask the owner once to allow that; another Mac has its own Keychain and
+asks again. The Mac's private settings live in
+`~/Library/Application Support/PracticeCompass/setar-operator.conf` (mode 600,
+`KEY=value`, read never executed). No credential appears here or in any commit.
+
+**What was rehearsed, measured 2026‑11‑29**, from the INSTALLED app's own entry
+(`~/Applications/Setar classes.app/Contents/Resources/setar-operator.sh`),
+against a disposable owner-only folder in the NAS home (Linux mode 700, no
+ACL, outside every Drive pair and Web Station root) holding a synthetic
+archive (`tests/fixtures/setar-lifecycle-source.json`), a private state folder,
+this lane's operator and maintenance scripts, and a **substitute publisher**
+(a rehearsal `run-setar-index.sh` that records the validated hash and prints
+the job's evidence line — never GitHub):
+
+| step | observed |
+| --- | --- |
+| host-verified SSH through the Keychain | connected as `ethan`; Node 22.23.4 at `/volume1/@appstore/Node.js_v22/usr/local/bin/node` |
+| `outstanding` | class 40 (a misnamed file, an unnamed demo), class 41 (a new name) — content hash identical to the Mac's own scan of the same synthetic archive |
+| preview → confirm a new piece taught in class 41 | exactly one registry row; roster shown before confirming; published (substitute) and **confirmed** at the scanned digest |
+| the same request again | answered from its record (`duplicate`), nothing re-applied |
+| a correction whose publication answer is lost | **filed-unconfirmed**; reopened, `status` still unconfirmed; `retry` (publication only) → confirmed; one file renamed, its bytes unchanged, one log row |
+| app update, then rollback | the replaced app kept by rename (never deleted); the Mac configuration and the NAS journal unchanged |
+
+Read-only checks of the PRODUCTION hand-off, the same day: the four runtime
+files in `/volume1/practice-compass-index` hash exactly as on `main`
+(`publish-setar-index.mjs` f3f15f9f3517, `scan-setar-classes.mjs` e00454df18c8,
+`setar-archive-maintenance.mjs` a60a573597c1, `run-setar-index.sh`
+a398054a5d07); the operator is not deployed there; the non-executing sudo
+listing shows the one rule `(setar-indexer) NOPASSWD: /bin/sh
+<runtime>/run-setar-index.sh`. That runtime folder's ACL grants
+`setar-indexer` full write, so **the operator and the maintenance code it
+imports are never run from it**: a digest check followed by running a
+service-writable file proves nothing.
+
+**Rollout (owner-authorised, not done in the lane).** Install this release's
+`setar-operator.mjs`, `setar-archive-maintenance.mjs`, `scan-setar-classes.mjs`
+and `publish-setar-index.mjs` into a NEW owner-only release folder in the NAS
+home (mode 700, no ACL), verified by hash; keep the previous release folder for
+rollback. Point the Mac configuration at it, at the real archive root, and at
+the EXISTING maintenance `--state` folder (never a new one beside a pending
+journal), with `PC_REMOTE_PUBLISH="sudo -n -u setar-indexer /bin/sh
+/volume1/practice-compass-index/run-setar-index.sh"` — the fixed,
+validated-hash/holder hand-off, unchanged. Then the first genuine Apply is
+verified through its published digest and a device Refresh. Until then the
+installed app's configuration points at the disposable rehearsal folder, which
+is the staged example for the owner's walkthrough.

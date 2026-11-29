@@ -22,6 +22,7 @@
 # Private configuration (owner-controlled, never committed), one KEY=value per line:
 #   ~/Library/Application Support/PracticeCompass/setar-operator.conf
 #   PC_NAS_HOST  PC_NAS_ACCOUNT  PC_KEYCHAIN_ACCOUNT  PC_REMOTE_NODE  PC_REMOTE_DIR  PC_ARCHIVE_ROOT  PC_STATE_DIR
+#   PC_REMOTE_PUBLISH (optional: the publish command, e.g. the one-command sudo rule; absent = the runner beside the scripts)
 set -eu
 
 CONF="${PC_OPERATOR_CONF:-$HOME/Library/Application Support/PracticeCompass/setar-operator.conf}"
@@ -33,7 +34,7 @@ load_conf() {
   while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in
       ''|'#'*) ;;
-      PC_NAS_HOST=*|PC_NAS_ACCOUNT=*|PC_KEYCHAIN_ACCOUNT=*|PC_REMOTE_NODE=*|PC_REMOTE_DIR=*|PC_ARCHIVE_ROOT=*|PC_STATE_DIR=*)
+      PC_NAS_HOST=*|PC_NAS_ACCOUNT=*|PC_KEYCHAIN_ACCOUNT=*|PC_REMOTE_NODE=*|PC_REMOTE_DIR=*|PC_ARCHIVE_ROOT=*|PC_STATE_DIR=*|PC_REMOTE_PUBLISH=*)
         key=${line%%=*}; value=${line#*=}; export "$key=$value" ;;
       *) refuse "The operator configuration has a line it does not understand." ;;
     esac
@@ -56,6 +57,8 @@ case "$cmd" in
   outstanding|preview|apply|status|retry)
     load_conf
     remote="$(q "$PC_REMOTE_NODE") $(q "$PC_REMOTE_DIR/setar-operator.mjs") --root $(q "$PC_ARCHIVE_ROOT") --state $(q "$PC_STATE_DIR") $cmd"
+    # Production publishes through the job's own account by the fixed sudo rule (docs/nas-topology.md).
+    if [ -n "${PC_REMOTE_PUBLISH:-}" ]; then remote="PC_MAINT_PUBLISH=$(q "$PC_REMOTE_PUBLISH") $remote"; fi
     PC_OPERATOR_ASKPASS=1 SSH_ASKPASS="$0" SSH_ASKPASS_REQUIRE=force DISPLAY="${DISPLAY:-:0}" \
       exec /usr/bin/ssh -T -o StrictHostKeyChecking=yes -o BatchMode=no -o ConnectTimeout=15 \
         -o PreferredAuthentications=keyboard-interactive,password -o NumberOfPasswordPrompts=1 \
