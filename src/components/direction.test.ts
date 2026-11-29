@@ -193,8 +193,10 @@ const GROUP_SITE_INVENTORY: { file: string; tagName: string; classValue: string 
   { file: "components/ReferenceChoices.tsx", tagName: "span", classValue: "" },
   { file: "components/ReferenceChoices.tsx", tagName: "span", classValue: "" },
   { file: "components/ReferenceEditor.tsx", tagName: "li", classValue: "row between" },
-  // A held link's own title, inside the "not saved yet" line's isolate; then a
-  // chosen class file's title with its generated kind/role line (this lane).
+  // A held link's own title, inside the "not saved yet" line's isolate, and
+  // inside the "no longer waiting" line's; then a chosen class file's title
+  // with its generated kind/role line (this lane).
+  { file: "components/ReferenceEditor.tsx", tagName: "span", classValue: "" },
   { file: "components/ReferenceEditor.tsx", tagName: "span", classValue: "" },
   { file: "components/ReferenceEditor.tsx", tagName: "div", classValue: "grow" },
   // Review Setar setup (this lane): a declared source's own text, an owner's

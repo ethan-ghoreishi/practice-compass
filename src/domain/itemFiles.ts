@@ -1,6 +1,7 @@
 import type { AttachmentKind, AttachmentMeta, AttachmentOwnerType, ID, ISODate, LessonFileKind, PracticeDB } from './types';
 import { type CourseFileKind, courseFilesForReference, itemReferences } from './courseSeed';
 import { lessonLabel } from './questions';
+import { displayReferencePath } from './recordings';
 import {
   CLASS_ROLE,
   CORRECTION_ROLE,
@@ -76,9 +77,10 @@ export interface ItemFileReference {
   /** The source no longer describes this file; its provenance is kept. */
   unavailable?: boolean;
   /**
-   * A direct reference the owner PINNED from one of this instrument's classes
-   * — derived from the class that holds the same path, never stored. A
-   * whole-class file says so: choosing it made no piece membership.
+   * A direct reference the owner CHOSE from one of this instrument's classes
+   * — the class holding that path on the class date stored when it was
+   * chosen; a typed link has none. A whole-class file says so: choosing it
+   * made no piece membership.
    */
   pinnedFrom?: { lessonId: ID; label: string; role: string; wholeClass: boolean };
   sizeBytes?: number;
@@ -137,6 +139,12 @@ function referenceKey(path: string): string {
   return path.trim().replace(/^\/+/, '');
 }
 
+/** One file is one path UNDER ONE ROOT: the same relative path under the media root and the archive base are two files. */
+function fileKey(root: ItemFileReference['root'], path: string): string {
+  const key = referenceKey(path);
+  return key ? `${root}:${key}` : '';
+}
+
 /**
  * The single test for "this attachment belongs to this owner." `ownerId`
  * alone is not enough — an item and a lesson can collide on id, since each
@@ -168,22 +176,7 @@ export function itemOwnedAttachments(attachments: AttachmentMeta[], itemId: ID):
  * kind then creation, then attachments oldest first (the order the Files
  * section already lists them in).
  */
-// Composed per DATABASE, once: every store mutation replaces `db`, so a cache
-// keyed by its identity can never be stale — and the practice screens, which
-// re-render every second, stop recomposing (and re-deriving provenance) per tick.
-const composed = new WeakMap<PracticeDB, Map<ID, ItemFile[]>>();
-
 export function itemFiles(db: PracticeDB, itemId: ID): ItemFile[] {
-  let forDb = composed.get(db);
-  if (!forDb) composed.set(db, (forDb = new Map()));
-  const hit = forDb.get(itemId);
-  if (hit) return hit;
-  const out = composeItemFiles(db, itemId);
-  forDb.set(itemId, out);
-  return out;
-}
-
-function composeItemFiles(db: PracticeDB, itemId: ID): ItemFile[] {
   const out: ItemFile[] = [];
   const seen = new Set<string>();
   const item = db.items.find((i) => i.id === itemId);
@@ -213,7 +206,7 @@ function composeItemFiles(db: PracticeDB, itemId: ID): ItemFile[] {
       // Defensive, and cheap: the graph already excludes it, and a class
       // recording must never become one piece's material by any route.
       if (r.role === CLASS_ROLE) continue;
-      const key = referenceKey(r.path);
+      const key = fileKey('archive', r.path);
       if (!key || seen.has(key)) continue;
       seen.add(key);
       const ref = resourceReference(item.source.archiveId, r, r.sessionDate);
@@ -246,7 +239,7 @@ function composeItemFiles(db: PracticeDB, itemId: ID): ItemFile[] {
   // file is opened where it lives, exactly like a class recording.
   for (const ref of item ? itemReferences(item) : []) {
     for (const f of courseFilesForReference(ref)) {
-      const key = referenceKey(f.path);
+      const key = fileKey('media', f.path);
       if (!key || seen.has(key)) continue;
       seen.add(key);
       out.push({
@@ -263,19 +256,23 @@ function composeItemFiles(db: PracticeDB, itemId: ID): ItemFile[] {
 
   // 3. DIRECT references the owner attached to the item itself — useful
   //    material that needs no artificial lesson to hang from — each saying
-  //    which class it was pinned from, when one of this instrument's classes
-  //    holds that very file.
+  //    which class it was CHOSEN from: the class of this instrument holding
+  //    that very file on the date recorded when it was chosen. A typed link
+  //    records no class date and claims no class; two classes of one date
+  //    holding the same file claim neither.
   const direct = item?.references ?? [];
-  const origins = direct.length > 0 && item ? classFileOrigins(db, item.instrumentId) : new Map<string, ClassFileOrigin>();
+  const origins = direct.some((r) => r.date) && item ? classFileOrigins(db, item.instrumentId) : new Map<string, (ClassFileOrigin & { date: ISODate })[]>();
   for (const rec of direct) {
-    const key = referenceKey(rec.path);
+    const key = fileKey('archive', rec.path);
     if (!key || seen.has(key)) continue;
     seen.add(key);
-    const from = origins.get(key);
+    const held = rec.date ? (origins.get(referenceKey(rec.path)) ?? []).filter((o) => o.date === rec.date) : [];
+    const from = held.length === 1 ? { lessonId: held[0].lessonId, label: held[0].label, role: held[0].role, wholeClass: held[0].wholeClass } : undefined;
     out.push({
       source: 'reference',
       id: rec.id,
-      title: rec.title,
+      // A title is shown, and an older link's sign-in is never printed on a new screen.
+      title: displayReferencePath(rec.title),
       path: rec.path,
       kind: rec.kind ?? 'video',
       root: 'archive',
@@ -301,13 +298,13 @@ function composeItemFiles(db: PracticeDB, itemId: ID): ItemFile[] {
         a.createdAt.localeCompare(b.createdAt),
     );
     for (const rec of recordings) {
-      const key = referenceKey(rec.path);
+      const key = fileKey('archive', rec.path);
       if (!key || seen.has(key)) continue;
       seen.add(key);
       out.push({
         source: 'reference',
         id: rec.id,
-        title: rec.title,
+        title: displayReferencePath(rec.title),
         path: rec.path,
         kind: rec.kind ?? 'video',
         root: 'archive',
@@ -449,19 +446,20 @@ function classFilesByLesson(db: PracticeDB, instrumentId: ID): { lesson: Practic
       for (const f of lessonFiles(db, lesson.id)) {
         if (f.source !== 'reference' || f.unavailable) continue;
         const role = f.archive?.role ?? '';
-        add({ key: referenceKey(f.path), title: f.title, path: f.path, kind: f.kind, role: SOURCE_ROLE_LABELS[role] ?? 'class material', wholeClass: role === CLASS_ROLE });
+        add({ key: referenceKey(f.path), title: displayReferencePath(f.title), path: f.path, kind: f.kind, role: SOURCE_ROLE_LABELS[role] ?? 'class material', wholeClass: role === CLASS_ROLE });
       }
       for (const r of lesson.recordings ?? []) {
-        add({ key: referenceKey(r.path), title: r.title, path: r.path, kind: r.kind ?? 'video', role: 'your link on this class', wholeClass: true });
+        add({ key: referenceKey(r.path), title: displayReferencePath(r.title), path: r.path, kind: r.kind ?? 'video', role: 'your link on this class', wholeClass: true });
       }
       return { lesson, files };
     });
 }
 
-function classFileOrigins(db: PracticeDB, instrumentId: ID): Map<string, ClassFileOrigin> {
-  const out = new Map<string, ClassFileOrigin>();
-  for (const { files } of classFilesByLesson(db, instrumentId)) {
-    for (const f of files) if (!out.has(f.key)) out.set(f.key, { lessonId: f.lessonId, label: f.label, role: f.role, wholeClass: f.wholeClass });
+/** Every class of this instrument holding each path, with its date — never the newest one standing for all. */
+function classFileOrigins(db: PracticeDB, instrumentId: ID): Map<string, (ClassFileOrigin & { date: ISODate })[]> {
+  const out = new Map<string, (ClassFileOrigin & { date: ISODate })[]>();
+  for (const { lesson, files } of classFilesByLesson(db, instrumentId)) {
+    for (const f of files) out.set(f.key, [...(out.get(f.key) ?? []), { lessonId: f.lessonId, label: f.label, role: f.role, wholeClass: f.wholeClass, date: lesson.date }]);
   }
   return out;
 }

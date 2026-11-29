@@ -6,10 +6,12 @@ import {
   archiveRootUrl,
   classFileChoices,
   displayReferencePath,
+  hasDirectReference,
   newReferenceRefusal,
   normalizeBaseUrl,
   relativizeReference,
   resolveRecording,
+  type ID,
   type ISODate,
   type LessonFileKind,
 } from '../domain';
@@ -33,7 +35,9 @@ import { Field } from './ui';
 
 const KINDS: LessonFileKind[] = ['video', 'pdf', 'doc', 'audio'];
 
-type Save = { state: 'saving' | 'saved' | 'failed'; title: string };
+/** The one durable operation a status line speaks for — never "whatever is in memory now". */
+type Op = { kind: 'add'; path: string; title: string; typed?: { title: string; path: string } } | { kind: 'remove'; refId: ID; title: string };
+type Save = { state: 'saving' | 'saved' | 'failed' | 'gone'; op: Op };
 
 export default function ReferenceEditor({ itemId }: { itemId: string }) {
   const db = useStore((s) => s.db);
@@ -48,6 +52,9 @@ export default function ReferenceEditor({ itemId }: { itemId: string }) {
   const [lessonId, setLessonId] = useState('');
   const [refusal, setRefusal] = useState<string | null>(null);
   const [save, setSave] = useState<Save | null>(null);
+  // The words on screen NOW, read when a write lands — never a closure's copy.
+  const draft = useRef({ title: '', path: '' });
+  const saveSeq = useRef(0);
   const linkOpener = useRef<HTMLButtonElement>(null);
   const classOpener = useRef<HTMLButtonElement>(null);
   const groups = useMemo(() => (open === 'class' ? classFileChoices(db, itemId) : []), [db, itemId, open]);
@@ -63,40 +70,66 @@ export default function ReferenceEditor({ itemId }: { itemId: string }) {
   const refs = item.references ?? [];
   const group = groups.find((g) => g.lessonId === lessonId) ?? groups[0];
 
+  const setDraft = (next: { title?: string; path?: string }) => {
+    draft.current = { ...draft.current, ...next };
+    if (next.title !== undefined) setTitle(next.title);
+    if (next.path !== undefined) setPath(next.path);
+  };
+
+  /** Close one panel — and only if it is still the one open: a later choice is never undone by an earlier landing. */
   function close(to: 'link' | 'class') {
-    setOpen(null);
+    setOpen((o) => (o === to ? null : o));
     setRefusal(null);
     requestAnimationFrame(() => (to === 'link' ? linkOpener : classOpener).current?.focus());
   }
 
-  /** "Saved" only once the write LANDS; a refused write keeps what was typed or chosen. */
-  function acknowledge(what: string, done: () => void) {
-    setSave({ state: 'saving', title: what });
+  /**
+   * "Saved" only once THIS operation's write lands, and only the latest save
+   * speaks; a refused write keeps what was typed or chosen. A typed link
+   * clears only while the field still holds the words that were saved.
+   */
+  function acknowledge(op: Op) {
+    const mine = ++saveSeq.current;
+    setSave({ state: 'saving', op });
     void storageSettled().then(
       () => {
-        setSave({ state: 'saved', title: what });
-        done();
+        if (mine !== saveSeq.current) return;
+        setSave(op.kind === 'remove' ? null : { state: 'saved', op });
+        if (op.kind === 'add' && op.typed) {
+          if (draft.current.title === op.typed.title && draft.current.path === op.typed.path) {
+            setDraft({ title: '', path: '' });
+            close('link');
+          }
+        } else if (op.kind === 'add') close('class');
       },
-      () => setSave({ state: 'failed', title: what }),
+      () => {
+        if (mine === saveSeq.current) setSave({ state: 'failed', op });
+      },
     );
   }
 
+  /** Try again writes the failed operation only while it still stands in this item — never whatever memory holds now. */
+  function retry(op: Op) {
+    const now = useStore.getState().db.items.find((i) => i.id === itemId);
+    const stands = op.kind === 'add' ? !!now && hasDirectReference(now, op.path) : !(now?.references ?? []).some((r) => r.id === op.refId);
+    if (!stands) return setSave({ state: 'gone', op });
+    persistAgain();
+    acknowledge(op);
+  }
+
   function addLink() {
+    const typed = { ...draft.current };
     const why = addItemReference(itemId, { title, path: stored, kind });
     if (why) return setRefusal(why);
     setRefusal(null);
-    acknowledge(title.trim() || displayReferencePath(stored), () => {
-      setTitle('');
-      setPath('');
-      close('link');
-    });
+    acknowledge({ kind: 'add', path: stored, title: title.trim() || displayReferencePath(stored), typed });
   }
 
   function choose(file: { title: string; path: string; kind: LessonFileKind }, date: ISODate) {
     const why = addItemReference(itemId, { title: file.title, path: file.path, kind: file.kind, date });
     if (why) return setRefusal(why);
     setRefusal(null);
-    acknowledge(file.title, () => close('class'));
+    acknowledge({ kind: 'add', path: file.path, title: file.title });
   }
 
   return (
@@ -116,7 +149,7 @@ export default function ReferenceEditor({ itemId }: { itemId: string }) {
                 aria-label={`Remove the link ${displayReferencePath(r.title)}`}
                 onClick={() => {
                   removeItemReference(itemId, r.id);
-                  acknowledge(displayReferencePath(r.title), () => setSave(null));
+                  acknowledge({ kind: 'remove', refId: r.id, title: displayReferencePath(r.title) });
                 }}
               >
                 Remove
@@ -154,23 +187,16 @@ export default function ReferenceEditor({ itemId }: { itemId: string }) {
           {save.state === 'failed' ? (
             <>
               <span dir="ltr">
-                Not saved on this device yet — “<span dir="auto">{save.title}</span>” is held here.
+                Not saved on this device yet — “<span dir="auto">{save.op.title}</span>” is held here.
               </span>{' '}
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => {
-                  persistAgain();
-                  acknowledge(save.title, () => {
-                    setTitle('');
-                    setPath('');
-                    setOpen(null);
-                  });
-                }}
-              >
+              <button type="button" className="btn btn-sm" onClick={() => retry(save.op)}>
                 Try again
               </button>
             </>
+          ) : save.state === 'gone' ? (
+            <span dir="ltr">
+              “<span dir="auto">{save.op.title}</span>” is no longer waiting here — nothing was written for it.
+            </span>
           ) : (
             <span className="faint" dir="ltr">
               {save.state === 'saved' ? 'Saved.' : 'Saving…'}
@@ -188,7 +214,7 @@ export default function ReferenceEditor({ itemId }: { itemId: string }) {
       {open === 'link' && (
         <div className="stack-sm">
           <Field label="What is it?" hint="A name you will recognise later.">
-            <input className="input" dir="auto" aria-label="What is it?" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} />
+            <input className="input" dir="auto" aria-label="What is it?" autoFocus value={title} onChange={(e) => setDraft({ title: e.target.value })} />
           </Field>
           <Field
             label="Path or link"
@@ -203,7 +229,7 @@ export default function ReferenceEditor({ itemId }: { itemId: string }) {
               spellCheck={false}
               value={path}
               onChange={(e) => {
-                setPath(e.target.value);
+                setDraft({ path: e.target.value });
                 setRefusal(null);
               }}
             />

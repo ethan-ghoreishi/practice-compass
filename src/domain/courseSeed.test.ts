@@ -618,6 +618,14 @@ describe('which base a composed reference resolves against', () => {
       });
     }
     expect(baseForItemFile({ root: 'archive' } as ItemFileReference, bases)).toBe(MAC_ARCHIVE_BASE);
+
+    // ONE FILE IS ONE PATH UNDER ONE ROOT: a direct link pinned under the
+    // archive base with the very same relative path as a course file is a
+    // different file, and neither hides the other.
+    const same = composed[0].path;
+    const pinned = { ...item, references: [{ id: 'r-same', title: 'Archive copy', path: same, kind: 'pdf' as const, createdAt: '2026-01-01T00:00:00.000Z' }] };
+    const both = itemFiles(dbWith([pinned]), pinned.id).filter((f): f is ItemFileReference => f.source === 'reference' && f.path === same);
+    expect(both.map((f) => f.root).sort()).toEqual(['archive', 'media']);
   });
 });
 

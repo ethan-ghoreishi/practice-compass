@@ -42,17 +42,34 @@ export async function addAttachment(
     createdAt: nowISO(),
   };
   useStore.getState().addAttachmentMeta(meta);
+  // Resolves only once the RECORD has landed too: bytes stored beside a record
+  // the device refused are no attachment. A refusal takes the record back out
+  // of memory (the bytes stay, unreferenced and harmless) and rejects, so no
+  // picker ever says a file was added that reopening would not show.
+  try {
+    await storageSettled();
+  } catch (err) {
+    useStore.getState().removeAttachmentMeta(id);
+    throw err;
+  }
   return meta;
 }
 
 /**
  * The record goes first and the bytes only once that has LANDED: deleting the
  * bytes first left a failed write describing a file this device no longer had.
- * Rejects when the record could not be written; the bytes are then kept.
+ * Rejects when the record could not be written; the bytes are then kept, and
+ * so is the record on screen — it is still what storage holds.
  */
 export async function removeAttachment(id: string): Promise<void> {
+  const meta = useStore.getState().db.attachments.find((a) => a.id === id);
   useStore.getState().removeAttachmentMeta(id);
-  await storageSettled();
+  try {
+    await storageSettled();
+  } catch (err) {
+    if (meta) useStore.getState().addAttachmentMeta(meta);
+    throw err;
+  }
   await deleteBlob(id);
 }
 

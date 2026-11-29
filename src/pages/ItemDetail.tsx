@@ -1,7 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  attachmentPolicy,
   BLOCK_MODE_LABELS,
   FOCUS_LABELS,
   ITEM_STATUS_LABELS,
@@ -37,7 +36,8 @@ import {
 import { useStore } from '../store/useStore';
 import { getMaterial, instrumentName, itemBlocks, materialLabel } from '../store/lookups';
 import { defaultStartInput } from '../store/sessionHelpers';
-import { addAttachment, formatBytes, removeAttachment } from '../store/attachments';
+import { formatBytes, removeAttachment } from '../store/attachments';
+import { AddFilesNote, useAddFiles } from '../components/Attachments';
 import ItemForm from '../components/ItemForm';
 import { strandForKind, type ItemKind } from '../components/itemKinds';
 import { ItemAgenda } from '../components/LessonAgenda';
@@ -565,32 +565,7 @@ function ItemFilesCrud({ itemId }: { itemId: string }) {
     [all, itemId],
   );
   const fileRef = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
-  const [sizeNote, setSizeNote] = useState<string | null>(null);
-
-  async function onFiles(e: React.ChangeEvent<HTMLInputElement>) {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
-    setBusy(true);
-    try {
-      for (const f of Array.from(files)) {
-        const policy = attachmentPolicy(f.size, f.type || '');
-        if (policy.level === 'block') {
-          setSizeNote(`“${f.name}” (${formatBytes(f.size)}) was not added: ${policy.message}`);
-          continue;
-        }
-        await addAttachment('item', itemId, f);
-        if (policy.level === 'warn') {
-          setSizeNote(`“${f.name}” is ${formatBytes(f.size)}. ${policy.message}`);
-        }
-      }
-    } catch (err) {
-      setSizeNote(`Not added: ${err instanceof Error ? err.message : 'this device refused the write.'}`);
-    } finally {
-      setBusy(false);
-      if (fileRef.current) fileRef.current.value = '';
-    }
-  }
+  const { busy, note: sizeNote, setNote: setSizeNote, unsaved, onFiles, retry } = useAddFiles('item', itemId);
 
   return (
     <section className="stack-sm">
@@ -603,14 +578,7 @@ function ItemFilesCrud({ itemId }: { itemId: string }) {
         </button>
       </div>
       <input ref={fileRef} type="file" accept="application/pdf,image/*,audio/*" multiple hidden onChange={onFiles} />
-      {sizeNote && (
-        <div className="card card-quiet small" style={{ color: 'var(--tone-warn)' }}>
-          {sizeNote}{' '}
-          <button className="link tiny" style={{ background: 'none', border: 'none' }} onClick={() => setSizeNote(null)}>
-            OK
-          </button>
-        </div>
-      )}
+      <AddFilesNote note={sizeNote} unsaved={unsaved} retry={retry} dismiss={() => setSizeNote(null)} />
       {list.length > 0 && (
         <div className="card card-flush list">
           {list.map((a) => (

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   itemsCommittedForLesson,
@@ -28,6 +28,7 @@ import {
 import { useStore } from '../store/useStore';
 import { useDecisionNow } from '../components/useDecisionNow';
 import { getNasBaseUrl } from '../store/backup';
+import { storageSettled } from '../store/idb';
 import { Field } from '../components/ui';
 import { MusicIcon, PlayIcon, PlusIcon, ReportIcon, XIcon } from '../components/icons';
 import { relativeDay } from '../components/format';
@@ -526,12 +527,20 @@ function LessonRecordings({ lesson }: { lesson: Lesson }) {
   const [path, setPath] = useState('');
   const [notes, setNotes] = useState('');
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  // The words on screen NOW, read when the write lands — never a closure's copy.
+  const draft = useRef({ title: '', path: '', notes: '' });
+  const edit = (field: 'title' | 'path' | 'notes', value: string) => {
+    draft.current = { ...draft.current, [field]: value };
+    ({ title: setTitle, path: setPath, notes: setNotes })[field](value);
+  };
 
   function add() {
     if (!path.trim()) return;
     // A URL pasted from the NAS listing is stored RELATIVE to the configured
     // base, so the reference is not pinned to this device's route to the NAS.
     const stored = relativizeReference(baseUrl, path);
+    const typed = { ...draft.current };
     const added = addLessonRecording(lesson.id, {
       title: title.trim() || cleanFileTitle(stored) || 'Class file',
       path: stored,
@@ -542,10 +551,26 @@ function LessonRecordings({ lesson }: { lesson: Lesson }) {
     // A refused link keeps what was typed and says why; nothing was saved.
     if (typeof added !== 'string') return setRefusal(added.refusal);
     setRefusal(null);
-    setTitle('');
-    setPath('');
-    setNotes('');
-    setAdding(false);
+    setSaving(true);
+    // Cleared only once the link has LANDED, and only while the fields still
+    // hold the words that were saved. A device that refused it takes it back
+    // out (nothing half-added) and keeps the words for another try.
+    void storageSettled().then(
+      () => {
+        setSaving(false);
+        const d = draft.current;
+        if (d.title !== typed.title || d.path !== typed.path || d.notes !== typed.notes) return;
+        edit('title', '');
+        edit('path', '');
+        edit('notes', '');
+        setAdding(false);
+      },
+      (err: unknown) => {
+        setSaving(false);
+        removeLessonRecording(lesson.id, added);
+        setRefusal(`Not saved on this device — nothing was added, and your words are kept. ${err instanceof Error ? err.message : ''}`.trim());
+      },
+    );
   }
 
   function open(rec: (typeof recordings)[number]) {
@@ -651,7 +676,7 @@ function LessonRecordings({ lesson }: { lesson: Lesson }) {
             dir="auto"
             placeholder="Title — e.g. Class recording"
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => edit('title', e.target.value)}
           />
           <input
             className="input"
@@ -659,7 +684,7 @@ function LessonRecordings({ lesson }: { lesson: Lesson }) {
             aria-label="Path or link"
             value={path}
             onChange={(e) => {
-              setPath(e.target.value);
+              edit('path', e.target.value);
               setRefusal(null);
             }}
           />
@@ -668,7 +693,7 @@ function LessonRecordings({ lesson }: { lesson: Lesson }) {
               <span dir="ltr">{refusal}</span>
             </div>
           )}
-          <input className="input" dir="auto" placeholder="Notes (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} />
+          <input className="input" dir="auto" placeholder="Notes (optional)" value={notes} onChange={(e) => edit('notes', e.target.value)} />
           <div className="row between" style={{ gap: 8 }}>
             <div className="tiny faint">
               Stop typing paths: browse your NAS, copy the file’s URL, paste it above.
@@ -687,8 +712,8 @@ function LessonRecordings({ lesson }: { lesson: Lesson }) {
             URL (Settings); a URL you paste from that base is stored as a relative path so it keeps working on every
             device. The file opens only when you tap “Open”.
           </div>
-          <button className="btn btn-primary" disabled={!path.trim()} onClick={add}>
-            Add link
+          <button className="btn btn-primary" disabled={!path.trim() || saving} onClick={add}>
+            {saving ? 'Saving…' : 'Add link'}
           </button>
         </div>
       )}
