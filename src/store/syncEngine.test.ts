@@ -560,6 +560,16 @@ describe('attachment content across devices', () => {
     expect(phone.archived.at(-1)).toBe('before pulling the GitHub copy');
     await inStep();
 
+    //    A BOOK FROM BEFORE KEYS (records' hash only, beside attachments):
+    //    its base is read from the commit both sides agreed on, so a
+    //    bytes-only change still flows rather than being asked or lost.
+    phone.book = { lastSyncedHash: await hashState(phone.db), lastRemoteCommit: phone.book.lastRemoteCommit, lastSyncAt: phone.book.lastSyncAt };
+    phone.files = [file('SCORE-V6')];
+    expect((await runSync(portsFor(phone, git))).kind).toBe('pushed');
+    expect([await fetched((await git.getHead())!), phone.book.lastSyncedKey === phone.book.lastSyncedHash]).toEqual(['SCORE-V6', true]);
+    expect((await runSync(portsFor(mac, git))).kind).toBe('pulled');
+    await inStep();
+
     // 4. A copy that describes a file it holds no contents for is never
     //    published as complete: refused by name, nothing moves.
     const headV5 = (await git.getHead())!;

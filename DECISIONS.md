@@ -19,7 +19,8 @@ review". The decisions behind them:
   nothing. Reset and clear are the same one-transaction install.
 - **A snapshot is its records AND its bytes.** Sync's three-way decision
   compares `snapshotKey` (records hash plus each attachment's Git blob id) for
-  both sides and the agreed base commit; a bytes-only change flows alone and is
+  both sides and the agreed base (the key the book records; an older book reads
+  its agreed commit once); a bytes-only change flows alone and is
   a conflict beside the other side's change. With no attachments the key is the
   records' hash, so older books and remotes read as before; a device with
   attachments and an older book is asked once whenever the sides differ.

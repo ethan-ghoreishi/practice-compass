@@ -111,6 +111,8 @@ export interface SyncBook {
   lastSyncedHash: string | null;
   lastRemoteCommit: string | null;
   lastSyncAt: string | null;
+  /** The agreed snapshot's whole key (`snapshotKey`); absent in a book written before keys existed. */
+  lastSyncedKey?: string | null;
 }
 
 export interface BookPort {
@@ -237,12 +239,13 @@ export async function snapshotKey(hash: string, files: { id: string; blobSha: st
 }
 
 /**
- * The copy both sides last agreed on. The book's commit names it exactly, so
- * its key is read from that snapshot; a book written before keys existed
- * stored only the records' hash, which is the key whenever there were no
- * attachments — otherwise it matches neither side, and a difference is asked.
+ * The copy both sides last agreed on: the key the book recorded with it. A
+ * book written before keys existed holds only the records' hash — the key
+ * whenever there were no attachments — so its agreed commit is read once for
+ * the key; failing that it matches neither side, and a difference is asked.
  */
 async function baseKey(remote: RemotePort, book: SyncBook, sides: string[]): Promise<string | null> {
+  if (book.lastSyncedKey) return book.lastSyncedKey;
   if (!book.lastSyncedHash || sides.includes(book.lastSyncedHash) || !book.lastRemoteCommit) return book.lastSyncedHash;
   try {
     return (await readRemoteMeta(remote, book.lastRemoteCommit))?.key ?? book.lastSyncedHash;
@@ -323,7 +326,7 @@ export async function runSync(ports: SyncPorts): Promise<SyncOutcome> {
 
     switch (decision.direction) {
       case 'in-sync': {
-        ports.book.save({ lastSyncedHash: localKey, lastRemoteCommit: head, lastSyncAt: ports.now().toISOString() });
+        ports.book.save({ lastSyncedHash: localKey, lastSyncedKey: localKey, lastRemoteCommit: head, lastSyncAt: ports.now().toISOString() });
         return { kind: 'in-sync' };
       }
       case 'first-push':
@@ -335,7 +338,7 @@ export async function runSync(ports: SyncPorts): Promise<SyncOutcome> {
         if (result === 'race') {
           return { kind: 'conflict', reason: 'The GitHub copy changed while syncing — check and choose again.', local, remote: remoteMeta };
         }
-        ports.book.save({ lastSyncedHash: localKey, lastRemoteCommit: result, lastSyncAt: ports.now().toISOString() });
+        ports.book.save({ lastSyncedHash: localKey, lastSyncedKey: localKey, lastRemoteCommit: result, lastSyncAt: ports.now().toISOString() });
         return { kind: 'pushed', direction: decision.direction, commit: result };
       }
       case 'pull': {
@@ -344,7 +347,7 @@ export async function runSync(ports: SyncPorts): Promise<SyncOutcome> {
         // Everything fetched and valid — preserve the current copy, THEN replace.
         await ports.local.archivePreSync('before pulling the GitHub copy');
         await ports.local.applySnapshot(stateText, files);
-        ports.book.save({ lastSyncedHash: remoteMeta!.key, lastRemoteCommit: head, lastSyncAt: ports.now().toISOString() });
+        ports.book.save({ lastSyncedHash: remoteMeta!.key, lastSyncedKey: remoteMeta!.key, lastRemoteCommit: head, lastSyncAt: ports.now().toISOString() });
         return { kind: 'pulled', remote: remoteMeta! };
       }
       case 'conflict': {
@@ -376,7 +379,8 @@ export async function resolveSyncConflict(ports: SyncPorts, keep: 'local' | 'rem
       if (result === 'race') {
         return { kind: 'conflict', reason: 'The GitHub copy changed again while resolving — check and choose again.', local, remote: head ? await readRemoteMeta(ports.remote, head) : null };
       }
-      ports.book.save({ lastSyncedHash: await snapshotKey(local.hash, await blobIds(local.files)), lastRemoteCommit: result, lastSyncAt: ports.now().toISOString() });
+      const kept = await snapshotKey(local.hash, await blobIds(local.files));
+      ports.book.save({ lastSyncedHash: kept, lastSyncedKey: kept, lastRemoteCommit: result, lastSyncAt: ports.now().toISOString() });
       return { kind: 'pushed', direction: 'push', commit: result };
     }
 
@@ -402,7 +406,7 @@ export async function resolveSyncConflict(ports: SyncPorts, keep: 'local' | 'rem
     const files = await readRemoteFiles(ports.remote, head, remoteMeta);
     const stateText = (await ports.remote.readText('state.json', head))!;
     await ports.local.applySnapshot(stateText, files);
-    ports.book.save({ lastSyncedHash: remoteMeta.key, lastRemoteCommit: head, lastSyncAt: ports.now().toISOString() });
+    ports.book.save({ lastSyncedHash: remoteMeta.key, lastSyncedKey: remoteMeta.key, lastRemoteCommit: head, lastSyncAt: ports.now().toISOString() });
     return { kind: 'pulled', remote: remoteMeta };
   } catch (e) {
     return { kind: 'error', message: e instanceof Error ? e.message : 'Sync failed.' };

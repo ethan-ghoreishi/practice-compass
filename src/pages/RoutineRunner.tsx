@@ -138,6 +138,9 @@ export default function RoutineRunner() {
   // duration, or the Start below — never by arriving at this URL. A start in
   // an effect is outside every gesture, so its practice sound could never be
   // readied, and a bare link would start a clock nobody asked for.
+  const begin = () => {
+    if (routine && routineId) startRoutineRun(routineId, shortOnTime, segmentsForRun(routine.segments, shortOnTime));
+  };
   // The contents the preview shows ARE the run a Start begins: the content
   // choice (essentials only), then any chosen length (proportional fit), then
   // the owner's edits here — a removal frees its minutes, which stay unused
@@ -339,7 +342,8 @@ export default function RoutineRunner() {
         <button
           className="btn btn-primary btn-lg"
           disabled={chosen.length === 0}
-          onClick={beginChosen}
+          // Untouched and unfitted, the preview IS the routine's run; any edit — a move included — starts exactly what is shown.
+          onClick={preview?.key === previewKey || fitMinutes !== null ? beginChosen : begin}
         >
           <PlayIcon /> Start
         </button>

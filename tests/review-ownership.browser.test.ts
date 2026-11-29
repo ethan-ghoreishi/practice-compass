@@ -400,14 +400,10 @@ describe('handing a review date back to the app', () => {
       expect(await importOutcome(app)).toContain('Imported');
       await reload(app);
       await goTo(app, '/items/i-english');
+      await page.getByText('Who set this date is not recorded, so it is kept and protected until it comes due.', { exact: true }).waitFor();
+      await transferButton(page).waitFor();
       const unknown = await page.locator('main').innerText();
-      expect([
-        unknown.includes('Who set this date is not recorded, so it is kept and protected until it comes due.'),
-        unknown.includes('You chose'),
-        unknown.includes('The app manages this date.'),
-        unknown.split('2027-01-20').length - 1,
-        await transferButton(page).count(),
-      ]).toEqual([true, false, false, 1, 1]);
+      expect([unknown.includes('You chose'), unknown.includes('The app manages this date.'), unknown.split('2027-01-20').length - 1]).toEqual([false, false, 1]);
       expect((await facts(app, 'i-english')).nextReviewSource).toBeUndefined();
 
       expect(app.pageErrors.map((e) => e.message)).toEqual([]);

@@ -1690,7 +1690,9 @@ describe('material for an empty item', () => {
       await material().getByText('chosen from Class 41 · 2026-10-01 · your link on this class · whole class', { exact: false }).waitFor();
       await material().getByText('chosen from Class 7 · 2025-01-08 · class recording · whole class', { exact: false }).waitFor();
       await material().getByText('chosen from Class 40 · 2026-09-20 · your link on this class · whole class', { exact: false }).waitFor();
-      expect(await material().getByText('chosen from', { exact: false }).count()).toBe(3);
+      const chosenFrom = material().getByText('chosen from', { exact: false });
+      await chosenFrom.nth(2).waitFor();
+      expect(await chosenFrom.allInnerTexts()).toHaveLength(3);
       // No NAS base on this device yet: named, not opened, and practice is unaffected.
       const unopenable = material().getByText('set a NAS base URL in Settings to open it', { exact: false });
       await unopenable.nth(3).waitFor();
@@ -1797,7 +1799,8 @@ describe('material for an empty item', () => {
       expect(await class40.getByRole('textbox', { name: 'Path or link' }).inputValue()).toBe('manual/handout-40.pdf');
       expect(await lessonPaths()).toEqual(['manual/score.pdf', 'https://old:pw@nas.example/class-legacy.mp4']);
       await class40.getByRole('button', { name: 'Add link' }).click();
-      await class40.getByRole('textbox', { name: 'Path or link' }).waitFor({ state: 'detached' });
+      // The form closes only once the link LANDED: the header's own Add link is back (it reads Cancel while the form is open).
+      await class40.locator('button:not(.btn-primary)', { hasText: 'Add link' }).waitFor();
       expect(await lessonPaths()).toEqual(['manual/score.pdf', 'https://old:pw@nas.example/class-legacy.mp4', 'manual/handout-40.pdf']);
       expect(app.pageErrors.map((e) => e.message)).toEqual([]);
     } finally {

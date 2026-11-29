@@ -125,6 +125,7 @@ function loadBook(): SyncBook {
         lastSyncedHash: parsed.lastSyncedHash ?? null,
         lastRemoteCommit: parsed.lastRemoteCommit ?? null,
         lastSyncAt: parsed.lastSyncAt ?? null,
+        lastSyncedKey: parsed.lastSyncedKey ?? null,
       };
     }
   } catch {
