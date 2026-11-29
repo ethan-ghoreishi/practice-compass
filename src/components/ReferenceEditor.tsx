@@ -6,7 +6,6 @@ import {
   archiveRootUrl,
   classFileChoices,
   displayReferencePath,
-  hasDirectReference,
   newReferenceRefusal,
   normalizeBaseUrl,
   relativizeReference,
@@ -35,8 +34,8 @@ import { Field } from './ui';
 
 const KINDS: LessonFileKind[] = ['video', 'pdf', 'doc', 'audio'];
 
-/** The one durable operation a status line speaks for — never "whatever is in memory now". */
-type Op = { kind: 'add'; path: string; title: string; typed?: { title: string; path: string } } | { kind: 'remove'; refId: ID; title: string };
+/** The one durable operation a status line speaks for — the item and the very reference it made or removed, never "whatever is in memory now". */
+type Op = { kind: 'add' | 'remove'; itemId: ID; refId: ID; title: string; typed?: { title: string; path: string } };
 type Save = { state: 'saving' | 'saved' | 'failed' | 'gone'; op: Op };
 
 export default function ReferenceEditor({ itemId }: { itemId: string }) {
@@ -108,28 +107,29 @@ export default function ReferenceEditor({ itemId }: { itemId: string }) {
     );
   }
 
-  /** Try again writes the failed operation only while it still stands in this item — never whatever memory holds now. */
+  /** Try again writes the failed operation only while THAT reference still stands as it left it — never whatever memory holds now. */
   function retry(op: Op) {
-    const now = useStore.getState().db.items.find((i) => i.id === itemId);
-    const stands = op.kind === 'add' ? !!now && hasDirectReference(now, op.path) : !(now?.references ?? []).some((r) => r.id === op.refId);
-    if (!stands) return setSave({ state: 'gone', op });
+    const now = useStore.getState().db.items.find((i) => i.id === op.itemId);
+    const present = !!now && (now.references ?? []).some((r) => r.id === op.refId);
+    if (!now || present !== (op.kind === 'add')) return setSave({ state: 'gone', op });
     persistAgain();
     acknowledge(op);
   }
 
   function addLink() {
     const typed = { ...draft.current };
-    const why = addItemReference(itemId, { title, path: stored, kind });
-    if (why) return setRefusal(why);
+    const out = addItemReference(itemId, { title, path: stored, kind });
+    if ('refusal' in out) return setRefusal(out.refusal);
     setRefusal(null);
-    acknowledge({ kind: 'add', path: stored, title: title.trim() || displayReferencePath(stored), typed });
+    acknowledge({ kind: 'add', itemId, refId: out.id, title: displayReferencePath(title.trim() || stored), typed });
   }
 
-  function choose(file: { title: string; path: string; kind: LessonFileKind }, date: ISODate) {
-    const why = addItemReference(itemId, { title: file.title, path: file.path, kind: file.kind, date });
-    if (why) return setRefusal(why);
+  /** A file chosen from ONE class: the reference records that class, so it is never read as another holding the same file. */
+  function choose(file: { title: string; path: string; kind: LessonFileKind }, lesson: { lessonId: ID; date: ISODate }) {
+    const out = addItemReference(itemId, { title: file.title, path: file.path, kind: file.kind, date: lesson.date, lessonId: lesson.lessonId });
+    if ('refusal' in out) return setRefusal(out.refusal);
     setRefusal(null);
-    acknowledge({ kind: 'add', path: file.path, title: file.title });
+    acknowledge({ kind: 'add', itemId, refId: out.id, title: file.title });
   }
 
   return (
@@ -149,7 +149,7 @@ export default function ReferenceEditor({ itemId }: { itemId: string }) {
                 aria-label={`Remove the link ${displayReferencePath(r.title)}`}
                 onClick={() => {
                   removeItemReference(itemId, r.id);
-                  acknowledge({ kind: 'remove', refId: r.id, title: displayReferencePath(r.title) });
+                  acknowledge({ kind: 'remove', itemId, refId: r.id, title: displayReferencePath(r.title) });
                 }}
               >
                 Remove
@@ -307,7 +307,7 @@ export default function ReferenceEditor({ itemId }: { itemId: string }) {
                       style={{ minHeight: 44, flex: 'none' }}
                       disabled={f.pinned}
                       aria-label={`Use ${f.title} from ${group.label}`}
-                      onClick={() => choose(f, group.date)}
+                      onClick={() => choose(f, group)}
                     >
                       Use
                     </button>

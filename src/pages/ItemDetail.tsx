@@ -545,7 +545,7 @@ function MaterialSection({ item }: { item: PracticeItem }) {
         </p>
       )}
       <ItemMaterial itemId={item.id} />
-      <ReferenceEditor itemId={item.id} />
+      <ReferenceEditor key={item.id} itemId={item.id} />
       <ItemFilesCrud itemId={item.id} />
     </section>
   );

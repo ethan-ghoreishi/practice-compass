@@ -13,33 +13,36 @@ import { MusicIcon, PlusIcon, ReportIcon } from './icons';
  * Adding files, shared by every picker. A file is said added only once its
  * record has landed (`addAttachment`); one the device refuses — and every file
  * picked after it — stays here for Try again, never silently dropped, and the
- * input is cleared at once so the same file can be picked again.
+ * input is cleared at once so the same file can be picked again. What waits
+ * belongs to the owner it was picked FOR: shown, and retried, only there —
+ * never on whichever item or class this screen shows by the time of the tap.
  */
 // eslint-disable-next-line react-refresh/only-export-components -- the one shared add-files lifecycle for both pickers
 export function useAddFiles(ownerType: AttachmentOwnerType, ownerId: string) {
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
-  const [unsaved, setUnsaved] = useState<File[]>([]);
-  async function add(files: File[]) {
+  const [note, setNote] = useState<{ ownerType: AttachmentOwnerType; ownerId: string; text: string } | null>(null);
+  const [pending, setPending] = useState<{ ownerType: AttachmentOwnerType; ownerId: string; files: File[] } | null>(null);
+  async function add(owner: { ownerType: AttachmentOwnerType; ownerId: string }, files: File[]) {
+    const say = (text: string) => setNote({ ...owner, text });
     setBusy(true);
-    setUnsaved([]);
+    setPending(null);
     try {
       for (let i = 0; i < files.length; i++) {
         const f = files[i];
         const policy = attachmentPolicy(f.size, f.type || '');
         if (policy.level === 'block') {
-          setNote(`“${f.name}” (${formatBytes(f.size)}) was not added: ${policy.message}`);
+          say(`“${f.name}” (${formatBytes(f.size)}) was not added: ${policy.message}`);
           continue;
         }
         try {
-          await addAttachment(ownerType, ownerId, f);
+          await addAttachment(owner.ownerType, owner.ownerId, f);
         } catch (err) {
           // Said where it happened; a refused write stores nothing it can't name.
-          setUnsaved(files.slice(i));
-          setNote(`“${f.name}” was not added: ${err instanceof Error ? err.message : 'this device refused the write.'}`);
+          setPending({ ...owner, files: files.slice(i) });
+          say(`“${f.name}” was not added: ${err instanceof Error ? err.message : 'this device refused the write.'}`);
           return;
         }
-        if (policy.level === 'warn') setNote(`“${f.name}” is ${formatBytes(f.size)}. ${policy.message}`);
+        if (policy.level === 'warn') say(`“${f.name}” is ${formatBytes(f.size)}. ${policy.message}`);
       }
     } finally {
       setBusy(false);
@@ -48,9 +51,18 @@ export function useAddFiles(ownerType: AttachmentOwnerType, ownerId: string) {
   function onFiles(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files ?? []);
     e.target.value = '';
-    if (files.length > 0) void add(files);
+    if (files.length > 0) void add({ ownerType, ownerId }, files);
   }
-  return { busy, note, setNote, unsaved, onFiles, retry: () => void add(unsaved) };
+  const here = (o: { ownerType: AttachmentOwnerType; ownerId: string } | null) => !!o && o.ownerType === ownerType && o.ownerId === ownerId;
+  const unsaved = here(pending) ? pending!.files : [];
+  return {
+    busy,
+    note: here(note) ? note!.text : null,
+    setNote: (text: string | null) => setNote(text === null ? null : { ownerType, ownerId, text }),
+    unsaved,
+    onFiles,
+    retry: () => here(pending) && void add(pending!, pending!.files),
+  };
 }
 
 export function AddFilesNote({ note, unsaved, retry, dismiss }: { note: string | null; unsaved: File[]; retry: () => void; dismiss: () => void }) {

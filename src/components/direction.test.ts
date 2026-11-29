@@ -235,6 +235,8 @@ const GROUP_SITE_INVENTORY: { file: string; tagName: string; classValue: string 
   { file: "pages/Lessons.tsx", tagName: "div", classValue: "row between" },
   { file: "pages/Lessons.tsx", tagName: "span", classValue: "" },
   { file: "pages/Lessons.tsx", tagName: "div", classValue: "row between" },
+  // A refused link removal names the link it kept, in its own isolate inside the LTR copy.
+  { file: "pages/Lessons.tsx", tagName: "span", classValue: "" },
   { file: "pages/Lessons.tsx", tagName: "div", classValue: "grow" },
   { file: "pages/Lessons.tsx", tagName: "div", classValue: "tiny dim" },
   { file: "pages/Lessons.tsx", tagName: "link", classValue: "grow" },

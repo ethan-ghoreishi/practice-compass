@@ -41,7 +41,10 @@ export async function addAttachment(
     kind: kindForMime(file.type || ''),
     createdAt: nowISO(),
   };
-  useStore.getState().addAttachmentMeta(meta);
+  // The owner can be deleted while the bytes are written: then there is nothing to attach to.
+  if (!useStore.getState().addAttachmentMeta(meta)) {
+    throw new Error(`the ${ownerType === 'lesson' ? 'class' : 'practice item'} it was added to is gone, so it was not attached.`);
+  }
   // Resolves only once the RECORD has landed too: bytes stored beside a record
   // the device refused are no attachment. A refusal takes the record back out
   // of memory (the bytes stay, unreferenced and harmless) and rejects, so no

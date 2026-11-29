@@ -416,7 +416,8 @@ interface StoreState {
   endPlan: () => void;
 
   // Attachments (metadata; blobs live in IndexedDB via src/store/idb.ts)
-  addAttachmentMeta: (meta: AttachmentMeta) => void;
+  /** False, and nothing added, when its owner (item or lesson) is gone. */
+  addAttachmentMeta: (meta: AttachmentMeta) => boolean;
   removeAttachmentMeta: (id: ID) => void;
 
   // Instruments
@@ -536,7 +537,8 @@ interface StoreState {
    * nothing) a malformed, non-web or credential-bearing new link, a path that
    * leaves the media base, and a file the item already has.
    */
-  addItemReference: (itemId: ID, ref: { title: string; path: string; kind?: LessonFileKind; date?: ISODate; notes?: string }) => string | null;
+  /** The new reference's id, or why nothing was added. `lessonId` is the class a chosen file came from. */
+  addItemReference: (itemId: ID, ref: { title: string; path: string; kind?: LessonFileKind; date?: ISODate; lessonId?: ID; notes?: string }) => { id: ID } | { refusal: string };
   /** Remove a direct item reference. Never touches the file it points at. */
   removeItemReference: (itemId: ID, refId: ID) => void;
 
@@ -915,7 +917,11 @@ export const useStore = create<StoreState>()(
       setSessionInstrument: (sessionInstrumentId) => set({ sessionInstrumentId }),
 
       addAttachmentMeta: (meta) => {
+        const { db } = get();
+        const owners = meta.ownerType === 'lesson' ? db.lessons : db.items;
+        if (!owners.some((o) => o.id === meta.ownerId)) return false;
         set((s) => ({ db: { ...s.db, attachments: [...s.db.attachments, meta] } }));
+        return true;
       },
       removeAttachmentMeta: (id) => {
         set((s) => ({ db: { ...s.db, attachments: s.db.attachments.filter((a) => a.id !== id) } }));
@@ -1597,11 +1603,12 @@ export const useStore = create<StoreState>()(
 
       addItemReference: (itemId, ref) => {
         const refusal = newReferenceRefusal(ref.path);
-        if (refusal) return refusal;
+        if (refusal) return { refusal };
         const item = get().db.items.find((i) => i.id === itemId);
-        if (!item) return 'That practice item is gone.';
-        if (hasDirectReference(item, ref.path)) return 'That file is already in this item’s material.';
+        if (!item) return { refusal: 'That practice item is gone.' };
+        if (hasDirectReference(item, ref.path)) return { refusal: 'That file is already in this item’s material.' };
         const now = new Date();
+        const id = newId();
         set((s) => ({
           db: {
             ...s.db,
@@ -1613,11 +1620,12 @@ export const useStore = create<StoreState>()(
                       references: [
                         ...(i.references ?? []),
                         {
-                          id: newId(),
+                          id,
                           title: ref.title.trim() || ref.path,
                           path: ref.path.trim(),
                           kind: ref.kind ?? 'video',
                           ...(ref.date ? { date: ref.date } : {}),
+                          ...(ref.lessonId ? { lessonId: ref.lessonId } : {}),
                           notes: ref.notes?.trim() || undefined,
                           createdAt: nowISO(now),
                         },
@@ -1629,7 +1637,7 @@ export const useStore = create<StoreState>()(
             ),
           },
         }));
-        return null;
+        return { id };
       },
 
       removeItemReference: (itemId, refId) => {

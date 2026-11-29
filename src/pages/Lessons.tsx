@@ -19,6 +19,7 @@ import {
   normalizeBaseUrl,
   openQuestionsForLessonId,
   relativizeReference,
+  displayReferencePath,
   resolveRecording,
   todayISODate,
   type Instrument,
@@ -261,7 +262,8 @@ function WideLessons({ now, instruments }: { now: Date; instruments: Instrument[
               </strong>
               <span className="tiny faint">{relativeDay(selected.date, now)}</span>
             </div>
-            <LessonDetail lesson={selected} onDelete={() => deleteLesson(selected.id)} />
+            {/* Keyed by the class: every draft, pending file and status on it belongs to THAT class, never the next one shown. */}
+            <LessonDetail key={selected.id} lesson={selected} onDelete={() => deleteLesson(selected.id)} />
           </>
         ) : (
           <div className="small dim">Pick a class on the left — or add one.</div>
@@ -500,6 +502,7 @@ function LessonRecordings({ lesson }: { lesson: Lesson }) {
   const db = useStore((s) => s.db);
   const addLessonRecording = useStore((s) => s.addLessonRecording);
   const removeLessonRecording = useStore((s) => s.removeLessonRecording);
+  const persistAgain = useStore((s) => s.persistAgain);
   const navigate = useNavigate();
   const baseUrl = getNasBaseUrl();
   const recordings = useMemo(
@@ -573,6 +576,22 @@ function LessonRecordings({ lesson }: { lesson: Lesson }) {
     );
   }
 
+  // A removal says "removed" only once THAT write lands; a refused one says so and offers Try again while it still stands.
+  const [removal, setRemoval] = useState<{ recId: string; title: string; state: 'saving' | 'failed' } | null>(null);
+  function acknowledgeRemoval(op: { recId: string; title: string }) {
+    setRemoval({ ...op, state: 'saving' });
+    void storageSettled().then(
+      () => setRemoval((r) => (r?.recId === op.recId ? null : r)),
+      () => setRemoval((r) => (r?.recId === op.recId ? { ...op, state: 'failed' } : r)),
+    );
+  }
+  function retryRemoval(op: { recId: string; title: string }) {
+    const now = useStore.getState().db.lessons.find((l) => l.id === lesson.id);
+    if (!now || (now.recordings ?? []).some((r) => r.id === op.recId)) return setRemoval(null);
+    persistAgain();
+    acknowledgeRemoval(op);
+  }
+
   function open(rec: (typeof recordings)[number]) {
     const r = resolveRecording(baseUrl, rec);
     if (r.status !== 'ok') return; // button is disabled unless resolvable
@@ -587,6 +606,17 @@ function LessonRecordings({ lesson }: { lesson: Lesson }) {
           {adding ? 'Cancel' : <><PlusIcon /> Add link</>}
         </button>
       </div>
+
+      {removal?.state === 'failed' && (
+        <div className="tiny" role="alert" style={{ color: 'var(--tone-alert)' }}>
+          <span dir="ltr">
+            Not removed on this device yet — “<span dir="auto">{removal.title}</span>” is still stored here.
+          </span>{' '}
+          <button type="button" className="btn btn-sm" onClick={() => retryRemoval(removal)}>
+            Try again
+          </button>
+        </div>
+      )}
 
       {recordings.length === 0 && !fromArchive && !adding && (
         <div className="card card-quiet small dim">
@@ -606,9 +636,10 @@ function LessonRecordings({ lesson }: { lesson: Lesson }) {
             <span className="faint" style={{ flex: 'none', display: 'grid', placeItems: 'center' }} aria-hidden="true">
               <KindIcon kind={kind} />
             </span>
+            {/* An older link's sign-in is never printed, in the row or in its Remove name. */}
             <div className="grow" dir="auto" style={{ textAlign: 'start', minWidth: 0 }}>
               <div className="truncate">
-                {rec.title}
+                {displayReferencePath(rec.title)}
               </div>
               {/* Generated English metadata, never user text — its own
                   dir="ltr" isolate keeps it from inheriting a Farsi title's
@@ -657,10 +688,12 @@ function LessonRecordings({ lesson }: { lesson: Lesson }) {
               // Named, because a class holds several of these and "Remove this
               // link" three times over tells a screen reader nothing about
               // which file it is about to drop.
-              aria-label={`Remove ${rec.title} (the NAS file is kept)`}
+              aria-label={`Remove ${displayReferencePath(rec.title)} (the NAS file is kept)`}
               title="Remove link (the NAS file is kept)"
               onClick={() => {
-                if (confirm('Remove this link? The file on your NAS is not deleted.')) removeLessonRecording(lesson.id, rec.id);
+                if (!confirm('Remove this link? The file on your NAS is not deleted.')) return;
+                removeLessonRecording(lesson.id, rec.id);
+                acknowledgeRemoval({ recId: rec.id, title: displayReferencePath(rec.title) });
               }}
             >
               <XIcon width={14} height={14} />

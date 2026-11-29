@@ -91,6 +91,12 @@ export interface LessonRecording {
   sizeBytes?: number;
   durationLabel?: string;
   notes?: string;
+  /**
+   * On a practice item's own reference: the class it was CHOSEN from —
+   * provenance only, never membership. Additive and display-only, so an older
+   * build reads past it (no schema bump); a dangling or wrong value claims no class.
+   */
+  lessonId?: ID;
   createdAt: ISODateTime;
 }
 

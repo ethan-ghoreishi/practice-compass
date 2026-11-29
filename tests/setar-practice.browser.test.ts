@@ -1559,7 +1559,17 @@ describe('material for an empty item', () => {
     const empty = { ...base.items.find((i) => i.id === 'it-riz')!, id: 'it-empty', title: 'Fresh study piece', references: undefined, notes: undefined };
     const sibling = { ...empty, id: 'it-sibling', title: 'Its sibling' };
     // An OLDER record whose link carries a sign-in: kept exactly, never printed.
-    const legacy = { ...empty, id: 'it-legacy', title: 'Older linked piece', references: [ref('r-old', 'https://old:pw@nas.example/legacy.pdf', 'https://old:pw@nas.example/legacy.pdf', 'pdf')] };
+    // …and one whose descriptive title carries a link with a sign-in.
+    const legacy = {
+      ...empty,
+      id: 'it-legacy',
+      title: 'Older linked piece',
+      references: [
+        ref('r-old', 'https://old:pw@nas.example/legacy.pdf', 'https://old:pw@nas.example/legacy.pdf', 'pdf'),
+        ref('r-old2', 'Old scan https://old:pw@nas.example/old-scan.pdf', 'https://old:pw@nas.example/old-scan.pdf', 'pdf'),
+      ],
+    };
+    const LEGACY_PATHS = ['https://old:pw@nas.example/legacy.pdf', 'https://old:pw@nas.example/old-scan.pdf'];
     const data: Db = {
       ...base,
       items: [...base.items, empty, sibling, legacy],
@@ -1575,6 +1585,12 @@ describe('material for an empty item', () => {
         {
           id: 'L-40', instrumentId: 'inst-setar', number: 40, date: '2026-09-20', itemIds: [], createdAt: T, updatedAt: T,
           recordings: [ref('rec-score-40', 'Score from class', 'manual/score.pdf', 'pdf'), ref('rec-signin', 'https://old:pw@nas.example/class-legacy.mp4', 'https://old:pw@nas.example/class-legacy.mp4', 'video')],
+        },
+        // …ANOTHER class on that very date holding the same score, beside a
+        // link whose descriptive title carries a sign-in…
+        {
+          id: 'L-40b', instrumentId: 'inst-setar', number: 39, date: '2026-09-20', itemIds: [], createdAt: T, updatedAt: T,
+          recordings: [ref('rec-score-39', 'Score from class', 'manual/score.pdf', 'pdf'), ref('rec-titled', 'Score scan https://old:pw@nas.example/scan.pdf', 'manual/scan.pdf', 'pdf')],
         },
         // …and one of ANOTHER instrument, never offered here.
         { id: 'L-tar', instrumentId: 'inst-tar', number: 5, date: '2026-10-02', itemIds: [], createdAt: T, updatedAt: T, recordings: [ref('rec-tar', 'Tar class video', 'tar/class.mp4', 'video')] },
@@ -1644,6 +1660,7 @@ describe('material for an empty item', () => {
       expect(await classBox.locator('option').allInnerTexts()).toEqual([
         'Class 41 · 2026-10-01',
         'Class 40 · 2026-09-20',
+        'Class 39 · 2026-09-20',
         'Class 25 · 2025-01-26',
         'Class 24 · 2025-01-25',
         'Class 15 · 2025-01-16',
@@ -1665,9 +1682,17 @@ describe('material for an empty item', () => {
       await material().getByRole('combobox', { name: 'Class' }).selectOption({ label: 'Class 7 · 2025-01-08' });
       await material().getByRole('button', { name: /^Use ضبط کلاس from Class 7/ }).click();
       await material().getByText('Saved.', { exact: true }).waitFor();
-      // The OLDER of two classes holding one path: the choice keeps ITS class.
-      // An older link's sign-in is never printed — not in its row, not in the
-      // name of its Use button.
+      // A descriptive title holding a link with a sign-in: shown without it, in
+      // its row and in its Use button's name.
+      await material().getByRole('button', { name: 'Choose a class file' }).click();
+      await material().getByRole('combobox', { name: 'Class' }).selectOption({ label: 'Class 39 · 2026-09-20' });
+      await material().getByRole('button', { name: 'Use Score scan https://nas.example/scan.pdf from Class 39 · 2026-09-20' }).waitFor();
+      const named39 = await page.locator('main button').evaluateAll((bs) => bs.map((b) => `${b.getAttribute('aria-label') ?? ''} ${b.textContent ?? ''}`));
+      expect([named39.filter((n) => n.includes('old:pw')), (await page.locator('main').innerText()).includes('old:pw')]).toEqual([[], false]);
+      await material().getByRole('button', { name: 'Close' }).click();
+      // The OLDER of two classes holding one path — and one of TWO classes of
+      // that same date holding it: the choice keeps ITS class. An older link's
+      // sign-in is never printed — not in its row, not in its Use button's name.
       await material().getByRole('button', { name: 'Choose a class file' }).click();
       await material().getByRole('combobox', { name: 'Class' }).selectOption({ label: 'Class 40 · 2026-09-20' });
       await material().getByRole('button', { name: 'Use https://nas.example/class-legacy.mp4 from Class 40 · 2026-09-20' }).waitFor();
@@ -1706,8 +1731,10 @@ describe('material for an empty item', () => {
       // LEGACY: the older link survives untouched and its sign-in is never shown.
       await goTo(app, '/items/it-legacy', { arrival: 'Older linked piece' });
       await material().getByText('https://nas.example/legacy.pdf', { exact: true }).first().waitFor();
-      expect(await page.locator('main').innerText()).not.toContain('old:pw');
-      expect(await refsOf('it-legacy')).toEqual(['https://old:pw@nas.example/legacy.pdf']);
+      await material().getByText('Old scan https://nas.example/old-scan.pdf', { exact: true }).first().waitFor();
+      const legacyNames = await page.locator('main button').evaluateAll((bs) => bs.map((b) => `${b.getAttribute('aria-label') ?? ''} ${b.textContent ?? ''}`));
+      expect([legacyNames.filter((n) => n.includes('old:pw')), (await page.locator('main').innerText()).includes('old:pw')]).toEqual([[], false]);
+      expect(await refsOf('it-legacy')).toEqual(LEGACY_PATHS);
 
       // With a base the files open; the practice screen and the routine show them.
       await openSettings(app);
@@ -1764,13 +1791,13 @@ describe('material for an empty item', () => {
         await material().getByRole('textbox', { name: 'What is it?' }).inputValue(),
         await material().getByRole('textbox', { name: 'Path or link' }).inputValue(),
       ]).toEqual(['Second link', 'scores/second.pdf']);
-      await refsBecome('it-legacy', ['https://old:pw@nas.example/legacy.pdf', 'manual/demo-gusheh.mp4', 'scores/first.pdf']);
+      await refsBecome('it-legacy', [...LEGACY_PATHS, 'manual/demo-gusheh.mp4', 'scores/first.pdf']);
       //   A REFUSED REMOVAL keeps its link on screen; Try again removes exactly it.
       await page.evaluate(() => void ((window as unknown as { __failNextSave: boolean }).__failNextSave = true));
       await material().getByRole('button', { name: 'Remove the link First link' }).click();
       await material().getByText('Not saved on this device yet', { exact: false }).waitFor();
       await material().getByRole('button', { name: 'Try again' }).click();
-      await refsBecome('it-legacy', ['https://old:pw@nas.example/legacy.pdf', 'manual/demo-gusheh.mp4']);
+      await refsBecome('it-legacy', [...LEGACY_PATHS, 'manual/demo-gusheh.mp4']);
 
       // A FILE WHOSE RECORD THE DEVICE REFUSES is never said added: the bytes
       // landed, the record did not — the picker says so, keeps the file for
@@ -1781,10 +1808,16 @@ describe('material for an empty item', () => {
       await page.locator('main input[type="file"]').first().setInputFiles(pdf);
       await page.getByText('“handout.pdf” was not added: The quota has been exceeded.', { exact: false }).waitFor();
       expect(await owned()).toEqual([]);
+      //   What waits belongs to the item it was picked FOR: another item's page
+      //   (the same screen, another item) neither shows it nor retries it there.
+      await goTo(app, '/items/it-sibling', { arrival: 'Its sibling' });
+      await page.getByText('Material (2)', { exact: true }).waitFor();
+      expect(await page.locator('main').innerText()).not.toContain('was not added');
+      await goTo(app, '/items/it-legacy', { arrival: 'Older linked piece' });
       await page.getByRole('button', { name: 'Try again' }).click();
       await persistedUntil(app, (st) => (st.state as { db: Db }).db.attachments.filter((a) => a.ownerId === 'it-legacy').length, (n) => n === 1);
       await reload(app);
-      expect(await owned()).toEqual(['handout.pdf']);
+      expect([await owned(), (await db(app)).attachments.filter((a) => a.ownerId === 'it-sibling').length]).toEqual([['handout.pdf'], 0]);
 
       // A CLASS LINK the device refuses is never half-added and keeps its words;
       // the same link added again lands and only then clears.
@@ -1802,6 +1835,43 @@ describe('material for an empty item', () => {
       // The form closes only once the link LANDED: the header's own Add link is back (it reads Cancel while the form is open).
       await class40.locator('button:not(.btn-primary)', { hasText: 'Add link' }).waitFor();
       expect(await lessonPaths()).toEqual(['manual/score.pdf', 'https://old:pw@nas.example/class-legacy.mp4', 'manual/handout-40.pdf']);
+      //   The class's own rows and their Remove names never print an older sign-in.
+      await class40.getByRole('button', { name: 'Remove https://nas.example/class-legacy.mp4 (the NAS file is kept)' }).waitFor();
+      const lessonNames = await page.locator('main button').evaluateAll((bs) => bs.map((b) => `${b.getAttribute('aria-label') ?? ''} ${b.textContent ?? ''}`));
+      expect([lessonNames.filter((n) => n.includes('old:pw')), (await page.locator('main').innerText()).includes('old:pw')]).toEqual([[], false]);
+      //   A REFUSED LINK REMOVAL says so and Try again removes exactly it.
+      await page.evaluate(() => void ((window as unknown as { __failNextSave: boolean }).__failNextSave = true));
+      await class40.getByRole('button', { name: 'Remove https://nas.example/class-legacy.mp4 (the NAS file is kept)' }).click();
+      await class40.getByText('Not removed on this device yet', { exact: false }).waitFor();
+      expect(await lessonPaths()).toEqual(['manual/score.pdf', 'https://old:pw@nas.example/class-legacy.mp4', 'manual/handout-40.pdf']);
+      await class40.getByRole('button', { name: 'Try again' }).click();
+      await persistedUntil(app, (st) => (st.state as { db: Db }).db.lessons.find((l) => l.id === 'L-40')!.recordings!.length, (n) => n === 2);
+      expect(await lessonPaths()).toEqual(['manual/score.pdf', 'manual/handout-40.pdf']);
+
+      // THE CHOSEN CLASS IS REMEMBERED ACROSS LATER CLASS CHANGES: with Class
+      // 40 deleted, the score it gave is still material — and Class 39, the
+      // other class of that date holding the same file, is never shown as
+      // where it was chosen from.
+      await class40.getByRole('button', { name: 'Delete lesson' }).click();
+      await persistedUntil(app, (st) => (st.state as { db: Db }).db.lessons.some((l) => l.id === 'L-40'), (held) => !held);
+      await goTo(app, '/items/it-empty', { arrival: 'Fresh study piece' });
+      await page.getByText('Material (4)', { exact: true }).waitFor();
+      const stillChosen = material().getByText('chosen from', { exact: false });
+      await stillChosen.nth(1).waitFor();
+      expect([await stillChosen.allInnerTexts(), (await material().innerText()).includes('Class 39')]).toEqual([
+        [expect.stringContaining('chosen from Class 41'), expect.stringContaining('chosen from Class 7')],
+        false,
+      ]);
+
+      // THE OWNER DELETED WHILE ITS FILE IS BEING WRITTEN: the bytes land, but
+      // no record is ever attached to an item that is gone.
+      await page.evaluate(() => (window as unknown as { __holdSaves(): Promise<boolean> }).__holdSaves());
+      await page.locator('main input[type="file"]').first().setInputFiles({ ...pdf, name: 'late.pdf' });
+      await page.getByRole('button', { name: 'Delete item' }).click();
+      await page.evaluate(() => void ((window as unknown as { __release: boolean }).__release = true));
+      await persistedUntil(app, (st) => (st.state as { db: Db }).db.items.some((i) => i.id === 'it-empty'), (held) => !held);
+      await reload(app);
+      expect((await db(app)).attachments.filter((a) => a.ownerId === 'it-empty' || a.name === 'late.pdf')).toEqual([]);
       expect(app.pageErrors.map((e) => e.message)).toEqual([]);
     } finally {
       await app.close();

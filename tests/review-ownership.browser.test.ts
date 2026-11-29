@@ -406,6 +406,31 @@ describe('handing a review date back to the app', () => {
       expect([unknown.includes('You chose'), unknown.includes('The app manages this date.'), unknown.split('2027-01-20').length - 1]).toEqual([false, false, 1]);
       expect((await facts(app, 'i-english')).nextReviewSource).toBeUndefined();
 
+      // --- 10. …and EVERY CLOSE EXPLANATION keeps it uncertain -------------
+      // Working, focused and Keep fresh, whole: the date stands in both, and
+      // neither summary calls it the musician's own. Saved, it is still
+      // nobody's on record.
+      const unknownBefore = await facts(app, 'i-english');
+      await page.getByRole('button', { name: 'Start a block' }).click();
+      await page.getByRole('button', { name: 'Finish' }).click();
+      await page.getByRole('button', { name: 'Same', exact: true }).click();
+      await page.getByRole('button', { name: 'Change status, focus, effort and return' }).click();
+      const comesBack = page.getByRole('group', { name: 'Comes back as' });
+      await comesBack.getByRole('button', { name: 'Working on this', exact: true }).click();
+      const unknownLine = 'Its date stands — who set it is not recorded, so it is kept';
+      await page.getByRole('button', { name: 'Change', exact: true }).click();
+      await page.getByText(`${unknownLine} — the next practice comes from your work on it.`, { exact: false }).waitFor();
+      expect((await page.locator('main').innerText()).includes('Your own date')).toBe(false);
+      await comesBack.getByRole('button', { name: 'Keep fresh', exact: true }).click();
+      await page.getByRole('group', { name: 'What this block covered' }).getByRole('button', { name: 'Whole-item check', exact: true }).click();
+      await page.getByText(`${unknownLine} — extra practice doesn’t move it.`, { exact: false }).waitFor();
+      expect((await page.locator('main').innerText()).includes('Your own date')).toBe(false);
+      await page.getByRole('button', { name: 'Save block' }).click();
+      await page.getByRole('navigation', { name: 'Primary' }).waitFor();
+      await reload(app);
+      const unknownAfter = await facts(app, 'i-english');
+      expect([unknownAfter.nextReviewDate, unknownAfter.nextReviewSource, unknownAfter.openRows]).toEqual([unknownBefore.nextReviewDate, undefined, unknownBefore.openRows]);
+
       expect(app.pageErrors.map((e) => e.message)).toEqual([]);
     } finally {
       await app.close();

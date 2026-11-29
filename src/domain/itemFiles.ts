@@ -256,18 +256,18 @@ export function itemFiles(db: PracticeDB, itemId: ID): ItemFile[] {
 
   // 3. DIRECT references the owner attached to the item itself — useful
   //    material that needs no artificial lesson to hang from — each saying
-  //    which class it was CHOSEN from: the class of this instrument holding
-  //    that very file on the date recorded when it was chosen. A typed link
-  //    records no class date and claims no class; two classes of one date
-  //    holding the same file claim neither.
+  //    which class it was CHOSEN from: the very class recorded when it was
+  //    chosen (`lessonId`), and only while that class still holds the file. A
+  //    typed link records no class and claims none; another class holding the
+  //    same file — the same date or not, before or after the chosen one is
+  //    gone — never stands in for it.
   const direct = item?.references ?? [];
-  const origins = direct.some((r) => r.date) && item ? classFileOrigins(db, item.instrumentId) : new Map<string, (ClassFileOrigin & { date: ISODate })[]>();
+  const origins = direct.some((r) => r.lessonId) && item ? classFileOrigins(db, item.instrumentId) : new Map<string, ClassFileOrigin[]>();
   for (const rec of direct) {
     const key = fileKey('archive', rec.path);
     if (!key || seen.has(key)) continue;
     seen.add(key);
-    const held = rec.date ? (origins.get(referenceKey(rec.path)) ?? []).filter((o) => o.date === rec.date) : [];
-    const from = held.length === 1 ? { lessonId: held[0].lessonId, label: held[0].label, role: held[0].role, wholeClass: held[0].wholeClass } : undefined;
+    const from = rec.lessonId ? (origins.get(referenceKey(rec.path)) ?? []).find((o) => o.lessonId === rec.lessonId) : undefined;
     out.push({
       source: 'reference',
       id: rec.id,
@@ -278,7 +278,7 @@ export function itemFiles(db: PracticeDB, itemId: ID): ItemFile[] {
       root: 'archive',
       sizeBytes: rec.sizeBytes,
       notes: rec.notes,
-      ...(from ? { pinnedFrom: from } : {}),
+      ...(from ? { pinnedFrom: { lessonId: from.lessonId, label: from.label, role: from.role, wholeClass: from.wholeClass } } : {}),
       inline: false,
     });
   }
@@ -399,8 +399,8 @@ export function lessonFiles(db: PracticeDB, lessonId: ID): ItemFile[] {
 // gives that session — and it is pinned as an ordinary direct reference
 // (`PracticeItem.references`): the same path, the same base and resolver, no
 // copied bytes, no piece membership, nothing assigned to a sibling. The class a
-// pinned file came from is DERIVED from the class still holding that path,
-// never stored beside it.
+// pinned file was chosen from is recorded with it (`lessonId`, provenance only)
+// and shown only while that class still holds the path.
 // ---------------------------------------------------------------------------
 
 export interface ClassFileOrigin {
@@ -455,11 +455,11 @@ function classFilesByLesson(db: PracticeDB, instrumentId: ID): { lesson: Practic
     });
 }
 
-/** Every class of this instrument holding each path, with its date — never the newest one standing for all. */
-function classFileOrigins(db: PracticeDB, instrumentId: ID): Map<string, (ClassFileOrigin & { date: ISODate })[]> {
-  const out = new Map<string, (ClassFileOrigin & { date: ISODate })[]>();
-  for (const { lesson, files } of classFilesByLesson(db, instrumentId)) {
-    for (const f of files) out.set(f.key, [...(out.get(f.key) ?? []), { lessonId: f.lessonId, label: f.label, role: f.role, wholeClass: f.wholeClass, date: lesson.date }]);
+/** Every class of this instrument holding each path — never the newest one standing for all. */
+function classFileOrigins(db: PracticeDB, instrumentId: ID): Map<string, ClassFileOrigin[]> {
+  const out = new Map<string, ClassFileOrigin[]>();
+  for (const { files } of classFilesByLesson(db, instrumentId)) {
+    for (const f of files) out.set(f.key, [...(out.get(f.key) ?? []), { lessonId: f.lessonId, label: f.label, role: f.role, wholeClass: f.wholeClass }]);
   }
   return out;
 }

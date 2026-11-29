@@ -156,19 +156,14 @@ export function newReferenceRefusal(path: string): string | null {
   return null;
 }
 
-/** A stored path as it may be SHOWN: an older link's sign-in is never printed on a new screen. */
-export function displayReferencePath(path: string): string {
-  const p = path.trim();
-  if (!HTTP_RE.test(p)) return p;
-  try {
-    const url = new URL(p);
-    if (!url.username && !url.password) return p;
-    url.username = '';
-    url.password = '';
-    return url.toString();
-  } catch {
-    return p.replace(/\/\/[^/@]*@/, '//');
-  }
+/**
+ * A stored path or title as it may be SHOWN, visibly or to a screen reader:
+ * the sign-in of EVERY link written in it — the whole text, or a link inside a
+ * descriptive title — is never printed on a new screen. The stored record is
+ * never rewritten.
+ */
+export function displayReferencePath(text: string): string {
+  return text.trim().replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/?#]*@/gi, '$1');
 }
 
 /** Openable URL, or null. Thin wrapper over {@link resolveRecording}. */

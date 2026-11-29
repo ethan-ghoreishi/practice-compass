@@ -1,5 +1,6 @@
 import type { ISODate, PracticeItem } from './types';
 import { effectiveReturnDate, returnIntentOf } from './scoring';
+import { reviewDateOwner } from './scheduling';
 import { dayDiff, parseISODate, toISODate, todayISODate } from './util';
 
 // ---------------------------------------------------------------------------
@@ -28,15 +29,6 @@ export interface NextPractice {
   keptNote?: string;
 }
 
-function provenance(item: PracticeItem): string {
-  const mode = item.reviewMode ?? 'auto';
-  if (mode === 'manual') return 'your date';
-  if (mode === 'interval') return 'fixed cadence';
-  if (item.nextReviewSource === 'user') return 'your date';
-  if (item.nextReviewSource === 'auto') return 'set by the app';
-  return 'an older date';
-}
-
 /**
  * Why and when this item next wants practice. `preparationDate` is the date of
  * the class it is LIVE-committed to (`preparationDatesByItem`), if any — a
@@ -52,7 +44,7 @@ export function nextPractice(args: { item: PracticeItem; preparationDate?: ISODa
   const stored = item.nextReviewDate;
   const lastDay = item.lastPractisedAt ? toISODate(new Date(item.lastPractisedAt)) : undefined;
   const kept = (date: ISODate | undefined) =>
-    stored && stored !== date ? { keptDate: stored, keptNote: `Review date ${stored} stays as it is (${provenance(item)}).` } : {};
+    stored && stored !== date ? { keptDate: stored, keptNote: `Review date ${stored} stays as it is (${reviewDateOwner(item)}).` } : {};
 
   if (preparationDate && preparationDate >= today) {
     const away = dayDiff(now, parseISODate(preparationDate));
