@@ -378,7 +378,9 @@ link, and be mode 700), streams the four modules into it over the verified
 connection, checks their sha256 against the files it installed from, asks the
 new release for its `version` (the four digests), establishes the configured
 `--state` folder for the archive (refused when another is already
-established), then installs the app — recording that `version` line
+established, and when it holds no journal of this archive unless the owner
+declares it new with `PC_NEW_STATE=1` — an empty folder named by mistake is
+never bound beside a pending change), then installs the app — recording that `version` line
 (`Contents/Resources/release.json`) and the release folder (`release-dir`) —
 and only then switches the configuration's `PC_REMOTE_DIR`. The replaced app
 is kept whole; every release folder stays. Before EVERY change (apply, retry,

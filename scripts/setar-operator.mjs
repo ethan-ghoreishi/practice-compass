@@ -215,10 +215,21 @@ export function establishedState(root, state) {
   return bound;
 }
 
-/** Establish `state` as this archive's private folder — once, deliberately (the installer does it). */
+/**
+ * Establish `state` as this archive's private folder — once, deliberately
+ * (the installer does it). Only a folder that already holds THIS archive's
+ * journal (the writer's own `rootId`), or one the owner explicitly declares
+ * new (`PC_OPERATOR_NEW_STATE=1`): an empty folder named by mistake while the
+ * real one holds a pending change is refused, never bound.
+ */
 export function establishState(root, state) {
   const real = realpathSync.native(resolve(state));
   if (establishedState(root, state) === real) return { established: 'unchanged' };
+  const journal = join(real, 'journal.json');
+  const ours = existsSync(journal) && JSON.parse(readFileSync(journal, 'utf8')).rootId === archiveIdOf(root);
+  if (!ours && process.env.PC_OPERATOR_NEW_STATE !== '1') {
+    throw new Refusal('This folder holds no journal of this archive, so it may not be the one its changes are kept in; nothing was established. Name the folder that holds them, or — only if this archive has never had a change — install with PC_NEW_STATE=1.');
+  }
   const all = { ...readBindings(), [archiveIdOf(root)]: real };
   mkdirSync(dirname(bindingsPath()), { recursive: true, mode: 0o700 });
   writeFileSync(`${bindingsPath()}.tmp`, `${JSON.stringify(all, null, 2)}\n`, { mode: 0o600 });

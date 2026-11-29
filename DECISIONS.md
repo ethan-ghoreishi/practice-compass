@@ -22,8 +22,9 @@ review". The decisions behind them:
   both sides and the agreed base (the key the book records; an older book reads
   its agreed commit once); a bytes-only change flows alone and is
   a conflict beside the other side's change. With no attachments the key is the
-  records' hash, so older books and remotes read as before; a device with
-  attachments and an older book is asked once whenever the sides differ.
+  records' hash, so older books and remotes read as before; an older book on
+  a device with attachments takes its base from the commit it agreed on, so a
+  one-sided change still flows.
   Exports read storage in one transaction; an incomplete snapshot is never
   published; a losing archive records what it lacked.
 - **A control acts on the occurrence on screen**, by its key, and a stale tap

@@ -135,8 +135,11 @@ case "$cmd" in
     got=$(nas "cd $(q "$rel") && sha256sum $MODULES" </dev/null | awk '{print $1}' | tr '\n' ' ') || got=''
     [ "$want" = "$got" ] || refuse "The NAS copy of this release does not match these files; the app was not changed and the configuration still names the previous release."
     version=$(nas "$(operator "$rel") version" </dev/null) || refuse "The new NAS release did not answer; the app was not changed."
-    # 2. ITS STATE FOLDER, established once for this archive (refused if another is already established).
-    established=$(nas "$(operator "$rel") establish" </dev/null) || established=''
+    # 2. ITS STATE FOLDER, established once for this archive (refused if another is already established,
+    #    or if this one holds no journal of the archive and nobody said it is new).
+    # Only a folder holding this archive's journal — or, said explicitly with PC_NEW_STATE=1, a new one.
+    newstate=''; [ "${PC_NEW_STATE:-}" = 1 ] && newstate='PC_OPERATOR_NEW_STATE=1 '
+    established=$(nas "$newstate$(operator "$rel") establish" </dev/null) || established=''
     case "$established" in *'"established"'*) ;; *) refuse "The NAS would not establish the configured private state folder for this archive; nothing was switched. $established" ;; esac
     # 3. THE MAC APP, recording the release it belongs to.
     work=$(mktemp -d)

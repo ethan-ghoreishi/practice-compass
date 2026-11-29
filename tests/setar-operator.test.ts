@@ -211,8 +211,19 @@ describe('the Setar operator', () => {
 });
 
 describe('the Setar operator', () => {
-  it('offers every class decision and keeps a corrected file\'s role and part', () => {
-    const { root } = scratch();
+  it('offers every class decision and keeps a corrected file\'s role and part', async () => {
+    const { root, state } = scratch();
+    // FIRST ESTABLISHMENT: a folder with no journal of this archive is not
+    // taken on trust — the real one may hold a pending change — unless the
+    // owner says it is new.
+    const home = mkdtempSync(join(tmpdir(), 'setar-operator-home-'));
+    const establish = (env: Record<string, string>) =>
+      run('node', [join(process.cwd(), 'scripts', 'setar-operator.mjs'), '--root', root, '--state', state, 'establish'], { encoding: 'utf8', env: { ...process.env, PC_OPERATOR_HOME: home, ...env } }).then(
+        (r) => JSON.parse(r.stdout),
+        (e: { stdout: string }) => JSON.parse(e.stdout),
+      );
+    expect(await establish({})).toMatchObject({ refused: true, error: expect.stringContaining('holds no journal of this archive') });
+    expect(await establish({ PC_OPERATOR_NEW_STATE: '1' })).toEqual({ established: 'now' });
     // A registered piece in a class whose roster lacks it; a misspelled name
     // split over two numbered demonstration parts.
     const TYPO = `${EBADI}ی`;
