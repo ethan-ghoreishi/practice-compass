@@ -1,6 +1,6 @@
 ---
 contractId: 20261129-shape-a-practice-session-as-you-play-wit-bd19
-at: 2026-11-29T09:39:27.452Z
+at: 2026-11-29T09:55:13.790Z
 by: agent
 none: false
 entries:
@@ -129,24 +129,18 @@ entries:
     reverify: []
     truthHash: d1952a7f00f8a54077b28d8a52507c21f54c07712aed4e99bc01e4d17d9c9946
   - flowId: capture-a-practice-item
-    status: mechanics-updated
-    reason: "Implementation touched AND one shown sentence is now stale: the full
-      form no longer ends in 'the first practice setup' — status, focus,
-      priority, effort and reminders sit behind one optional 'Practice
-      preferences (optional)' entry with a one-line summary of the defaults
-      (ItemForm.tsx). Title-only creation and every default are unchanged
-      (ac-5). The canonical truth needs the owner's update of that step."
+    status: truth-proposed
+    reason: "Mapped implementation touched, and the one stale step (the form's
+      ending) is proposed in this lane: recurring preferences behind one
+      optional entry; title-only creation and every default unchanged (ac-5)."
     steps: []
     reverify: []
     truthHash: 42cd58fd38634a08a6c2d111247fee85e986e3336ed840b9582a88c16a8a679c
   - flowId: back-up-and-restore
-    status: mechanics-updated
-    reason: "Implementation touched AND step 4's 'changes' is now stronger than
-      written: the files and the database are installed in ONE IndexedDB
-      transaction after the last practice/edit check (installSnapshot), memory
-      only after commit, and a durable generation refuses stale windows; an
-      export missing bytes now says INCOMPLETE. The outcome the Flow promises
-      holds; its wording 'and only then the data' needs the owner's update
+    status: truth-proposed
+    reason: "Mapped implementation touched, and step 4 is proposed in this lane:
+      files and data install in ONE transaction after the last check, memory
+      only after commit, so a refused or interrupted install changes nothing
       (ac-12)."
     steps: []
     reverify: []
@@ -201,11 +195,11 @@ Mapped implementation touched: touchpoint(s) src/pages/RoutineRunner.tsx, src/do
 
 Insights read blocks and items exactly as before; this change adds no field to PracticeItem's history and changes no count, total or insight (practiceTotals, generateInsights untouched).
 
-## capture-a-practice-item — mechanics-updated
+## capture-a-practice-item — truth-proposed
 
-Implementation touched AND one shown sentence is now stale: the full form no longer ends in 'the first practice setup' — status, focus, priority, effort and reminders sit behind one optional 'Practice preferences (optional)' entry with a one-line summary of the defaults (ItemForm.tsx). Title-only creation and every default are unchanged (ac-5). The canonical truth needs the owner's update of that step.
+Mapped implementation touched, and the one stale step (the form's ending) is proposed in this lane: recurring preferences behind one optional entry; title-only creation and every default unchanged (ac-5).
 
-## back-up-and-restore — mechanics-updated
+## back-up-and-restore — truth-proposed
 
-Implementation touched AND step 4's 'changes' is now stronger than written: the files and the database are installed in ONE IndexedDB transaction after the last practice/edit check (installSnapshot), memory only after commit, and a durable generation refuses stale windows; an export missing bytes now says INCOMPLETE. The outcome the Flow promises holds; its wording 'and only then the data' needs the owner's update (ac-12).
+Mapped implementation touched, and step 4 is proposed in this lane: files and data install in ONE transaction after the last check, memory only after commit, so a refused or interrupted install changes nothing (ac-12).
 

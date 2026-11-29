@@ -313,5 +313,59 @@ describe('every inbound door reaches the same v17 model', () => {
         rmSync(root, { recursive: true, force: true });
       }
     }
+
+    // --- 10. ROLLBACK to the build before this lane (4c7f610, same schema) ---
+    // Reinstalling it must read what this build writes: plan rows with keys
+    // and measured seconds, a block tagged with its row, routine keys, the
+    // install generation row — and this build's full export.
+    const prior = join(mkdtempSync(join(tmpdir(), 'pc-prior-')), 'app');
+    execFileSync('git', ['worktree', 'add', '--detach', prior, '4c7f61068ee76d83e6991f5a772575f47af95f60'], { stdio: 'pipe' });
+    symlinkSync(join(process.cwd(), 'node_modules'), join(prior, 'node_modules'));
+    const now = await openPracticeApp({ now: CLOCK });
+    const before = await openPracticeApp({ now: CLOCK, root: prior });
+    try {
+      await importBackup(now, 'v16.json', wrap({ ...v16Db(), attachments: [] }));
+      expect(await importOutcome(now)).toContain('Imported');
+      await reload(now);
+      const fullExport = await exportBackup(now);
+      await goTo(now, '/plan?minutes=20');
+      await now.page.getByRole('button', { name: /^Start plan|^Start without/ }).click();
+      await now.page.getByRole('button', { name: /^Start / }).first().click();
+      await now.page.getByRole('button', { name: 'Pause' }).click();
+      const written = await persistedUntil(now, (s) => s.state as { activePlan: { segments: { key?: string }[] } | null; active: { plan?: unknown } | null }, (st) => !!st.active?.plan);
+      expect(written.activePlan!.segments.every((seg) => typeof seg.key === 'string')).toBe(true);
+      // The prior build imports this build's export…
+      await importBackup(before, 'from-this-build.json', fullExport);
+      expect(await importOutcome(before)).toContain('Imported');
+      // …and hydrates this build's envelope, the plan and its open block intact.
+      await writePersistedState(before, written, SCHEMA_VERSION);
+      await before.page.evaluate(
+        () =>
+          new Promise<void>((resolve, reject) => {
+            const req = indexedDB.open('practice-compass');
+            req.onerror = () => reject(req.error);
+            req.onsuccess = () => {
+              const tx = req.result.transaction('kv', 'readwrite');
+              tx.objectStore('kv').put({ key: 'practice-compass:generation', value: '3' });
+              tx.oncomplete = () => (req.result.close(), resolve());
+              tx.onerror = () => reject(tx.error);
+            };
+          }),
+      );
+      await reload(before);
+      await goTo(before, '/active');
+      await before.page.getByRole('button', { name: 'Resume' }).waitFor();
+      expect(((await readPersistedState(before)).state as { activePlan: unknown }).activePlan).toBeTruthy();
+      expect(before.pageErrors.map((e) => e.message)).toEqual([]);
+      expect(now.pageErrors.map((e) => e.message)).toEqual([]);
+    } finally {
+      await now.close();
+      await before.close();
+      try {
+        execFileSync('git', ['worktree', 'remove', '--force', prior], { stdio: 'pipe' });
+      } catch {
+        rmSync(prior, { recursive: true, force: true });
+      }
+    }
   }, 900_000);
 });

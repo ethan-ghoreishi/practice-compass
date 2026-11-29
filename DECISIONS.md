@@ -46,6 +46,12 @@ Lane `20261129-shape-a-practice-session-as-you-play-wit-bd19` (issue #64).
   preview id, data on stdin; `register` is never consent to a roster; a request
   id answers a duplicate from its record; publication is reported from the
   writer's journal (filed / unconfirmed → retry only / confirmed at digest).
+- **Rollback is reinstalling the previous build.** No schema bump: the build
+  before this lane (`4c7f610`) hydrates this build's persisted state — keyed
+  plan rows, measured seconds, a block tagged with its row, routine keys, the
+  generation row — and imports its full export (proved in
+  `practice-session-inbound.browser.test.ts`, section 10). The Mac app keeps
+  each replaced copy, renamed, for `setar-operator.sh rollback`.
 
 ## Setar maintenance stops and asks rather than recover on a guess (2026-10-31)
 
