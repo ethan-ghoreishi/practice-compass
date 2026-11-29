@@ -81,6 +81,7 @@ import {
   itemOwnedAttachments,
   retargetRoutineInstrument,
   runElapsedSeconds,
+  locateClock,
   segmentBoundaries,
   skipCurrentSegment,
   toRunSegments,
@@ -398,7 +399,8 @@ interface StoreState {
    */
   startPlan: (plan: SessionPlan, acceptedKey?: string) => 'empty' | 'short' | 'partial' | null;
   /** Start a real block seeded from the current segment (→ /active → /close). Returns the live check it ran. */
-  beginPlanSegment: () => PlanStartCheck | null;
+  /** `key` names the row the screen showed; another row now at the pointer is refused (`stale`), never begun. */
+  beginPlanSegment: (key?: string) => PlanStartCheck | null;
   /**
    * Skip a pending row — the one named by `key`, the current one by default —
    * recording nothing; other targets keep their minutes. A row whose block is
@@ -696,12 +698,12 @@ interface StoreState {
   startRoutineRun: (routineId: ID, shortOnTime: boolean, authoredSegments: RoutineSegment[]) => void;
   pauseRoutineRun: () => void;
   resumeRoutineRun: () => void;
-  /** MOVE ON: end the current segment now, keeping the time practised in it. */
-  moveOnRoutineRun: () => void;
-  /** SKIP: end the current segment now and record nothing for it, however long it ran. */
-  skipRoutineRun: () => void;
-  /** Remove a segment the run has not reached yet; records nothing, changes no other segment. */
-  removeRoutineSegment: (index: number) => void;
+  /** MOVE ON: end the current segment now, keeping the time practised in it. `key` is the occurrence the screen showed: once the clock has passed it, nothing happens. */
+  moveOnRoutineRun: (key?: string) => void;
+  /** SKIP: end the current segment now and record nothing for it, however long it ran. `key` as for Move on. */
+  skipRoutineRun: (key?: string) => void;
+  /** Remove an occurrence (by key) the run has not reached yet; records nothing, changes no other segment. */
+  removeRoutineSegment: (key: string) => void;
   /** Move an occurrence the clock has not reached (by key) one place earlier or later — its frozen entry and effective time together. */
   moveRoutineSegment: (key: string, dir: -1 | 1) => void;
   /** Turn the active run into real practice blocks — at most one per distinct bound item, carrying its actual elapsed running time — then clear it. */
@@ -752,6 +754,25 @@ const jsonStorage = createJSONStorage(() => idbStorage)!;
  * LANDED — called right after that `set()`, so `storageSettled()` is its own
  * write. A failed write keeps the bytes the on-disk records still describe.
  */
+/**
+ * The open block goes away UNSAVED — discarded, or its item deleted or gone:
+ * a plan row it was begun for keeps its clock time once (spent, never
+ * recorded) and stays pending. The one place every such release goes through.
+ */
+function releaseBlock(s: Pick<StoreState, 'active' | 'activePlan'>): Pick<StoreState, 'active' | 'activePlan'> {
+  const index = s.active ? ownedPlanSegment(s.activePlan, s.active.plan) : -1;
+  return index >= 0 && s.active && s.activePlan
+    ? { active: null, activePlan: discardPlanBlock(s.activePlan, index, sessionElapsedSeconds(s.active)) }
+    : { active: null, activePlan: s.activePlan };
+}
+
+/** The occurrence the routine clock is in right now, unless the screen named another (a late tap after a boundary). */
+function shownRoutineIndex(run: ActiveRoutine, elapsedSeconds: number, key?: string): number {
+  const clock = locateClock(run.segs, elapsedSeconds);
+  if (clock.finished) return -1;
+  return key === undefined || run.segs[clock.segIndex]?.key === key ? clock.segIndex : -1;
+}
+
 function deleteBlobsOnceLanded(ids: ID[]): void {
   if (ids.length === 0) return;
   void storageSettled().then(
@@ -826,10 +847,12 @@ export const useStore = create<StoreState>()(
         return null;
       },
 
-      beginPlanSegment: () => {
+      beginPlanSegment: (key) => {
         const { activePlan, db, active, activeRoutine } = get();
         if (!activePlan) return null;
         const seg = activePlan.segments[activePlan.pointer];
+        // Begin acts on the row the screen showed, never on whatever now sits at the pointer.
+        if (key !== undefined && seg?.key !== key) return { ok: false, reason: 'stale' };
         // A block already open for THIS row is resumed, never restarted or
         // replaced: the caller opens it (another view's Begin lands here too).
         if (active && ownedPlanSegment(activePlan, active.plan) === activePlan.pointer) return { ok: false, reason: 'busy' };
@@ -1303,7 +1326,9 @@ export const useStore = create<StoreState>()(
                 })
               : s.db.archiveSources,
           },
-          active: s.active?.itemId === id ? null : s.active,
+          // A block open on it goes too — through the one release, so a plan
+          // row it was begun for keeps the clock time it already ran.
+          ...(s.active?.itemId === id ? releaseBlock(s) : {}),
         }));
         deleteBlobsOnceLanded(owned.map((a) => a.id));
       },
@@ -1858,11 +1883,9 @@ export const useStore = create<StoreState>()(
       },
 
       cancelSession: () => {
-        const { active, activePlan } = get();
         // A discarded block begun for a plan row: its clock time counts once
         // as time spent, nothing is recorded, and the row stays pending.
-        const index = active ? ownedPlanSegment(activePlan, active.plan) : -1;
-        set(index >= 0 && active && activePlan ? { active: null, activePlan: discardPlanBlock(activePlan, index, sessionElapsedSeconds(active)) } : { active: null });
+        set(releaseBlock(get()));
       },
 
       closeSession: (input) => {
@@ -1871,7 +1894,7 @@ export const useStore = create<StoreState>()(
         if (!active) return;
         const item = db.items.find((i) => i.id === active.itemId);
         if (!item) {
-          set({ active: null });
+          set(releaseBlock(get()));
           return;
         }
 
@@ -2471,10 +2494,11 @@ export const useStore = create<StoreState>()(
       // finishRoutine() directly, bypassing the component's result snapshot
       // and leaving the screen blank once activeRoutine was cleared out from
       // under it.
-      moveOnRoutineRun: () => {
+      moveOnRoutineRun: (key) => {
         const { activeRoutine } = get();
         if (!activeRoutine) return;
         const elapsedSeconds = runElapsedSeconds(activeRoutine.accumulatedSeconds, activeRoutine.runningSince, activeRoutine.running, new Date());
+        if (shownRoutineIndex(activeRoutine, elapsedSeconds, key) < 0) return;
         const segs = skipCurrentSegment(activeRoutine.segs, elapsedSeconds);
         const signalledThrough = acknowledgeThrough(activeRoutine.signalledThrough, elapsedSeconds, segmentBoundaries(segs));
         set({ activeRoutine: { ...activeRoutine, segs, signalledThrough } });
@@ -2489,19 +2513,22 @@ export const useStore = create<StoreState>()(
         if (moved) set({ activeRoutine: { ...activeRoutine, authoredSegments: moved.authored, segs: moved.segs } });
       },
 
-      removeRoutineSegment: (index) => {
+      removeRoutineSegment: (key) => {
         const { activeRoutine } = get();
         if (!activeRoutine) return;
         const elapsedSeconds = runElapsedSeconds(activeRoutine.accumulatedSeconds, activeRoutine.runningSince, activeRoutine.running, new Date());
+        const index = activeRoutine.segs.findIndex((x) => x.key === key);
+        if (index < 0) return;
         const segs = removePendingSegment(activeRoutine.segs, index, elapsedSeconds);
         if (segs === activeRoutine.segs) return;
         set({ activeRoutine: { ...activeRoutine, segs } });
       },
 
-      skipRoutineRun: () => {
+      skipRoutineRun: (key) => {
         const { activeRoutine } = get();
         if (!activeRoutine) return;
         const elapsedSeconds = runElapsedSeconds(activeRoutine.accumulatedSeconds, activeRoutine.runningSince, activeRoutine.running, new Date());
+        if (shownRoutineIndex(activeRoutine, elapsedSeconds, key) < 0) return;
         const segs = skipSegmentUnpractised(activeRoutine.segs, elapsedSeconds);
         // Skip clamps the boundary onto elapsed itself — acknowledge it silently
         // (never nextSignal's announcing path), or the very next render would

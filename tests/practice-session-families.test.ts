@@ -186,7 +186,7 @@ describe('the shared session-control policy', () => {
         expected: { warm: 2, chahar: 3 },
       },
       // Remove a not-yet-reached segment, then Finish early at 70 s: no block for the removed item.
-      { name: 'remove pending, finish early', script: [[30, (s) => s.removeRoutineSegment(1)]], finishAt: 70, expected: { warm: 1 } },
+      { name: 'remove pending, finish early', script: [[30, (s) => s.removeRoutineSegment('r1')]], finishAt: 70, expected: { warm: 1 } },
       // Paused 80 s into the piece, wall time passes, then Skip: nothing for the piece.
       {
         name: 'paused skip after real elapsed time',
@@ -203,7 +203,7 @@ describe('the shared session-control policy', () => {
         name: 'all removed',
         script: [
           [10, (s) => s.skipRoutineRun()],
-          [10, (s) => s.removeRoutineSegment(3)],
+          [10, (s) => s.removeRoutineSegment('r3')],
           [10, (s) => s.skipRoutineRun()],
           [10, (s) => s.skipRoutineRun()],
         ],
@@ -229,7 +229,7 @@ describe('the shared session-control policy', () => {
     at(90);
     useStore.getState().moveOnRoutineRun();
     at(100);
-    useStore.getState().removeRoutineSegment(2);
+    useStore.getState().removeRoutineSegment('r2');
     at(130);
     const live = useStore.getState().activeRoutine!;
     expect(runSegmentStates(WARM_UP, live.segs, 130)).toEqual(['moved_on', 'current', 'skipped', 'pending']);
@@ -237,8 +237,8 @@ describe('the shared session-control policy', () => {
     expect(live.segs.map((s) => s.seconds)).toEqual([90, 180, 0, 60]);
     expect(routineRunTime(WARM_UP, live.segs, 130)).toEqual({ planned: 420, remaining: 200, unused: 90 });
     // Completed records cannot be removed retrospectively, nor the current one.
-    useStore.getState().removeRoutineSegment(0);
-    useStore.getState().removeRoutineSegment(1);
+    useStore.getState().removeRoutineSegment('r0');
+    useStore.getState().removeRoutineSegment('r1');
     expect(useStore.getState().activeRoutine!.segs).toBe(live.segs);
 
     // DUPLICATE FINISH counts each real item once.
@@ -319,7 +319,7 @@ describe('the shared session-control policy', () => {
     seed(routineDb());
     useStore.getState().startRoutineRun('rt', false, WARM_UP);
     at(30);
-    useStore.getState().removeRoutineSegment(2);
+    useStore.getState().removeRoutineSegment('r2');
     const before = routineSessionTime(R().segs, E_());
     useStore.getState().moveRoutineSegment('r3', -1);
     useStore.getState().moveRoutineSegment('r3', -1);
@@ -376,6 +376,49 @@ describe('the shared session-control policy', () => {
     // The routine itself, and the review rows, are exactly as authored.
     expect(useStore.getState().db.pathwayRoutines[0].segments).toEqual(WARM_UP);
     expect(useStore.getState().db.reviews.map((r) => [r.dueDate, r.completedAt])).toEqual([['2026-10-25', undefined]]);
+
+    // A CONTROL ACTS ON THE OCCURRENCE IT SHOWED. Skip and Move on name the
+    // row on screen: once the clock has crossed into the next one, a late tap
+    // changes nothing; Remove names its row by key, so after a reorder it
+    // removes exactly that occurrence, never whatever sits at its old index.
+    seed(routineDb());
+    useStore.getState().startRoutineRun('rt', false, WARM_UP);
+    at(119);
+    const shown = R().segs[locateClock(R().segs, E_()).segIndex].key;
+    expect(shown).toBe('r0');
+    at(121); // the boundary passed between render and tap
+    const unmoved = JSON.stringify(R().segs);
+    useStore.getState().skipRoutineRun(shown);
+    useStore.getState().moveOnRoutineRun(shown);
+    expect(JSON.stringify(R().segs)).toBe(unmoved);
+    useStore.getState().skipRoutineRun(R().segs[locateClock(R().segs, E_()).segIndex].key);
+    expect(R().segs.map((x) => [x.key, x.seconds, !!x.skipped])).toEqual([
+      ['r0', 120, false],
+      ['r1', 1, true],
+      ['r2', 60, false],
+      ['r3', 60, false],
+    ]);
+    // Now in r2, the clock's row: it neither moves nor is removed.
+    useStore.getState().removeRoutineSegment('r2');
+    expect(JSON.stringify(R().segs.map((x) => [x.key, x.seconds]))).toBe(JSON.stringify([['r0', 120], ['r1', 1], ['r2', 60], ['r3', 60]]));
+    seed(routineDb());
+    useStore.getState().startRoutineRun('rt', false, WARM_UP);
+    at(30);
+    useStore.getState().moveRoutineSegment('r3', -1);
+    useStore.getState().removeRoutineSegment('r2'); // the repeated warm-up, now at index 3 — not Breathe, now at its old index 2
+    expect([labels(), R().segs.map((x) => [x.key, x.seconds, !!x.skipped])]).toEqual([
+      ['Open strings', 'Chahārmezrāb slow', 'Breathe', 'Open strings again'],
+      [
+        ['r0', 120, false],
+        ['r1', 180, false],
+        ['r3', 60, false],
+        ['r2', 0, true],
+      ],
+    ]);
+    // Two occurrences under one key could never be told apart: such a run is refused at hydration.
+    const twice = JSON.parse(JSON.stringify({ activeRoutine: R() }));
+    twice.activeRoutine.segs[3].key = 'r3';
+    expect(validateUnfinishedRun(twice)).toBe('The unfinished routine run names one segment twice.');
 
     // --- PLAN: the same policy over independently closed blocks ------------
     const seg = (itemId: string, minutes: number, bucket: PlanSegment['bucket']): PlanSegment => ({
@@ -675,6 +718,51 @@ describe('session plan reordering', () => {
     ]);
     expect(S().beginPlanSegment()).toMatchObject({ ok: true });
     expect(S().active!.plan).toEqual({ runStartedAt: T, segmentKey: 's1' });
+    // An older run whose row was SKIPPED AFTER PLAYING (no measured time then)
+    // beside a pending 4′ row: the total is never a confident zero — partial.
+    const skippedAfterPlaying = {
+      instrumentId: SETAR,
+      budgetMinutes: 10,
+      startedAt: T,
+      pointer: 1,
+      segments: [
+        { ...seg('a', 6, 'lesson'), status: 'skipped' as const },
+        { ...seg('b', 4, 'warmup'), status: 'pending' as const },
+      ],
+    };
+    seed(db({ items }));
+    useStore.setState({ activePlan: withPlanKeys(skippedAfterPlaying), active: null });
+    expect(line()).toEqual([0, 4, true]);
+    // …while a run measured from its start, skipping a row it never began, is no lower bound.
+    seed(db({ items }));
+    S().startPlan({ ...plan, budgetMinutes: 10, segments: [seg('a', 6, 'lesson'), seg('b', 4, 'warmup')] });
+    S().skipPlanSegment('s0');
+    expect(line()).toEqual([0, 4, false]);
+
+    // BEGIN ACTS ON THE ROW IT SHOWED: another view moved the next row away
+    // between render and tap — nothing begins; the row now at the pointer
+    // begins only when it is the one named.
+    seed(db({ items }));
+    S().startPlan({ ...plan, budgetMinutes: 30, segments: [seg('a', 10, 'lesson'), seg('c', 12, 'deep')] });
+    const shownKey = S().activePlan!.segments[S().activePlan!.pointer].key;
+    S().movePlanRunSegment('s1', -1);
+    expect([S().beginPlanSegment(shownKey), S().active]).toEqual([{ ok: false, reason: 'stale' }, null]);
+    expect(S().beginPlanSegment('s1')).toMatchObject({ ok: true });
+    expect(S().active!.plan!.segmentKey).toBe('s1');
+    // DELETING THE PIECE BEING PRACTISED goes through the one unsaved release:
+    // its row keeps the 3′ the clock ran, once, records nothing, stays pending.
+    at(180);
+    S().deleteItem('c');
+    expect([S().active, S().db.blocks.length, S().activePlan!.segments.map((x) => [x.key, x.status, x.elapsedSeconds]), line(), planRunTime(S().activePlan!).recorded]).toEqual([
+      null,
+      0,
+      [
+        ['s1', 'pending', 180],
+        ['s0', 'pending', undefined],
+      ],
+      [3, 22, false],
+      0,
+    ]);
 
     // THE CLASS START GUARD survives a reorder: a row committed to the next
     // class AFTER Start, holding less than its useful floor (a whole work, 10′),

@@ -260,18 +260,20 @@ export function SaveStatus({ ack, current, onRetry, subject }: { ack?: Ack; curr
   );
 }
 
+/** The identity a ↑/↓ control carries: the row it moves and which way — never its name, which two rows can share. */
+// eslint-disable-next-line react-refresh/only-export-components -- the move controls' shared identity
+export const moveControl = (row: string, dir: -1 | 1) => `${row}:${dir}`;
+
 /**
- * After a ↑/↓ move, keep focus on the control just used — found again by its
- * name, since the row re-renders elsewhere — or on its twin once this one
- * disables at an end, so repeated moves by keyboard need no hunting.
+ * After a ↑/↓ move, keep focus on the control just used — found again by the
+ * row it moved (`data-move`, `row` being that row's identity AFTER the move),
+ * since the row re-renders elsewhere — or on its twin once this one disables
+ * at an end, so repeated moves by keyboard need no hunting.
  */
-export function keepMoveFocus(button: HTMLButtonElement): void {
-  const label = button.getAttribute('aria-label') ?? '';
-  const other = label.endsWith(' earlier') ? label.replace(/ earlier$/, ' later') : label.replace(/ later$/, ' earlier');
+export function keepMoveFocus(row: string, dir: -1 | 1): void {
   requestAnimationFrame(() => {
-    const buttons = [...document.querySelectorAll<HTMLButtonElement>('button[aria-label]')];
-    const find = (name: string) => buttons.find((b) => b.getAttribute('aria-label') === name && !b.disabled);
-    (find(label) ?? find(other))?.focus();
+    const find = (d: -1 | 1) => [...document.querySelectorAll<HTMLButtonElement>('button[data-move]')].find((b) => b.dataset.move === moveControl(row, d) && !b.disabled);
+    (find(dir) ?? find(dir === 1 ? -1 : 1))?.focus();
   });
 }
 

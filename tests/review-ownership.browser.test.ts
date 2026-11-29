@@ -389,8 +389,9 @@ describe('handing a review date back to the app', () => {
             attachments: [],
             items: now9.items.map((i) => {
               if (i.id !== 'i-english') return i;
-              const { nextReviewSource: _unknown, ...rest } = i as typeof i & { nextReviewSource?: string };
-              return { ...rest, reviewMode: 'auto' };
+              const rest: Record<string, unknown> = { ...i, reviewMode: 'auto' };
+              delete rest.nextReviewSource;
+              return rest;
             }),
           },
           files: [],

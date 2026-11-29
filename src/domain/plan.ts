@@ -1160,6 +1160,12 @@ export interface PlanRun {
   /** Index of the next segment to practise; === segments.length when finished. */
   pointer: number;
   segments: PlanRunSegment[];
+  /**
+   * Keyed after the fact (`withPlanKeys`): a run persisted before rows had
+   * identity, whose earlier blocks — played, skipped or discarded — carry no
+   * measured time, so its session total is only ever a labelled lower bound.
+   */
+  unmeasured?: true;
 }
 
 /**
@@ -1187,7 +1193,7 @@ export function withPlanKeys<R extends PlanRun>(run: R): R {
     taken.add(`s${n}`);
     return `s${n}`;
   };
-  return { ...run, segments: run.segments.map((s) => (typeof s.key === 'string' ? s : { ...s, key: fresh() })) };
+  return { ...run, unmeasured: true, segments: run.segments.map((s) => (typeof s.key === 'string' ? s : { ...s, key: fresh() })) };
 }
 
 /**
@@ -1259,8 +1265,10 @@ export function movePlanRunSegment(run: PlanRun, index: number, dir: -1 | 1, loc
  * live block begun for it — excluding pauses, gaps between blocks and
  * off-plan practice. `remaining` is what the open row still asks for plus
  * every pending row's target: an overrun is the open row's own and never
- * eats a later row. `partial` marks an older run whose done rows carry no
- * measured time, so `spent` is a lower bound and is labelled as one.
+ * eats a later row. `partial` marks evidence that is missing — a done row
+ * with no measured time, or a run from before rows were keyed, whose earlier
+ * blocks (played, skipped after playing, discarded) were never measured — so
+ * `spent` is a lower bound and is labelled as one.
  */
 export function planSessionTime(
   run: PlanRun,
@@ -1268,7 +1276,7 @@ export function planSessionTime(
 ): { spentSeconds: number; remainingSeconds: number; partial: boolean } {
   let spent = 0;
   let remaining = 0;
-  let partial = false;
+  let partial = run.unmeasured === true;
   run.segments.forEach((s, i) => {
     spent += s.elapsedSeconds ?? 0;
     if (s.status === 'done' && s.elapsedSeconds === undefined) partial = true;
@@ -1334,7 +1342,7 @@ export function planPreviewDayHasPassed(baseDay: string, now: Date): boolean {
 
 export type PlanStartCheck =
   | { ok: true; item: PracticeItem }
-  | { ok: false; reason: 'finished' | 'deleted' | 'moved' | 'busy' }
+  | { ok: false; reason: 'finished' | 'deleted' | 'moved' | 'busy' | 'stale' }
   | { ok: false; reason: 'short'; floorMinutes: number };
 
 /**

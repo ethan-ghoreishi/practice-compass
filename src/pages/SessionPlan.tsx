@@ -30,7 +30,7 @@ import { useStore } from '../store/useStore';
 import { instrumentName } from '../store/lookups';
 import { CheckIcon, MinusIcon, PlayIcon, XIcon } from '../components/icons';
 import { useDecisionNow } from '../components/useDecisionNow';
-import { FreedTime, keepMoveFocus } from '../components/ui';
+import { FreedTime, keepMoveFocus, moveControl } from '../components/ui';
 import { SessionTime } from '../components/SessionTime';
 import { livePlanTime } from '../store/sessionHelpers';
 
@@ -208,9 +208,10 @@ function PlanPreview() {
   }
   // Order is the owner's: the whole segment moves, nothing else changes, and
   // focus stays on the control just used so repeated moves need no hunting.
-  function moveAt(i: number, dir: -1 | 1, button: HTMLButtonElement) {
+  function moveAt(i: number, dir: -1 | 1) {
     edit(movePlanSegment(plan, i, dir));
-    keepMoveFocus(button);
+    // A preview row is its place: after the move it is the row at i + dir.
+    keepMoveFocus(`p${i + dir}`, dir);
   }
   function swapAt(i: number) {
     edit(swapSegment(plan, i, editorArgs()));
@@ -336,7 +337,8 @@ function PlanPreview() {
                   className="btn btn-ghost"
                   style={{ minWidth: 44, minHeight: 44, padding: 0 }}
                   disabled={i === 0}
-                  onClick={(e) => moveAt(i, -1, e.currentTarget)}
+                  data-move={moveControl(`p${i}`, -1)}
+                  onClick={() => moveAt(i, -1)}
                   aria-label={`Move ${seg.title} earlier`}
                 >
                   ↑
@@ -345,7 +347,8 @@ function PlanPreview() {
                   className="btn btn-ghost"
                   style={{ minWidth: 44, minHeight: 44, padding: 0 }}
                   disabled={i === plan.segments.length - 1}
-                  onClick={(e) => moveAt(i, 1, e.currentTarget)}
+                  data-move={moveControl(`p${i}`, 1)}
+                  onClick={() => moveAt(i, 1)}
                   aria-label={`Move ${seg.title} later`}
                 >
                   ↓
@@ -521,8 +524,10 @@ function PlanRunner() {
   const [short, setShort] = useState<{ key?: string; floorMinutes: number } | null>(null);
 
   function begin() {
+    // The row this screen showed at the pointer: if another is there now, nothing begins.
     const key = activePlan.segments[activePlan.pointer]?.key;
-    const check = beginPlanSegment();
+    const check = beginPlanSegment(key);
+    if (check && !check.ok && check.reason === 'stale') return;
     if (check && !check.ok && check.reason === 'short') return setShort({ key, floorMinutes: check.floorMinutes });
     navigate('/active');
   }
@@ -531,9 +536,9 @@ function PlanRunner() {
     navigate('/');
   }
   // The row moves by its key, so a late tap can never move whatever now sits at its old place.
-  function moveRow(key: string, dir: -1 | 1, button: HTMLButtonElement) {
+  function moveRow(key: string, dir: -1 | 1) {
     movePlanRunSegment(key, dir);
-    keepMoveFocus(button);
+    keepMoveFocus(key, dir);
   }
 
   return (
@@ -618,7 +623,8 @@ function PlanRunner() {
                         className="btn btn-ghost"
                         style={{ minWidth: 44, minHeight: 44, padding: 0 }}
                         disabled={!canMove(-1)}
-                        onClick={(e) => moveRow(key, -1, e.currentTarget)}
+                        data-move={moveControl(key, -1)}
+                        onClick={() => moveRow(key, -1)}
                         aria-label={`Move ${seg.title} earlier`}
                       >
                         ↑
@@ -627,7 +633,8 @@ function PlanRunner() {
                         className="btn btn-ghost"
                         style={{ minWidth: 44, minHeight: 44, padding: 0 }}
                         disabled={!canMove(1)}
-                        onClick={(e) => moveRow(key, 1, e.currentTarget)}
+                        data-move={moveControl(key, 1)}
+                        onClick={() => moveRow(key, 1)}
                         aria-label={`Move ${seg.title} later`}
                       >
                         ↓

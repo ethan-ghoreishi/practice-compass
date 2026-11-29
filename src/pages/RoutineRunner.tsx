@@ -33,7 +33,7 @@ import { useStore } from '../store/useStore';
 import { storageSettled } from '../store/idb';
 import { getItem } from '../store/lookups';
 import { formatClock } from '../components/format';
-import { FreedTime, keepMoveFocus, OptionPills, SaveStatus, useAcknowledgedSaves } from '../components/ui';
+import { FreedTime, keepMoveFocus, moveControl, OptionPills, SaveStatus, useAcknowledgedSaves } from '../components/ui';
 import { SessionTime } from '../components/SessionTime';
 import ItemNotes from '../components/ItemNotes';
 import { CheckIcon, PauseIcon, PlayIcon } from '../components/icons';
@@ -138,9 +138,6 @@ export default function RoutineRunner() {
   // duration, or the Start below — never by arriving at this URL. A start in
   // an effect is outside every gesture, so its practice sound could never be
   // readied, and a bare link would start a clock nobody asked for.
-  const begin = () => {
-    if (routine && routineId) startRoutineRun(routineId, shortOnTime, segmentsForRun(routine.segments, shortOnTime));
-  };
   // The contents the preview shows ARE the run a Start begins: the content
   // choice (essentials only), then any chosen length (proportional fit), then
   // the owner's edits here — a removal frees its minutes, which stay unused
@@ -325,6 +322,8 @@ export default function RoutineRunner() {
           removeLabel="Remove from this session"
           canMove={(i, dir) => moveInPreview(edits, i, dir) !== edits}
           onMove={(i, dir) => edit(moveInPreview(edits, i, dir))}
+          rowId={(i) => `p${i}`}
+          movedId={(i, dir) => `p${i + dir}`}
         />
         <FreedTime
           minutes={edits.freedMinutes}
@@ -340,7 +339,7 @@ export default function RoutineRunner() {
         <button
           className="btn btn-primary btn-lg"
           disabled={chosen.length === 0}
-          onClick={fitMinutes === null && edits.removed.length === 0 ? begin : beginChosen}
+          onClick={beginChosen}
         >
           <PlayIcon /> Start
         </button>
@@ -457,10 +456,11 @@ export default function RoutineRunner() {
             <PlayIcon /> Resume
           </button>
         )}
-        <button className="btn" onClick={moveOnRoutineRun} aria-label="Move on — keep the time practised">
+        {/* Each names the occurrence on screen: a tap after the clock passed it changes nothing. */}
+        <button className="btn" onClick={() => moveOnRoutineRun(segs[clock.segIndex]?.key)} aria-label="Move on — keep the time practised">
           Move on
         </button>
-        <button className="btn btn-ghost" onClick={skipRoutineRun} aria-label="Skip — log nothing for this segment">
+        <button className="btn btn-ghost" onClick={() => skipRoutineRun(segs[clock.segIndex]?.key)} aria-label="Skip — log nothing for this segment">
           Skip
         </button>
       </div>
@@ -488,13 +488,18 @@ export default function RoutineRunner() {
           db={db}
           segments={authoredSegments}
           rowState={(i) => states[i]}
-          onRemove={(i) => (states[i] === 'pending' ? removeRoutineSegment(i) : undefined)}
+          onRemove={(i) => {
+            const key = segs[i]?.key;
+            if (states[i] === 'pending' && key) removeRoutineSegment(key);
+          }}
           removeLabel="Remove from this run"
           canMove={(i, dir) => moveRunSegment(authoredSegments, segs, i, dir, elapsedSeconds) !== null}
           onMove={(i, dir) => {
             const key = segs[i]?.key;
             if (key) moveRoutineSegment(key, dir);
           }}
+          rowId={(i) => segs[i]?.key ?? `r${i}`}
+          movedId={(i) => segs[i]?.key ?? `r${i}`}
         />
       </details>
 
@@ -535,6 +540,8 @@ function RunContents({
   removeLabel,
   canMove,
   onMove,
+  rowId,
+  movedId,
 }: {
   db: PracticeDB;
   segments: RoutineSegment[];
@@ -545,6 +552,9 @@ function RunContents({
   /** Reorder: offered on rows that can still move (the preview's, or those the clock has not reached). */
   canMove: (i: number, dir: -1 | 1) => boolean;
   onMove: (i: number, dir: -1 | 1) => void;
+  /** Each row's identity for its ↑/↓ controls, and the identity the moved row has afterwards. */
+  rowId: (i: number) => string;
+  movedId: (i: number, dir: -1 | 1) => string;
 }) {
   return (
     <section className="stack-sm" aria-label={label ?? 'Run contents'}>
@@ -579,9 +589,10 @@ function RunContents({
                       className="btn btn-ghost"
                       style={{ minWidth: 44, minHeight: 44, padding: 0 }}
                       disabled={!canMove(i, dir)}
-                      onClick={(e) => {
+                      data-move={moveControl(rowId(i), dir)}
+                      onClick={() => {
                         onMove(i, dir);
-                        keepMoveFocus(e.currentTarget);
+                        keepMoveFocus(movedId(i, dir), dir);
                       }}
                       aria-label={`Move ${title} ${dir < 0 ? 'earlier' : 'later'}`}
                     >

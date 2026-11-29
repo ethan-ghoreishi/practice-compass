@@ -202,6 +202,21 @@ function fixture(): string {
         createdAt: T,
         updatedAt: T,
       },
+      {
+        // Two rows sharing one title: a control finds its row by identity, never by name.
+        id: 'rt-twice',
+        instrumentId: SETAR,
+        name: 'Two breaths',
+        segments: [
+          { label: 'Open strings', minutes: 1, itemId: A },
+          { label: 'Breathe', minutes: 1 },
+          { label: 'Breathe', minutes: 2 },
+          { label: 'Mahur phrases', minutes: 1, itemId: B },
+        ],
+        order: 2,
+        createdAt: T,
+        updatedAt: T,
+      },
     ],
     attachments: [],
     lessons: [lesson(L0, '2026-10-28', 39), lesson('L-40', '2026-10-30', 40), lesson('L-tar', '2026-10-29', 7, 'inst-tar')],
@@ -654,7 +669,7 @@ describe('asking the teacher while practising', () => {
 
         // A MANUAL Finish & save before the pause: flushed, and the field is on
         // Routine complete with its words and owner.
-        await goTo(app, '/routine/rt-live', { arrival: 'Evening warm-up' });
+        await goTo(app, '/routine/rt-live');
         await page.getByRole('button', { name: 'Start', exact: true }).click();
         await page.getByRole('button', { name: 'Pause' }).waitFor();
         await page.getByRole('button', { name: '+ Ask teacher' }).click();
@@ -1064,8 +1079,34 @@ describe('live practice tools', () => {
         await page.getByRole('button', { name: 'End the plan' }).click();
         await page.getByRole('navigation', { name: 'Primary' }).waitFor();
 
+        // --- ROUTINE PREVIEW: focus follows the very occurrence moved, though
+        // two rows share its title; an order changed ONLY by moving rows (no
+        // length, nothing removed) is exactly the order Start runs.
+        await goTo(app, '/routine/rt-twice');
+        const previewRows = page.getByRole('region', { name: 'What this run will contain' }).getByRole('listitem');
+        await previewRows.nth(1).getByRole('button', { name: 'Move Breathe later' }).click();
+        await previewRows.nth(2).getByRole('button', { name: 'Move Breathe later' }).and(page.locator(':focus')).waitFor();
+        await previewRows.nth(1).getByText('2 min', { exact: false }).waitFor(); // the 2′ breath moved up, the 1′ one down
+        await page.getByRole('button', { name: 'Move Mahur phrases earlier' }).click();
+        await page.getByRole('button', { name: 'Start', exact: true }).click();
+        await page.getByRole('button', { name: 'Pause' }).waitFor();
+        const previewedRun = (await persisted(app)).activeRoutine!;
+        expect(previewedRun.authoredSegments.map((x) => [x.label, x.minutes]), engine).toEqual([
+          ['Open strings', 1],
+          ['Breathe', 2],
+          ['Mahur phrases', 1],
+          ['Breathe', 1],
+        ]);
+        await page.getByRole('button', { name: 'Finish & save' }).click();
+        await page.getByText('Routine complete').waitFor();
+        // Finish always saves: the moment the clock ran on the first row is its one block.
+        const afterTwice = await db(app);
+        expect([afterTwice.blocks.length, afterTwice.blocks.at(-1)!.practiceItemId], engine).toEqual([blocks0 + 3, A]);
+        await page.getByRole('button', { name: 'Back', exact: true }).click();
+        await page.getByRole('navigation', { name: 'Primary' }).waitFor();
+
         // --- ROUTINE: the beat keeps going across a boundary; Finish stops it.
-        await goTo(app, '/routine/rt-live');
+        await goTo(app, '/routine/rt-live', { arrival: 'Evening warm-up' });
         await page.getByRole('button', { name: 'Start', exact: true }).click();
         await page.getByRole('button', { name: 'Pause' }).waitFor();
         await sessionLine(0, 3).waitFor();
@@ -1103,8 +1144,8 @@ describe('live practice tools', () => {
         d = await db(app);
         const state = await persisted(app);
         expect([state.active, state.activeRoutine, state.activePlan], engine).toEqual([null, null, null]);
-        // The ordinary block, the plan row's block and the routine's one bound item.
-        expect(d.blocks.length, engine).toBe(blocks0 + 3);
+        // The ordinary block, the plan row's block, the reordered run's and the routine's one bound item.
+        expect(d.blocks.length, engine).toBe(blocks0 + 4);
         expect(d.blocks.at(-1)!.practiceItemId, engine).toBe(A);
         expect(app.pageErrors.map((e) => e.message), engine).toEqual([]);
       } finally {
