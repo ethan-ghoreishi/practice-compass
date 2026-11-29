@@ -439,9 +439,8 @@ describe('plan and routine controls', () => {
           // Finishing early frees the rest of that target as UNUSED: 1′ of
           // keptMinutes[0] taken, the others still ask for theirs.
           const left = keptMinutes.slice(1).reduce((n, m) => n + m, 0);
-          expect(await page.locator('main').innerText(), where).toContain(
-            `${left} min left of ${left + 1} planned · ${45 - left - 1} of 45 unused · 1 min recorded`,
-          );
+          expect(await page.locator('main').innerText(), where).toContain(`1 min recorded · ${45 - left - 1} of 45 unused`);
+          expect(await page.locator('main').innerText(), where).toContain(`1 min spent · ${left} min left`);
           // Skip a LATER pending entry: it records nothing; the rest keep their minutes.
           const running = moved.slice(0, -1);
           await page.getByRole('button', { name: `Skip ${running.at(-1)}` }).click();
@@ -454,9 +453,9 @@ describe('plan and routine controls', () => {
           expect((await db(app)).blocks.map((b) => [b.practiceItemId, b.durationMinutes]), where).toEqual([[await idOf(app, moved[0]), 1]]);
           // Only the entries between the skipped ones still ask for time.
           const leftEnd = keptMinutes.slice(2, -1).reduce((n, m) => n + m, 0);
-          expect(await page.locator('main').innerText(), where).toContain(
-            `${leftEnd} min left of ${leftEnd + 1} planned · ${45 - leftEnd - 1} of 45 unused · 1 min recorded`,
-          );
+          expect(await page.locator('main').innerText(), where).toContain(`1 min recorded · ${45 - leftEnd - 1} of 45 unused`);
+          // Clock time counts the skipped block's two minutes too, once; recorded does not.
+          expect(await page.locator('main').innerText(), where).toContain(`3 min spent · ${leftEnd} min left`);
           await page.getByRole('button', { name: 'End the plan' }).click();
           await page.getByRole('navigation', { name: 'Primary' }).waitFor();
 

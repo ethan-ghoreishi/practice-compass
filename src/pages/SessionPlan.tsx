@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   buildSessionPlan,
@@ -7,6 +7,8 @@ import {
   MAX_BUDGET_MINUTES,
   MIN_BUDGET_MINUTES,
   movePlanSegment,
+  movePlanRunSegment as movePlanRunSegmentPure,
+  ownedPlanSegment,
   freedMinutes,
   freedRoom,
   planClassCoverage,
@@ -28,7 +30,9 @@ import { useStore } from '../store/useStore';
 import { instrumentName } from '../store/lookups';
 import { CheckIcon, MinusIcon, PlayIcon, XIcon } from '../components/icons';
 import { useDecisionNow } from '../components/useDecisionNow';
-import { FreedTime } from '../components/ui';
+import { FreedTime, keepMoveFocus } from '../components/ui';
+import { SessionTime } from '../components/SessionTime';
+import { livePlanTime } from '../store/sessionHelpers';
 
 /** The presets the picker offers; any whole minute in range is still accepted. */
 const BUDGET_PRESETS = [5, 10, 15, 20, 30, 45, 60] as const;
@@ -162,8 +166,10 @@ function PlanPreview() {
   const unused = Math.max(0, plan.budgetMinutes - total);
   const scheduling = clampSchedulingParams(db.settings);
   const freed = freedMinutes(plan);
-  const recipients = plan.segments.map((seg, i) => ({ index: i, title: seg.title })).filter((r) => freedRoom(plan, r.index, scheduling) > 0);
-  const spreadable = recipients.some((r) => plan.segments[r.index].bucket !== 'warmup' && plan.segments[r.index].bucket !== 'cooldown');
+  // Naming one row may give it all the freed time, whatever its role; only the
+  // automatic spread keeps the ceilings, so it is offered only where one has room.
+  const recipients = plan.segments.map((seg, i) => ({ index: i, title: seg.title }));
+  const spreadable = plan.segments.some((seg, i) => seg.bucket !== 'warmup' && seg.bucket !== 'cooldown' && freedRoom(plan, i, scheduling) > 0);
   const editorArgs = () => {
     const preparationDates = preparationDatesByItem(db.lessonAgenda, db.lessons, now);
     const stageItemIds = currentStageItemIds(
@@ -203,15 +209,8 @@ function PlanPreview() {
   // Order is the owner's: the whole segment moves, nothing else changes, and
   // focus stays on the control just used so repeated moves need no hunting.
   function moveAt(i: number, dir: -1 | 1, button: HTMLButtonElement) {
-    const label = button.getAttribute('aria-label') ?? '';
     edit(movePlanSegment(plan, i, dir));
-    // At either end its own control disables, so focus moves to the other one.
-    const other = label.endsWith(' earlier') ? label.replace(/ earlier$/, ' later') : label.replace(/ later$/, ' earlier');
-    requestAnimationFrame(() => {
-      const buttons = [...document.querySelectorAll<HTMLButtonElement>('button[aria-label]')];
-      const find = (name: string) => buttons.find((b) => b.getAttribute('aria-label') === name && !b.disabled);
-      (find(label) ?? find(other))?.focus();
-    });
+    keepMoveFocus(button);
   }
   function swapAt(i: number) {
     edit(swapSegment(plan, i, editorArgs()));
@@ -497,26 +496,44 @@ function ClassCoverageCard({
 
 function PlanRunner() {
   const activePlan = useStore((s) => s.activePlan)!;
+  const active = useStore((s) => s.active);
   const db = useStore((s) => s.db);
   const beginPlanSegment = useStore((s) => s.beginPlanSegment);
   const skipPlanSegment = useStore((s) => s.skipPlanSegment);
+  const movePlanRunSegment = useStore((s) => s.movePlanRunSegment);
   const endPlan = useStore((s) => s.endPlan);
   const navigate = useNavigate();
+  // The session line reads the open block's clock; refresh it while that clock runs.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!active?.running) return;
+    const id = setInterval(() => setTick((t) => t + 1), 15_000);
+    return () => clearInterval(id);
+  }, [active?.running]);
 
   const done = activePlan.segments.filter((s) => s.status === 'done').length;
   const finished = activePlan.pointer >= activePlan.segments.length;
   const time = planRunTime(activePlan);
-  // A segment refused at Start (required class work now worth more than its slot), for the pointer it was refused at.
-  const [short, setShort] = useState<{ pointer: number; floorMinutes: number } | null>(null);
+  const session = livePlanTime(activePlan, active);
+  // The row a live block was BEGUN for: it never moves or skips from here — open it instead.
+  const open = active ? ownedPlanSegment(activePlan, active.plan) : -1;
+  // A segment refused at Start (required class work now worth more than its slot), for the row it was refused at.
+  const [short, setShort] = useState<{ key?: string; floorMinutes: number } | null>(null);
 
   function begin() {
+    const key = activePlan.segments[activePlan.pointer]?.key;
     const check = beginPlanSegment();
-    if (check && !check.ok && check.reason === 'short') return setShort({ pointer: activePlan.pointer, floorMinutes: check.floorMinutes });
+    if (check && !check.ok && check.reason === 'short') return setShort({ key, floorMinutes: check.floorMinutes });
     navigate('/active');
   }
   function finish() {
     endPlan();
     navigate('/');
+  }
+  // The row moves by its key, so a late tap can never move whatever now sits at its old place.
+  function moveRow(key: string, dir: -1 | 1, button: HTMLButtonElement) {
+    movePlanRunSegment(key, dir);
+    keepMoveFocus(button);
   }
 
   return (
@@ -532,9 +549,10 @@ function PlanRunner() {
           </button>
         </div>
         <p className="page-sub">
-          {done} of {activePlan.segments.length} done · {time.remaining} min left of {time.planned} planned
-          {time.unused > 0 ? ` · ${time.unused} of ${time.available} unused` : ''} · {time.recorded} min recorded
+          {done} of {activePlan.segments.length} done · {time.recorded} min recorded
+          {time.unused > 0 ? ` · ${time.unused} of ${time.available} unused` : ''}
         </p>
+        <SessionTime spentSeconds={session.spentSeconds} remainingSeconds={session.remainingSeconds} partial={session.partial} />
       </header>
 
       {finished ? (
@@ -554,16 +572,20 @@ function PlanRunner() {
       <div className="card card-flush list">
         {activePlan.segments.map((seg, i) => {
           const isCurrent = i === activePlan.pointer && !finished;
+          const key = seg.key ?? String(i);
+          const locked = i === open;
+          const canMove = (dir: -1 | 1) => !!seg.key && movePlanRunSegmentPure(activePlan, i, dir, open) !== activePlan;
           return (
             <div
-              key={`${seg.itemId}-${i}`}
+              key={key}
               className={`list-row${isCurrent ? ' card-accent' : ''}`}
               style={{ alignItems: 'flex-start', opacity: seg.status === 'pending' ? 1 : 0.55 }}
             >
               <div className="grow" style={{ minWidth: 0 }}>
-                <div className="row" style={{ gap: 8, alignItems: 'baseline' }}>
+                <div className="row" style={{ gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
                   <span className="mono-num" style={{ fontWeight: 600, minWidth: 44 }}>{seg.minutes} min</span>
                   <span className="tiny faint">{BUCKET_LABEL[seg.bucket]}</span>
+                  {locked && <span className="tiny" style={{ color: 'var(--accent)' }}>in progress</span>}
                   {seg.status === 'done' && (
                     <span className="tiny" style={{ color: 'var(--tone-good)' }}>
                       done{seg.actualMinutes !== undefined ? ` · ${seg.actualMinutes} min recorded` : ''}
@@ -578,7 +600,7 @@ function PlanRunner() {
                       <span dir="ltr">{seg.reason}</span>
                     </div>
                   )}
-                  {isCurrent && short?.pointer === i && (
+                  {isCurrent && short && short.key === seg.key && (
                     <div className="tiny" role="alert" style={{ color: 'var(--tone-warn)' }}>
                       <span dir="ltr">
                         This class work now needs at least {short.floorMinutes} min, more than this segment's {seg.minutes}. Skip it, or end
@@ -588,25 +610,41 @@ function PlanRunner() {
                   )}
                 </div>
               </div>
-              {isCurrent && (
-                <div className="row" style={{ gap: 6, flex: 'none' }}>
-                  <button className="btn btn-sm" onClick={begin} aria-label={`Start ${seg.title}`}>
-                    <PlayIcon /> Start
-                  </button>
-                  <button className="btn btn-ghost btn-sm" style={{ minHeight: 44 }} onClick={() => skipPlanSegment()} aria-label={`Skip ${seg.title}`}>
-                    Skip
-                  </button>
+              {seg.status === 'pending' && (
+                <div className="row" style={{ gap: 2, flex: 'none', flexWrap: 'wrap', justifyContent: 'flex-end', maxWidth: 196 }}>
+                  {!locked && (
+                    <>
+                      <button
+                        className="btn btn-ghost"
+                        style={{ minWidth: 44, minHeight: 44, padding: 0 }}
+                        disabled={!canMove(-1)}
+                        onClick={(e) => moveRow(key, -1, e.currentTarget)}
+                        aria-label={`Move ${seg.title} earlier`}
+                      >
+                        ↑
+                      </button>
+                      <button
+                        className="btn btn-ghost"
+                        style={{ minWidth: 44, minHeight: 44, padding: 0 }}
+                        disabled={!canMove(1)}
+                        onClick={(e) => moveRow(key, 1, e.currentTarget)}
+                        aria-label={`Move ${seg.title} later`}
+                      >
+                        ↓
+                      </button>
+                    </>
+                  )}
+                  {isCurrent && (
+                    <button className="btn btn-sm" style={{ minHeight: 44 }} onClick={begin} aria-label={locked ? `Open ${seg.title}` : `Start ${seg.title}`}>
+                      <PlayIcon /> {locked ? 'Open' : 'Start'}
+                    </button>
+                  )}
+                  {!locked && (
+                    <button className="btn btn-ghost btn-sm" style={{ minHeight: 44 }} onClick={() => skipPlanSegment(seg.key)} aria-label={`Skip ${seg.title}`}>
+                      Skip
+                    </button>
+                  )}
                 </div>
-              )}
-              {!isCurrent && seg.status === 'pending' && (
-                <button
-                  className="btn btn-ghost btn-sm"
-                  style={{ flex: 'none', minHeight: 44 }}
-                  onClick={() => skipPlanSegment(i)}
-                  aria-label={`Skip ${seg.title}`}
-                >
-                  Skip
-                </button>
               )}
             </div>
           );

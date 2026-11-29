@@ -5,6 +5,8 @@ import {
   describeFitDrop,
   fitRoutineToMinutes,
   locateClock,
+  moveInPreview,
+  moveRunSegment,
   nextSignal,
   previewRoutine,
   previewRunSegments,
@@ -12,6 +14,7 @@ import {
   RESULT_LABELS,
   reuseFreedRoutineMinutes,
   routineRunTime,
+  routineSessionTime,
   runElapsedSeconds,
   runSegmentStates,
   segmentBoundaries,
@@ -29,7 +32,8 @@ import { useStore } from '../store/useStore';
 import { storageSettled } from '../store/idb';
 import { getItem } from '../store/lookups';
 import { formatClock } from '../components/format';
-import { FreedTime, OptionPills, SaveStatus, useAcknowledgedSaves } from '../components/ui';
+import { FreedTime, keepMoveFocus, OptionPills, SaveStatus, useAcknowledgedSaves } from '../components/ui';
+import { SessionTime } from '../components/SessionTime';
 import ItemNotes from '../components/ItemNotes';
 import { CheckIcon, PauseIcon, PlayIcon } from '../components/icons';
 import { useScreenAwake } from '../components/useScreenAwake';
@@ -65,6 +69,7 @@ export default function RoutineRunner() {
   const skipRoutineRun = useStore((s) => s.skipRoutineRun);
   const moveOnRoutineRun = useStore((s) => s.moveOnRoutineRun);
   const removeRoutineSegment = useStore((s) => s.removeRoutineSegment);
+  const moveRoutineSegment = useStore((s) => s.moveRoutineSegment);
   const finishRoutine = useStore((s) => s.finishRoutine);
   const persistAgain = useStore((s) => s.persistAgain);
   const claimRoutineSignal = useStore((s) => s.claimRoutineSignal);
@@ -317,6 +322,8 @@ export default function RoutineRunner() {
           rowState={(i) => (edits.removed.includes(i) ? 'skipped' : 'pending')}
           onRemove={(i) => edit(removeFromPreview(edits, i))}
           removeLabel="Remove from this session"
+          canMove={(i, dir) => moveInPreview(edits, i, dir) !== edits}
+          onMove={(i, dir) => edit(moveInPreview(edits, i, dir))}
         />
         <FreedTime
           minutes={edits.freedMinutes}
@@ -349,6 +356,7 @@ export default function RoutineRunner() {
   if (!seg) return null;
   const states = runSegmentStates(authoredSegments, segs, elapsedSeconds);
   const time = routineRunTime(authoredSegments, segs, elapsedSeconds);
+  const session = routineSessionTime(segs, elapsedSeconds);
   const segTitle = segmentTitle(db, seg);
   const segTotalSeconds = segs[clock.segIndex]?.seconds ?? seg.minutes * 60;
   const deg = segTotalSeconds > 0 ? (clock.segElapsedSeconds / segTotalSeconds) * 360 : 0;
@@ -402,6 +410,7 @@ export default function RoutineRunner() {
           {seg.essential && <span className="tiny" style={{ color: 'var(--gold)' }}>essential</span>}
         </div>
       </div>
+      <SessionTime spentSeconds={session.spentSeconds} remainingSeconds={session.remainingSeconds} ended={session.ended} />
 
       {/* The segment's own label leads, so it and the item beneath it read as
           one block rather than pointing at opposite edges. */}
@@ -477,6 +486,11 @@ export default function RoutineRunner() {
           rowState={(i) => states[i]}
           onRemove={(i) => (states[i] === 'pending' ? removeRoutineSegment(i) : undefined)}
           removeLabel="Remove from this run"
+          canMove={(i, dir) => moveRunSegment(authoredSegments, segs, i, dir, elapsedSeconds) !== null}
+          onMove={(i, dir) => {
+            const key = segs[i]?.key;
+            if (key) moveRoutineSegment(key, dir);
+          }}
         />
       </details>
 
@@ -515,6 +529,8 @@ function RunContents({
   rowState,
   onRemove,
   removeLabel,
+  canMove,
+  onMove,
 }: {
   db: PracticeDB;
   segments: RoutineSegment[];
@@ -522,6 +538,9 @@ function RunContents({
   rowState: (i: number) => RunSegmentState;
   onRemove: (i: number) => void;
   removeLabel: string;
+  /** Reorder: offered on rows that can still move (the preview's, or those the clock has not reached). */
+  canMove: (i: number, dir: -1 | 1) => boolean;
+  onMove: (i: number, dir: -1 | 1) => void;
 }) {
   return (
     <section className="stack-sm" aria-label={label ?? 'Run contents'}>
@@ -547,6 +566,26 @@ function RunContents({
                   </span>
                 </div>
               </div>
+              {(canMove(i, -1) || canMove(i, 1)) && (
+                <div className="row" style={{ gap: 2, flex: 'none' }}>
+                  {([-1, 1] as const).map((dir) => (
+                    <button
+                      key={dir}
+                      type="button"
+                      className="btn btn-ghost"
+                      style={{ minWidth: 44, minHeight: 44, padding: 0 }}
+                      disabled={!canMove(i, dir)}
+                      onClick={(e) => {
+                        onMove(i, dir);
+                        keepMoveFocus(e.currentTarget);
+                      }}
+                      aria-label={`Move ${title} ${dir < 0 ? 'earlier' : 'later'}`}
+                    >
+                      {dir < 0 ? '↑' : '↓'}
+                    </button>
+                  ))}
+                </div>
+              )}
               {state === 'pending' && (
                 <button
                   type="button"

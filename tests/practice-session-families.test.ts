@@ -13,7 +13,15 @@ import {
   emptyDB,
   fitRoutineToMinutes,
   hashState,
+  locateClock,
   migrateToCurrent,
+  moveInPreview,
+  previewRoutine,
+  previewRunSegments,
+  removeFromPreview,
+  routineSessionTime,
+  runElapsedSeconds,
+  segmentBoundaries,
   movePlanSegment,
   nextPractice,
   overdueDays,
@@ -33,6 +41,7 @@ import {
   swapSegment,
   validateDB,
   validateUnfinishedRun,
+  withPlanKeys,
   type BlockResult,
   type EvidenceScope,
   type ISODate,
@@ -64,6 +73,7 @@ const TAR = 'inst-tar';
 const storage = { fail: false, writes: 0, pending: Promise.resolve() as Promise<void> };
 type Store = typeof import('../src/store/useStore').useStore;
 let useStore: Store;
+let livePlanTime: typeof import('../src/store/sessionHelpers').livePlanTime;
 
 beforeAll(async () => {
   vi.resetModules();
@@ -82,6 +92,7 @@ beforeAll(async () => {
     storageSettled: () => storage.pending,
   }));
   useStore = (await import('../src/store/useStore')).useStore;
+  livePlanTime = (await import('../src/store/sessionHelpers')).livePlanTime;
   vi.useFakeTimers({ toFake: ['Date'] });
 });
 
@@ -285,6 +296,87 @@ describe('the shared session-control policy', () => {
     // AN EXPLICIT ROUTINE LENGTH reallocates in proportion (7′ → 14′).
     expect(fitRoutineToMinutes(WARM_UP, 14).map((s) => s.minutes)).toEqual([4, 6, 2, 2]);
 
+    // --- REORDER: the frozen entry and its effective time move together -----
+    const R = () => useStore.getState().activeRoutine!;
+    const labels = () => R().authoredSegments.map((s) => s.label);
+    const E_ = () => runElapsedSeconds(R().accumulatedSeconds, R().runningSince, R().running, new Date());
+    // PREVIEW: an entry moves whole, a removed one stays removed wherever it goes.
+    const pv = removeFromPreview(previewRoutine(WARM_UP), 2);
+    const pvMoved = moveInPreview(moveInPreview(pv, 3, -1), 2, -1);
+    expect([pvMoved.segments.map((s) => s.label), pvMoved.removed, pvMoved.freedMinutes]).toEqual([
+      ['Open strings', 'Breathe', 'Chahārmezrāb slow', 'Open strings again'],
+      [3],
+      1,
+    ]);
+    expect(previewRunSegments(pvMoved).map((s) => [s.label, s.minutes])).toEqual([
+      ['Open strings', 2],
+      ['Breathe', 1],
+      ['Chahārmezrāb slow', 3],
+    ]);
+    expect([moveInPreview(pv, 0, -1), moveInPreview(pv, 3, 1)]).toEqual([pv, pv]);
+    // LIVE: 30 s into the first entry, remove "Open strings again", then bring
+    // the unbound Breathe (1′) past it and past the unequal Chahārmezrāb (3′).
+    seed(routineDb());
+    useStore.getState().startRoutineRun('rt', false, WARM_UP);
+    at(30);
+    useStore.getState().removeRoutineSegment(2);
+    const before = routineSessionTime(R().segs, E_());
+    useStore.getState().moveRoutineSegment('r3', -1);
+    useStore.getState().moveRoutineSegment('r3', -1);
+    expect([labels(), R().segs.map((s) => [s.key, s.itemId, s.seconds, !!s.skipped])]).toEqual([
+      ['Open strings', 'Breathe', 'Chahārmezrāb slow', 'Open strings again'],
+      [
+        ['r0', 'warm', 120, false],
+        ['r3', undefined, 60, false],
+        ['r1', 'chahar', 180, false],
+        ['r2', 'warm', 0, true],
+      ],
+    ]);
+    // The current entry never moves, nothing moves before it, and no time figure moved.
+    useStore.getState().moveRoutineSegment('r0', 1);
+    useStore.getState().moveRoutineSegment('r3', -1);
+    expect(labels()[0]).toBe('Open strings');
+    expect(routineSessionTime(R().segs, E_())).toEqual(before);
+    expect(before).toEqual({ spentSeconds: 30, remainingSeconds: 330, ended: false });
+    // PAUSE + RELOAD keep the order, keys and pairing; the next cue is the new order's.
+    at(60);
+    useStore.getState().pauseRoutineRun();
+    const saved = JSON.parse(JSON.stringify({ activeRoutine: R() }));
+    expect(validateUnfinishedRun(saved)).toBeNull();
+    useStore.setState({ activeRoutine: saved.activeRoutine });
+    expect([labels(), segmentBoundaries(R().segs), locateClock(R().segs, E_()).segIndex]).toEqual([
+      ['Open strings', 'Breathe', 'Chahārmezrāb slow', 'Open strings again'],
+      [120, 180, 360, 360],
+      0,
+    ]);
+    // Resume after 40 s paused; Move on in Breathe at E=160, Skip Chahārmezrāb at E=250.
+    at(100);
+    useStore.getState().resumeRoutineRun();
+    at(200);
+    useStore.getState().moveOnRoutineRun();
+    at(290);
+    useStore.getState().skipRoutineRun();
+    expect(runSegmentStates(R().authoredSegments, R().segs, E_())).toEqual(['done', 'moved_on', 'skipped', 'skipped']);
+    // The timeline has ended: nothing remains, and waiting for Finish spends nothing more.
+    at(400);
+    expect(routineSessionTime(R().segs, E_())).toEqual({ spentSeconds: 250, remainingSeconds: 0, ended: true });
+    const reorderedIds = useStore.getState().finishRoutine();
+    expect(minutesByItem(useStore.getState().db.blocks.filter((b) => reorderedIds.includes(b.id)))).toEqual({ warm: 2 });
+    // A REPEATED binding moved ahead of the piece still aggregates per item.
+    seed(routineDb());
+    useStore.getState().startRoutineRun('rt', false, WARM_UP);
+    at(30);
+    useStore.getState().moveRoutineSegment('r2', -1);
+    expect(labels()).toEqual(['Open strings', 'Open strings again', 'Chahārmezrāb slow', 'Breathe']);
+    at(150);
+    expect(locateClock(R().segs, E_()).segIndex).toBe(1);
+    at(420);
+    const repeatIds = useStore.getState().finishRoutine();
+    expect(minutesByItem(useStore.getState().db.blocks.filter((b) => repeatIds.includes(b.id)))).toEqual({ warm: 3, chahar: 3 });
+    // The routine itself, and the review rows, are exactly as authored.
+    expect(useStore.getState().db.pathwayRoutines[0].segments).toEqual(WARM_UP);
+    expect(useStore.getState().db.reviews.map((r) => [r.dueDate, r.completedAt])).toEqual([['2026-10-25', undefined]]);
+
     // --- PLAN: the same policy over independently closed blocks ------------
     const seg = (itemId: string, minutes: number, bucket: PlanSegment['bucket']): PlanSegment => ({
       itemId,
@@ -344,7 +436,7 @@ describe('the shared session-control policy', () => {
     expect(useStore.getState().db.blocks.map((b) => [b.practiceItemId, b.durationMinutes])).toEqual([['warm', 6]]);
     expect(planRunTime(run)).toEqual({ available: 30, planned: 4, remaining: 0, unused: 26, recorded: 6 });
     // A done segment and its saved block are never undone by a control.
-    useStore.getState().skipPlanSegment(0);
+    useStore.getState().skipPlanSegment('s0');
     expect(useStore.getState().activePlan!.segments[0].status).toBe('done');
 
     // EARLY COMPLETION frees the rest of that target: unused, never handed on.
@@ -378,7 +470,7 @@ describe('the shared session-control policy', () => {
     // Skip a LATER pending entry while running: the current one is untouched.
     seed(planDb);
     useStore.getState().startPlan(plan);
-    useStore.getState().skipPlanSegment(2);
+    useStore.getState().skipPlanSegment('s2');
     run = useStore.getState().activePlan!;
     expect([run.pointer, run.segments.map((s) => s.status)]).toEqual([0, ['pending', 'pending', 'skipped']]);
     // Skipping every entry is the ordinary finished outcome, with nothing recorded.
@@ -470,6 +562,119 @@ describe('session plan reordering', () => {
     expect(planSegmentStartable(run, items.filter((i) => i.id !== 'b')).ok).toBe(false);
     expect(planSegmentStartable(run, items.map((i) => (i.id === 'b' ? { ...i, instrumentId: TAR } : i)))).toEqual({ ok: false, reason: 'moved' });
     expect(planPreviewDayHasPassed(TODAY, new Date('2026-10-24T12:00:00.000Z'))).toBe(true);
+
+    // --- EXECUTION AND ATTRIBUTION: only Begin binds a block to its row -----
+    const S = () => useStore.getState();
+    const rows = () => S().activePlan!.segments.map((s) => [s.key, s.itemId, s.status]);
+    const line = () => {
+      const t = livePlanTime(S().activePlan!, S().active);
+      return [t.spentSeconds / 60, t.remainingSeconds / 60, t.partial];
+    };
+    // ORDINARY START of the very piece the plan holds next is ordinary practice:
+    // its close saves a block and never advances the plan or enters its time.
+    seed(db({ items }));
+    S().startPlan(twice); // b 4′ · c 12′ · a 10′
+    S().startItemSession('b');
+    at(180);
+    expect(line()).toEqual([0, 26, false]);
+    S().closeSession({ result: 'same', durationMinutes: 3, answer: 'unanswered', now: NOW });
+    expect(S().db.blocks.map((x) => [x.practiceItemId, x.durationMinutes])).toEqual([['b', 3]]);
+    expect([S().activePlan!.pointer, rows()]).toEqual([0, [['s0', 'b', 'pending'], ['s1', 'c', 'pending'], ['s2', 'a', 'pending']]]);
+    // BEGIN of the same row binds it: Begin from a second view resumes, never restarts.
+    at(200);
+    S().beginPlanSegment();
+    const begun = S().active!;
+    expect([begun.itemId, begun.plan]).toEqual(['b', { runStartedAt: S().activePlan!.startedAt, segmentKey: 's0' }]);
+    expect(S().beginPlanSegment()).toEqual({ ok: false, reason: 'busy' });
+    expect(S().active).toBe(begun);
+    // WHILE IT RUNS (and paused): the tail reorders; the open row never moves
+    // or is passed, a skip of it is refused, and the pointer stays on it.
+    at(260);
+    S().pauseSession();
+    S().movePlanRunSegment('s2', -1);
+    expect(rows().map((r) => r[0])).toEqual(['s0', 's2', 's1']);
+    S().movePlanRunSegment('s2', -1);
+    S().movePlanRunSegment('s0', 1);
+    S().skipPlanSegment('s0');
+    S().skipPlanSegment();
+    expect([S().activePlan!.pointer, rows()]).toEqual([0, [['s0', 'b', 'pending'], ['s2', 'a', 'pending'], ['s1', 'c', 'pending']]]);
+    // Reordering moves no time figure: 60 s of b spent; 3′ of b + 10′ + 12′ left.
+    expect(line()).toEqual([1, 25, false]);
+    // A STALE control names its row by key: skipping 's1' after it moved skips c, never what now sits at its old place.
+    S().skipPlanSegment('s1');
+    expect(rows()).toEqual([['s0', 'b', 'pending'], ['s2', 'a', 'pending'], ['s1', 'c', 'skipped']]);
+    // DISCARD: its 60 s count once as spent; nothing recorded; the row stays pending and can be begun again.
+    S().cancelSession();
+    expect([S().active, S().db.blocks.length, rows()[0], line()]).toEqual([null, 1, ['s0', 'b', 'pending'], [1, 14, false]]);
+    // BETWEEN BLOCKS the next unstarted row can move: a now comes first.
+    S().movePlanRunSegment('s2', -1);
+    expect([S().activePlan!.pointer, rows().map((r) => r[0])]).toEqual([0, ['s2', 's0', 's1']]);
+    // RELOAD mid-block: the persisted run and its open block round-trip; the
+    // pointer, order, keys and clock survive, and closing credits the row by key.
+    at(300);
+    S().beginPlanSegment();
+    expect(S().active!.plan!.segmentKey).toBe('s2');
+    at(360);
+    S().pauseSession();
+    const persisted = JSON.parse(JSON.stringify({ active: S().active, activePlan: S().activePlan }));
+    expect(validateUnfinishedRun(persisted)).toBeNull();
+    useStore.setState({ active: persisted.active, activePlan: persisted.activePlan });
+    expect(line()).toEqual([2, 13, false]);
+    S().closeSession({ result: 'same', durationMinutes: 5, answer: 'unanswered', now: NOW }); // 1′ played, 5′ saved
+    expect([S().activePlan!.pointer, rows()[0], S().activePlan!.segments[0].actualMinutes, line()]).toEqual([1, ['s2', 'a', 'done'], 5, [2, 4, false]]);
+    // END with a block open: it stays recoverable and closable, and it can
+    // never advance the next plan, even one holding the same item and key.
+    S().beginPlanSegment();
+    S().endPlan();
+    expect(S().active!.itemId).toBe('b');
+    at(400);
+    S().startPlan(twice);
+    S().closeSession({ result: 'same', durationMinutes: 2, answer: 'unanswered', now: NOW });
+    expect([S().activePlan!.pointer, S().activePlan!.segments.map((s) => s.status), S().db.blocks.length]).toEqual([0, ['pending', 'pending', 'pending'], 3]);
+
+    // THE SESSION LINE, as published: 2′ actual completed, then 3′ of a 5′
+    // row with 4′ pending → 5 spent, 6 left; at 7′ of 5′ → 9 spent, 4 left.
+    // The first block's SAVED minutes were edited to 3: spent stays measured.
+    const fiveFour: SessionPlan = { ...plan, budgetMinutes: 11, segments: [seg('a', 2, 'lesson'), seg('c', 5, 'deep'), seg('b', 4, 'warmup')] };
+    seed(db({ items }));
+    S().startPlan(fiveFour);
+    S().beginPlanSegment();
+    at(120);
+    S().closeSession({ result: 'same', durationMinutes: 3, answer: 'unanswered', now: new Date(NOW.getTime() + 120_000) });
+    at(150); // a gap between blocks is not session time
+    S().beginPlanSegment();
+    at(330);
+    expect(line()).toEqual([5, 6, false]);
+    at(570);
+    expect(line()).toEqual([9, 4, false]);
+    expect(planRunTime(S().activePlan!).recorded).toBe(3);
+    // An OLDER run (no keys, no measured time, an untagged open block): it
+    // plays and closes, credits no row, keeps its pending work reachable,
+    // and labels its total as partial.
+    const legacyRun = {
+      instrumentId: SETAR,
+      budgetMinutes: 30,
+      startedAt: T,
+      pointer: 1,
+      segments: [
+        { ...seg('a', 10, 'lesson'), status: 'done' as const, actualMinutes: 9 },
+        { ...seg('c', 12, 'deep'), status: 'pending' as const },
+      ],
+    };
+    seed(db({ items }));
+    expect(validateUnfinishedRun({ activePlan: legacyRun })).toBeNull();
+    useStore.setState({ activePlan: withPlanKeys(legacyRun), active: { itemId: 'c', instrumentId: SETAR, mode: 'learn', focus: 'tone', targetMinutes: 12, startedAt: T, accumulatedSeconds: 240, running: false } });
+    expect(line()).toEqual([0, 12, true]);
+    S().closeSession({ result: 'same', durationMinutes: 4, answer: 'unanswered', now: NOW });
+    expect([S().db.blocks.map((x) => [x.practiceItemId, x.durationMinutes]), S().activePlan!.segments.map((s) => [s.key, s.status])]).toEqual([
+      [['c', 4]],
+      [
+        ['s0', 'done'],
+        ['s1', 'pending'],
+      ],
+    ]);
+    expect(S().beginPlanSegment()).toMatchObject({ ok: true });
+    expect(S().active!.plan).toEqual({ runStartedAt: T, segmentKey: 's1' });
   });
 });
 

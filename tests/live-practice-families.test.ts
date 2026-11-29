@@ -148,6 +148,7 @@ function db(over: Partial<PracticeDB> = {}): PracticeDB {
 const pairs = (plan: SessionPlan) => plan.segments.map((s) => [s.itemId, s.minutes]);
 const planned = (plan: SessionPlan) => plan.segments.reduce((n, s) => n + s.minutes, 0);
 const unusedOf = (plan: SessionPlan) => plan.budgetMinutes - planned(plan);
+/** Who a SPREAD may hand freed time to (each below its ceiling); a named grant may go to any row. */
 const recipientsOf = (plan: SessionPlan) => plan.segments.filter((_, i) => freedRoom(plan, i) > 0).map((s) => s.itemId);
 
 // ---------------------------------------------------------------------------
@@ -188,19 +189,50 @@ describe('preview time choices', () => {
     // Once: the freed time is spent, a second spread changes nothing.
     expect(reuseFreedMinutes(spread, 'spread')).toBe(spread);
 
-    // GIVE to one chosen entry, up to its ceiling.
+    // GIVE to one NAMED entry: it takes all the freed time, whatever its role —
+    // the shares and ceilings govern the automatic spread, never a grant.
     expect(state(reuseFreedMinutes(left, 2))).toEqual(X.giveR);
-    // A cool-down takes only up to its split + 1; the rest stays freed for another choice.
-    const [cDone, aDone] = X.giveCThenA;
     const toC = reuseFreedMinutes(left, 3);
-    expect(state(toC)).toEqual(cDone);
-    expect(state(reuseFreedMinutes(toC, 1))).toEqual(aDone);
-    // A warm-up at its pinned share has no room: offered nowhere, changes nothing.
+    expect(state(toC)).toEqual(X.giveC);
+    expect(identity(toC)).toEqual(identity(left));
+    // Once: nothing is left to give anyone else.
+    expect(reuseFreedMinutes(toC, 1)).toBe(toC);
+    // A warm-up at its pinned share takes nothing from a spread, but can be named.
     expect(freedRoom(left, 0)).toBe(0);
-    expect(reuseFreedMinutes(left, 0)).toBe(left);
+    expect(state(reuseFreedMinutes(left, 0))).toEqual(X.giveW);
     // A cancelled choice — or a target that is not a segment — changes nothing.
     expect(reuseFreedMinutes(left, 9)).toBe(left);
     expect(JSON.stringify(left)).toBe(JSON.stringify(removePlanSegment(base, 2)));
+
+    // 60 minutes as 25/20/15: both successive removals granted to the same
+    // 25-minute row fill the session — 60 planned, nothing unused. A spread
+    // instead still stops at the 25-minute ceiling.
+    const Z = X.sixty;
+    const sixty: SessionPlan = { ...base, budgetMinutes: Z.budget, segments: [seg('x', 25, 'deep', 10), seg('y', 20, 'deep', 10), seg('z', 15, 'deep', 10)] };
+    expect(pairs(sixty)).toEqual(Z.base);
+    const noY = removePlanSegment(sixty, 1);
+    expect(state(noY)).toEqual(Z.removeY);
+    const toX = reuseFreedMinutes(noY, 0);
+    expect(state(toX)).toEqual(Z.giveX);
+    const noZ = removePlanSegment(toX, 1);
+    expect(state(noZ)).toEqual(Z.removeZ);
+    expect(state(reuseFreedMinutes(noZ, 0))).toEqual(Z.giveXAgain);
+    expect(state(reuseFreedMinutes(noY, 'spread'))).toEqual(Z.spreadInstead);
+
+    // CLASS OMISSION CONSENT is untouched by a grant: with the class row
+    // removed, Start still needs the partial-start choice, and a grant to
+    // another row neither seats it nor moves the coverage that choice binds.
+    const classItems = base.segments.map((s) => item(s.itemId, s.title));
+    const required = { date: '2026-10-30', itemIds: ['b'], restingItemIds: [] as string[] };
+    const omitted = planClassCoverage(left, required, classItems, 'basis');
+    const granted = reuseFreedMinutes(left, 1);
+    const grantedCoverage = planClassCoverage(granted, required, classItems, 'basis');
+    expect([planStartRefusal(left, omitted), grantedCoverage.key === omitted.key, planStartRefusal(granted, grantedCoverage), planStartRefusal(granted, grantedCoverage, omitted.key)]).toEqual([
+      'partial',
+      true,
+      'partial',
+      null,
+    ]);
 
     // REPEATED removes pool their minutes; only time still freed is ever spent.
     const twice = removePlanSegment(left, 2);
@@ -217,13 +249,15 @@ describe('preview time choices', () => {
     expect({ freed: freedMinutes(empty), unused: unusedOf(empty), recipients: recipientsOf(empty) }).toEqual(X.allRemoved);
     expect(reuseFreedMinutes(empty, 'spread')).toBe(empty);
 
-    // FULL recipients: work at 25 and a warm-up at its share — the time stays unused.
+    // FULL for a spread: work at 25 and a warm-up at its share — a spread
+    // leaves the time unused; only naming one entry can spend it.
     const N = X.noRecipients;
     const full: SessionPlan = { ...base, budgetMinutes: N.budget, segments: [seg('w', 7, 'warmup'), seg('a', 25, 'deep', 10), seg('b', 25, 'deep', 10)] };
     expect(pairs(full)).toEqual(N.base);
     const fullLeft = removePlanSegment(full, 2);
     expect({ freed: freedMinutes(fullLeft), unused: unusedOf(fullLeft), recipients: recipientsOf(fullLeft) }).toEqual(N.afterRemoveB);
     expect(reuseFreedMinutes(fullLeft, 'spread')).toBe(fullLeft);
+    expect(state(reuseFreedMinutes(fullLeft, 1))).toEqual(N.giveA);
 
     // The PRIOR unplanned remainder is never "freed": every state above keeps it.
     for (const p of [left, spread, toC, twice, twiceSpread]) expect(unusedOf(p) - freedMinutes(p)).toBe(X.priorRemainder);
@@ -245,7 +279,7 @@ describe('preview time choices', () => {
     const skipped = skipPlanSegment(baseRun, 2);
     expect(planRunTime(skipped)).toEqual(E.ac1.running.planSkip);
     expect(skipped.segments.map((s) => s.minutes)).toEqual(base.segments.map((s) => s.minutes));
-    const early = completePlanSegment(baseRun, 'w', 3);
+    const early = completePlanSegment(baseRun, 0, 3);
     expect(planRunTime(early)).toEqual(E.ac1.running.planEarlyFinish);
     expect(early.segments.map((s) => s.minutes)).toEqual(base.segments.map((s) => s.minutes));
     useStore.getState().endPlan();

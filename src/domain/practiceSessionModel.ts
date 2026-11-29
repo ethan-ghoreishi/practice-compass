@@ -111,6 +111,7 @@ export function validateUnfinishedRun(state: { activeRoutine?: unknown; activePl
       if (!isRecord(seg) || !finiteAtLeastZero(seg.seconds)) return 'The unfinished routine run has an unreadable segment.';
       if (seg.itemId !== undefined && typeof seg.itemId !== 'string') return 'The unfinished routine run has an unreadable item binding.';
       if (seg.skipped !== undefined && typeof seg.skipped !== 'boolean') return 'The unfinished routine run has an unreadable skip.';
+      if (seg.key !== undefined && typeof seg.key !== 'string') return 'The unfinished routine run has an unreadable segment identity.';
     }
   }
   const p = state.activePlan;
@@ -119,7 +120,11 @@ export function validateUnfinishedRun(state: { activeRoutine?: unknown; activePl
     for (const seg of p.segments) {
       if (!isRecord(seg) || !['pending', 'done', 'skipped'].includes(seg.status as string)) return 'The running session plan has an unreadable segment.';
       if (seg.actualMinutes !== undefined && !finiteAtLeastZero(seg.actualMinutes)) return 'The running session plan has unreadable recorded minutes.';
+      if (seg.elapsedSeconds !== undefined && !finiteAtLeastZero(seg.elapsedSeconds)) return 'The running session plan has an unreadable clock time.';
+      if (seg.key !== undefined && typeof seg.key !== 'string') return 'The running session plan has an unreadable segment identity.';
     }
+    const keys = p.segments.map((seg) => (isRecord(seg) ? seg.key : undefined)).filter((k) => k !== undefined);
+    if (new Set(keys).size !== keys.length) return 'The running session plan names one segment twice.';
   }
   return null;
 }

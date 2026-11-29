@@ -961,10 +961,10 @@ export function freedMinutes(plan: SessionPlan): number {
 }
 
 /**
- * How many more minutes segment `index` may take from freed time — the
- * allocator's own ceilings: work and reviews up to MAX_SEGMENT_MINUTES, a
+ * How many more minutes a SPREAD may hand segment `index` from freed time —
+ * the allocator's own ceilings: work and reviews up to MAX_SEGMENT_MINUTES, a
  * warm-up up to its pinned share, a cool-down up to its split plus the one
- * rounding minute.
+ * rounding minute. An explicit Give to one has no ceiling (`reuseFreedMinutes`).
  */
 export function freedRoom(plan: SessionPlan, index: number, params?: SchedulingParams): number {
   const seg = plan.segments[index];
@@ -985,14 +985,23 @@ export function freedRoom(plan: SessionPlan, index: number, params?: SchedulingP
  * Give the preview's freed minutes back, deliberately: `'spread'` hands them
  * one at a time, in the plan's own order, to the work segments (focus and
  * class) and only then to reviews — never to a warm-up or cool-down, which
- * never carry overflow — while `index` gives them to that one entry. Each
- * recipient stops at its `freedRoom`; whatever nobody can take stays unused.
- * Order, identity, roles and reasons never change, nothing is regenerated,
- * and only time still freed can be spent, once.
+ * never carry overflow — each stopping at its `freedRoom`; whatever nobody can
+ * take stays unused. `index` is the owner NAMING one entry: it takes all the
+ * freed time, whatever its role — the shares and ceilings govern automatic
+ * allocation, never an explicit grant. Order, identity, roles and reasons
+ * never change, nothing is regenerated, and only time still freed can be
+ * spent, once.
  */
 export function reuseFreedMinutes(plan: SessionPlan, to: 'spread' | number, params?: SchedulingParams): SessionPlan {
   const freed = freedMinutes(plan);
   if (freed === 0) return plan;
+  if (to !== 'spread') {
+    const target = plan.segments[to];
+    if (!target) return plan;
+    const segments = plan.segments.map((s, i) => (i === to ? { ...s, minutes: s.minutes + freed } : s));
+    const removedMinutes = (plan.removedMinutes ?? 0) - freed;
+    return { ...plan, segments, removedMinutes, summary: buildSummary(segments, plan.budgetMinutes, [], removedMinutes) };
+  }
   const minutes = plan.segments.map((s) => s.minutes);
   const room = plan.segments.map((_, i) => freedRoom(plan, i, params));
   let left = freed;
@@ -1010,12 +1019,8 @@ export function reuseFreedMinutes(plan: SessionPlan, to: 'spread' | number, para
     }
   };
   const all = plan.segments.map((_, i) => i);
-  if (to === 'spread') {
-    give(all.filter((i) => plan.segments[i].bucket === 'deep' || plan.segments[i].bucket === 'lesson'));
-    give(all.filter((i) => plan.segments[i].bucket === 'review'));
-  } else if (plan.segments[to]) {
-    give([to]);
-  }
+  give(all.filter((i) => plan.segments[i].bucket === 'deep' || plan.segments[i].bucket === 'lesson'));
+  give(all.filter((i) => plan.segments[i].bucket === 'review'));
   if (left === freed) return plan;
   const segments = plan.segments.map((s, i) => (minutes[i] === s.minutes ? s : { ...s, minutes: minutes[i] }));
   const removedMinutes = (plan.removedMinutes ?? 0) - (freed - left);
@@ -1127,6 +1132,25 @@ export interface PlanRunSegment extends PlanSegment {
   status: PlanSegmentStatus;
   /** Minutes actually saved for this segment's block — set only when done. */
   actualMinutes?: number;
+  /**
+   * This occurrence's identity within its run, given at Start. A position is
+   * not identity once rows can move, so every control names the row by this.
+   * Absent only on a run persisted before keys existed (`withPlanKeys`).
+   */
+  key?: string;
+  /**
+   * Measured clock seconds of blocks begun FOR this occurrence — closed,
+   * discarded or skipped while open — never the (editable) saved minutes.
+   * Absent on a done row of an older run: its clock time is unknown.
+   */
+  elapsedSeconds?: number;
+}
+
+/** What a live block records about the plan occurrence it was begun for — set only by Begin. */
+export interface PlanBlockOrigin {
+  /** The run's own `startedAt`: a block begun for an ended run never credits a later one. */
+  runStartedAt: string;
+  segmentKey: string;
 }
 
 export interface PlanRun {
@@ -1153,18 +1177,106 @@ export function advancePlanPointer(segments: PlanRunSegment[], from: number): nu
   return segments.length;
 }
 
+/** Give every row of a run its identity: Start keys a new run; an older persisted run is keyed the same way once. */
+export function withPlanKeys<R extends PlanRun>(run: R): R {
+  if (run.segments.every((s) => typeof s.key === 'string')) return run;
+  const taken = new Set(run.segments.map((s) => s.key).filter((k): k is string => typeof k === 'string'));
+  let n = 0;
+  const fresh = () => {
+    while (taken.has(`s${n}`)) n++;
+    taken.add(`s${n}`);
+    return `s${n}`;
+  };
+  return { ...run, segments: run.segments.map((s) => (typeof s.key === 'string' ? s : { ...s, key: fresh() })) };
+}
+
 /**
- * A block just closed. When it was the CURRENT segment's item, that segment is
- * done and the pointer moves on; anything else leaves the run untouched —
- * practising something off-plan is ordinary, not plan progress.
+ * The row a live block was BEGUN for, or -1. Only Begin tags a block
+ * (`PlanBlockOrigin`); an ordinary start of the same item, a block begun for
+ * an ended run, or an older untagged block owns nothing — its practice is
+ * saved as ordinary practice and the plan's rows stay where they are.
  */
-export function completePlanSegment(run: PlanRun, itemId: string, actualMinutes?: number): PlanRun {
-  const seg = run.segments[run.pointer];
-  if (!seg || seg.itemId !== itemId || seg.status !== 'pending') return run;
+export function ownedPlanSegment(run: PlanRun | null | undefined, origin: PlanBlockOrigin | undefined): number {
+  if (!run || !origin || origin.runStartedAt !== run.startedAt) return -1;
+  return run.segments.findIndex((s) => s.key === origin.segmentKey && s.status === 'pending');
+}
+
+/** The row with this key, or -1: a control acts on the occurrence it named, never on whatever now sits at its old position. */
+export function planSegmentIndex(run: PlanRun, key: string | undefined): number {
+  return key === undefined ? run.pointer : run.segments.findIndex((s) => s.key === key);
+}
+
+/**
+ * The block begun for row `index` was SAVED: that row is done with the saved
+ * minutes and the measured clock seconds, and the pointer moves on from it.
+ * Off-plan practice never reaches here (see `ownedPlanSegment`).
+ */
+export function completePlanSegment(run: PlanRun, index: number, actualMinutes?: number, elapsedSeconds?: number): PlanRun {
+  const seg = run.segments[index];
+  if (!seg || seg.status !== 'pending') return run;
+  const spent = elapsedSeconds === undefined ? seg.elapsedSeconds : (seg.elapsedSeconds ?? 0) + elapsedSeconds;
   const segments = run.segments.map((s, i) =>
-    i === run.pointer ? { ...s, status: 'done' as const, ...(actualMinutes !== undefined ? { actualMinutes } : {}) } : s,
+    i === index
+      ? { ...s, status: 'done' as const, ...(actualMinutes !== undefined ? { actualMinutes } : {}), ...(spent !== undefined ? { elapsedSeconds: spent } : {}) }
+      : s,
   );
-  return { ...run, segments, pointer: advancePlanPointer(segments, run.pointer) };
+  return { ...run, segments, pointer: index === run.pointer ? advancePlanPointer(segments, run.pointer) : run.pointer };
+}
+
+/**
+ * The block begun for row `index` was DISCARDED: its clock time counts once
+ * as time spent, nothing is recorded, and the row stays pending — ready to
+ * begin again.
+ */
+export function discardPlanBlock(run: PlanRun, index: number, elapsedSeconds: number): PlanRun {
+  const seg = run.segments[index];
+  if (!seg || seg.status !== 'pending' || elapsedSeconds <= 0) return run;
+  return { ...run, segments: run.segments.map((s, i) => (i === index ? { ...s, elapsedSeconds: (s.elapsedSeconds ?? 0) + elapsedSeconds } : s)) };
+}
+
+/**
+ * Move a still-PENDING row one pending place earlier (-1) or later (+1) in a
+ * RUNNING plan. Done and skipped rows are history and stay where they are;
+ * `locked` (the row a live block was begun for) never moves and is never
+ * passed, so its clock stays attached to it. With no block open the next row
+ * can move like any other: the pointer is a place in the order, and whatever
+ * the owner puts there is next. Minutes, keys and figures never change.
+ */
+export function movePlanRunSegment(run: PlanRun, index: number, dir: -1 | 1, locked = -1): PlanRun {
+  const seg = run.segments[index];
+  if (!seg || seg.status !== 'pending' || index === locked) return run;
+  let to = index + dir;
+  while (to >= 0 && to < run.segments.length && run.segments[to].status !== 'pending') to += dir;
+  if (to < 0 || to >= run.segments.length || to === locked) return run;
+  const segments = [...run.segments];
+  [segments[index], segments[to]] = [segments[to], segments[index]];
+  return { ...run, segments };
+}
+
+/**
+ * The session line, in clock SECONDS. `spent` is clock time given to this
+ * run's own rows — closed, discarded or skipped after time passed, plus the
+ * live block begun for it — excluding pauses, gaps between blocks and
+ * off-plan practice. `remaining` is what the open row still asks for plus
+ * every pending row's target: an overrun is the open row's own and never
+ * eats a later row. `partial` marks an older run whose done rows carry no
+ * measured time, so `spent` is a lower bound and is labelled as one.
+ */
+export function planSessionTime(
+  run: PlanRun,
+  live: { index: number; elapsedSeconds: number } | null,
+): { spentSeconds: number; remainingSeconds: number; partial: boolean } {
+  let spent = 0;
+  let remaining = 0;
+  let partial = false;
+  run.segments.forEach((s, i) => {
+    spent += s.elapsedSeconds ?? 0;
+    if (s.status === 'done' && s.elapsedSeconds === undefined) partial = true;
+    if (s.status !== 'pending') return;
+    remaining += live?.index === i ? Math.max(0, s.minutes * 60 - live.elapsedSeconds) : s.minutes * 60;
+  });
+  if (live && run.segments[live.index]) spent += live.elapsedSeconds;
+  return { spentSeconds: spent, remainingSeconds: remaining, partial };
 }
 
 /**

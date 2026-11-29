@@ -24,6 +24,14 @@ import {
   retargetEntriesForItemInstrument,
   retargetEntry as retargetAgendaEntry,
   completePlanSegment,
+  discardPlanBlock,
+  movePlanRunSegment as movePlanRunSegmentPure,
+  moveRunSegment,
+  ownedPlanSegment,
+  planSegmentIndex,
+  withPlanKeys,
+  withRunKeys,
+  type PlanBlockOrigin,
   planSegmentStartable,
   captureTargetProblem,
   openQuestionCapture,
@@ -202,6 +210,8 @@ export interface ActiveSession {
   note?: string;
   /** Count of boundaries already announced (practiceSignal.ts). Absent reads as zero — see nextSignal. */
   signalledThrough?: number;
+  /** The plan occurrence this block was BEGUN for — set by Begin only; an ordinary start has none. */
+  plan?: PlanBlockOrigin;
 }
 
 export function sessionElapsedSeconds(s: ActiveSession, now: Date = new Date()): number {
@@ -269,6 +279,8 @@ export interface StartSessionInput {
   focus: FocusArea;
   constraint?: string;
   targetMinutes: number;
+  /** Only Begin passes this: the run and row the block is for. */
+  plan?: PlanBlockOrigin;
 }
 
 export interface CloseSessionInput {
@@ -385,8 +397,15 @@ interface StoreState {
   startPlan: (plan: SessionPlan, acceptedKey?: string) => 'empty' | 'short' | 'partial' | null;
   /** Start a real block seeded from the current segment (→ /active → /close). Returns the live check it ran. */
   beginPlanSegment: () => PlanStartCheck | null;
-  /** Skip a pending segment — the current one by default — recording nothing; other targets keep their minutes. */
-  skipPlanSegment: (index?: number) => void;
+  /**
+   * Skip a pending row — the one named by `key`, the current one by default —
+   * recording nothing; other targets keep their minutes. A row whose block is
+   * open is never skipped here (its clock is still recording against it):
+   * that block is resolved with `skipPlanBlockUnsaved`, Discard or Finish.
+   */
+  skipPlanSegment: (key?: string) => void;
+  /** Move a pending row (by key) one pending place earlier or later; the row an open block was begun for never moves. */
+  movePlanRunSegment: (key: string, dir: -1 | 1) => void;
   /** Skip the plan segment whose block is open right now WITHOUT saving it: the block is discarded and the segment skipped. */
   skipPlanBlockUnsaved: () => void;
   /** End the running plan (clears it). */
@@ -676,6 +695,8 @@ interface StoreState {
   skipRoutineRun: () => void;
   /** Remove a segment the run has not reached yet; records nothing, changes no other segment. */
   removeRoutineSegment: (index: number) => void;
+  /** Move an occurrence the clock has not reached (by key) one place earlier or later — its frozen entry and effective time together. */
+  moveRoutineSegment: (key: string, dir: -1 | 1) => void;
   /** Turn the active run into real practice blocks — at most one per distinct bound item, carrying its actual elapsed running time — then clear it. */
   /** Saves the run; returns the ids of the blocks it created, for Routine complete's capture. */
   finishRoutine: () => ID[];
@@ -779,7 +800,7 @@ export const useStore = create<StoreState>()(
             budgetMinutes: plan.budgetMinutes,
             startedAt: nowISO(),
             pointer: 0,
-            segments: plan.segments.map((seg) => ({ ...seg, status: 'pending' as const })),
+            segments: plan.segments.map((seg, i) => ({ ...seg, status: 'pending' as const, key: `s${i}` })),
           },
         });
         return null;
@@ -789,6 +810,9 @@ export const useStore = create<StoreState>()(
         const { activePlan, db, active, activeRoutine } = get();
         if (!activePlan) return null;
         const seg = activePlan.segments[activePlan.pointer];
+        // A block already open for THIS row is resumed, never restarted or
+        // replaced: the caller opens it (another view's Begin lands here too).
+        if (active && ownedPlanSegment(activePlan, active.plan) === activePlan.pointer) return { ok: false, reason: 'busy' };
         // Revalidated LIVE against the same pure check a test can reach, never
         // trusted from the plan: an item can be deleted, moved to another
         // instrument or become a whole work (a larger class floor) between
@@ -811,21 +835,36 @@ export const useStore = create<StoreState>()(
           mode: seg.mode,
           focus: seg.focus,
           targetMinutes: seg.minutes,
+          plan: seg.key ? { runStartedAt: activePlan.startedAt, segmentKey: seg.key } : undefined,
         });
         return check;
       },
 
-      skipPlanSegment: (index) =>
-        set((s) => (s.activePlan ? { activePlan: skipPlanSegmentRun(s.activePlan, index) } : {})),
+      skipPlanSegment: (key) => {
+        const { activePlan, active } = get();
+        if (!activePlan) return;
+        const index = planSegmentIndex(activePlan, key);
+        if (index < 0 || (active && ownedPlanSegment(activePlan, active.plan) === index)) return;
+        set({ activePlan: skipPlanSegmentRun(activePlan, index) });
+      },
+
+      movePlanRunSegment: (key, dir) => {
+        const { activePlan, active } = get();
+        if (!activePlan) return;
+        const index = planSegmentIndex(activePlan, key);
+        const next = movePlanRunSegmentPure(activePlan, index, dir, active ? ownedPlanSegment(activePlan, active.plan) : -1);
+        if (next !== activePlan) set({ activePlan: next });
+      },
 
       skipPlanBlockUnsaved: () => {
         const { active, activePlan } = get();
         if (!active || !activePlan) return;
-        const seg = activePlan.segments[activePlan.pointer];
-        // Only the block that IS the current segment; anything else practised
-        // off-plan is resolved through its own Finish or Discard.
-        if (!seg || seg.itemId !== active.itemId || seg.status !== 'pending') return;
-        set({ active: null, activePlan: skipPlanSegmentRun(activePlan) });
+        // Only the block BEGUN for a row of this run; anything else practised
+        // off-plan is resolved through its own Finish or Discard. Its clock
+        // time counts once as time spent; nothing is recorded.
+        const index = ownedPlanSegment(activePlan, active.plan);
+        if (index < 0) return;
+        set({ active: null, activePlan: skipPlanSegmentRun(discardPlanBlock(activePlan, index, sessionElapsedSeconds(active)), index) });
       },
 
       endPlan: () => set({ activePlan: null }),
@@ -1787,7 +1826,13 @@ export const useStore = create<StoreState>()(
         return true;
       },
 
-      cancelSession: () => set({ active: null }),
+      cancelSession: () => {
+        const { active, activePlan } = get();
+        // A discarded block begun for a plan row: its clock time counts once
+        // as time spent, nothing is recorded, and the row stays pending.
+        const index = active ? ownedPlanSegment(activePlan, active.plan) : -1;
+        set(index >= 0 && active && activePlan ? { active: null, activePlan: discardPlanBlock(activePlan, index, sessionElapsedSeconds(active)) } : { active: null });
+      },
 
       closeSession: (input) => {
         const now = input.now ?? new Date();
@@ -1910,10 +1955,14 @@ export const useStore = create<StoreState>()(
           );
         }
 
-        // If a Session Plan is running and this block closed its current
-        // segment's item, mark that segment done and advance. The plain flow
-        // (no active plan) is byte-identical to before.
-        const nextPlan = activePlan ? completePlanSegment(activePlan, item.id, block.durationMinutes) : activePlan;
+        // Only a block BEGUN for a row of the running plan completes that very
+        // row (by its key, wherever it now sits) and moves the plan on, with
+        // the saved minutes AND the measured clock seconds kept apart. An
+        // ordinary start of the same item, a block begun for an ended run or
+        // an older untagged block is ordinary practice: saved, never credited.
+        const owned = ownedPlanSegment(activePlan, active.plan);
+        const nextPlan =
+          activePlan && owned >= 0 ? completePlanSegment(activePlan, owned, block.durationMinutes, sessionElapsedSeconds(active, now)) : activePlan;
 
         set({
           db: {
@@ -2400,6 +2449,15 @@ export const useStore = create<StoreState>()(
         set({ activeRoutine: { ...activeRoutine, segs, signalledThrough } });
       },
 
+      moveRoutineSegment: (key, dir) => {
+        const { activeRoutine } = get();
+        if (!activeRoutine) return;
+        const elapsedSeconds = runElapsedSeconds(activeRoutine.accumulatedSeconds, activeRoutine.runningSince, activeRoutine.running, new Date());
+        const index = activeRoutine.segs.findIndex((s) => s.key === key);
+        const moved = index < 0 ? null : moveRunSegment(activeRoutine.authoredSegments, activeRoutine.segs, index, dir, elapsedSeconds);
+        if (moved) set({ activeRoutine: { ...activeRoutine, authoredSegments: moved.authored, segs: moved.segs } });
+      },
+
       removeRoutineSegment: (index) => {
         const { activeRoutine } = get();
         if (!activeRoutine) return;
@@ -2577,6 +2635,10 @@ export const useStore = create<StoreState>()(
         const run = validateUnfinishedRun(p);
         if (run) throw new Error(run);
         const merged = { ...current, ...p, db };
+        // An older persisted run gets its occurrence keys once, the same way
+        // Start gives them; nothing else about it changes.
+        if (merged.activePlan) merged.activePlan = withPlanKeys(merged.activePlan);
+        if (merged.activeRoutine) merged.activeRoutine = { ...merged.activeRoutine, segs: withRunKeys(merged.activeRoutine.segs) };
         // The start/resume guards keep active/activeRoutine from BOTH being
         // set going forward, but a device that persisted a dual-running
         // state before those guards existed reaches this merge unchecked —

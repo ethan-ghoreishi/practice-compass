@@ -231,7 +231,7 @@ const persisted = async (app: PracticeApp) =>
   (await readPersistedState(app)).state as {
     active: { startedAt: string; running: boolean; signalledThrough?: number; itemId: string; accumulatedSeconds: number; segmentStartedAt?: string } | null;
     activeRoutine: { startedAt: string; running: boolean; signalledThrough?: number; accumulatedSeconds: number; runningSince?: string } | null;
-    activePlan: { pointer: number; segments: { itemId: string; minutes: number }[] } | null;
+    activePlan: { pointer: number; segments: { itemId: string; minutes: number; key: string; title: string; status: string }[] } | null;
   };
 /** Wait until a question with exactly this text has landed, and return it. */
 const questionLanded = (app: PracticeApp, text: string) =>
@@ -1021,6 +1021,46 @@ describe('live practice tools', () => {
         await page.getByRole('button', { name: 'End the plan' }).waitFor();
         const run = (await persisted(app)).activePlan!;
         expect(run.segments.map((s) => `${s.minutes} min`), engine).toEqual(shown);
+
+        // RUNNING: one quiet session line; unstarted rows reorder by a tap and
+        // by the keyboard, and focus stays on the control that moved the row.
+        const planned = total(shown);
+        const sessionLine = (spent: number, left: number) => page.getByText(`${spent} min spent · ${left} min left`, { exact: true });
+        await sessionLine(0, planned).waitFor();
+        expect(run.segments.length, engine).toBeGreaterThanOrEqual(2);
+        const [first, second] = run.segments;
+        const headIs = (key: string) =>
+          persistedUntil(app, (st) => (st.state as Awaited<ReturnType<typeof persisted>>).activePlan!.segments[0].key, (k) => k === key);
+        await page.getByRole('button', { name: `Move ${second.title} earlier` }).click();
+        await headIs(second.key);
+        const later = page.getByRole('button', { name: `Move ${second.title} later` });
+        await later.focus();
+        await page.keyboard.press('Enter');
+        await headIs(first.key);
+        const twin = run.segments.length === 2 ? `Move ${second.title} earlier` : `Move ${second.title} later`;
+        await page.locator(':focus').and(page.getByRole('button', { name: twin })).waitFor();
+        expect((await persisted(app)).activePlan!.segments[0].key, engine).toBe(first.key);
+        // The block begun for the first row: the same line beside its timer,
+        // frozen by Pause, moving again on Resume — this run's clock, no other.
+        await page.getByRole('button', { name: `Start ${first.title}` }).click();
+        await page.getByRole('button', { name: 'Pause' }).waitFor();
+        await sessionLine(0, planned).waitFor();
+        await page.clock.runFor(60_000);
+        await sessionLine(1, planned - 1).waitFor();
+        await page.getByRole('button', { name: 'Pause' }).click();
+        await page.clock.runFor(60_000);
+        await sessionLine(1, planned - 1).waitFor();
+        await page.getByRole('button', { name: 'Resume' }).click();
+        await page.clock.runFor(60_000);
+        await sessionLine(2, planned - 2).waitFor();
+        await page.getByRole('button', { name: 'Finish' }).click();
+        await page.getByRole('button', { name: 'Save without a result' }).click();
+        await page.getByRole('button', { name: 'End the plan' }).waitFor();
+        // Back between blocks: the saved row is done and its clock time counted once.
+        await sessionLine(2, planned - first.minutes).waitFor();
+        expect((await persisted(app)).activePlan!.segments.map((s) => [s.key, s.status]), engine).toEqual(
+          run.segments.map((s, i) => [s.key, i === 0 ? 'done' : 'pending']),
+        );
         await page.getByRole('button', { name: 'End the plan' }).click();
         await page.getByRole('navigation', { name: 'Primary' }).waitFor();
 
@@ -1028,6 +1068,16 @@ describe('live practice tools', () => {
         await goTo(app, '/routine/rt-live');
         await page.getByRole('button', { name: 'Start', exact: true }).click();
         await page.getByRole('button', { name: 'Pause' }).waitFor();
+        await sessionLine(0, 3).waitFor();
+        // A row the clock has not reached moves — and "Next" follows the new order.
+        await page.locator('summary', { hasText: 'Run contents' }).click();
+        await page.getByText('Next: Breathe', { exact: true }).waitFor();
+        await page.getByRole('button', { name: 'Move Mahur phrases earlier' }).click();
+        await page.getByText('Next: Mahur phrases', { exact: true }).waitFor();
+        await page.locator(':focus').and(page.getByRole('button', { name: 'Move Mahur phrases later' })).waitFor();
+        await page.keyboard.press('Enter');
+        await page.getByText('Next: Breathe', { exact: true }).waitFor();
+        await page.locator('summary', { hasText: 'Run contents' }).click();
         await metronome().getByRole('button', { name: 'Start beat' }).click();
         await metronome().getByRole('button', { name: 'Stop beat' }).waitFor();
         await page.getByRole('button', { name: '+ Ask teacher' }).click();
@@ -1053,7 +1103,8 @@ describe('live practice tools', () => {
         d = await db(app);
         const state = await persisted(app);
         expect([state.active, state.activeRoutine, state.activePlan], engine).toEqual([null, null, null]);
-        expect(d.blocks.length, engine).toBe(blocks0 + 2);
+        // The ordinary block, the plan row's block and the routine's one bound item.
+        expect(d.blocks.length, engine).toBe(blocks0 + 3);
         expect(d.blocks.at(-1)!.practiceItemId, engine).toBe(A);
         expect(app.pageErrors.map((e) => e.message), engine).toEqual([]);
       } finally {
