@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { deleteBlob, eraseBlobs, idbStorage, installCommitting, storageSettled, storageWasEmpty } from './idb';
+import { deleteBlob, idbStorage, installCommitting, storageSettled, storageWasEmpty } from './idb';
 import { dropNoteDraft, heldNoteDrafts, holdNoteDraft, notesHydrated, notesLanded, notesWritten } from './notesDrafts';
 import { withRevision } from './revision';
 import { primePracticeSound } from '../components/practiceCue';
@@ -718,7 +718,7 @@ interface StoreState {
   // Data management
   exportDB: () => PracticeDB;
   importDB: (raw: unknown) => void;
-  resetDemo: () => void;
+  resetDemo: (db?: PracticeDB) => void;
   clearAll: () => void;
 }
 
@@ -752,9 +752,6 @@ const jsonStorage = createJSONStorage(() => idbStorage)!;
  * LANDED — called right after that `set()`, so `storageSettled()` is its own
  * write. A failed write keeps the bytes the on-disk records still describe.
  */
-/** Deliberate erasure's bytes, once the emptied database landed. A failed erase leaves only unreferenced bytes — harmless, never swept. */
-const eraseLandedBytes = () => eraseBlobs().catch(() => undefined);
-
 function deleteBlobsOnceLanded(ids: ID[]): void {
   if (ids.length === 0) return;
   void storageSettled().then(
@@ -2566,18 +2563,16 @@ export const useStore = create<StoreState>()(
         set((s) => installDatabase({ db: validateDB(raw), sessionInstrumentId: s.sessionInstrumentId }));
       },
 
-      // Deliberate erasure: the emptied database first, then — only once it
-      // has LANDED — the bytes, with older windows fenced off. Clearing the
-      // bytes first left the old database describing files a failed write
-      // had already destroyed.
-      resetDemo: () => {
-        set((s) => installDatabase({ db: createSeedDB(), sessionInstrumentId: s.sessionInstrumentId }));
-        void storageSettled().then(eraseLandedBytes, () => undefined);
+      // Deliberate erasure's IN-MEMORY half. Settings erases through
+      // `eraseAllData` (backup.ts), which commits the emptied envelope, clears
+      // every byte and fences older windows in ONE transaction and then calls
+      // these — so no write from any window can fall between records and bytes.
+      resetDemo: (db = createSeedDB()) => {
+        set((s) => installDatabase({ db, sessionInstrumentId: s.sessionInstrumentId }));
       },
 
       clearAll: () => {
         set((s) => installDatabase({ db: emptyDB(), sessionInstrumentId: s.sessionInstrumentId }));
-        void storageSettled().then(eraseLandedBytes, () => undefined);
       },
     })),
     {

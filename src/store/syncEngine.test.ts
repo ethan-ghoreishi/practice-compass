@@ -440,9 +440,12 @@ describe('sync engine protocol', () => {
     phone.files = [legacyFile];
     const out = await runSync(portsFor(phone, git));
     expect(out.kind).toBe('in-sync'); // identical content recognised without a manifest
-    // The same records with the photo's bytes differing are not in sync.
-    phone.files = [{ ...legacyFile, data: encodeB64('JPG') }];
-    expect((await runSync(portsFor(phone, git))).kind).toBe('conflict');
+    // The same records with the photo's bytes differing are not in sync: a
+    // device that never agreed a copy with this remote is asked.
+    const other = makeDevice('other');
+    other.db = legacyDb;
+    other.files = [{ ...legacyFile, data: encodeB64('JPG') }];
+    expect((await runSync(portsFor(other, git))).kind).toBe('conflict');
 
     // A fresh device pulls the legacy snapshot completely.
     const fresh = makeDevice('fresh');
@@ -472,72 +475,109 @@ describe('attachment content across devices', () => {
   it('sync and conflict archives preserve attachment content across snapshot replacement', async () => {
     const file = (text: string): SnapshotFile => ({ id: 'f1', ownerId: 'i1', name: 'score.pdf', mime: 'application/pdf', data: encodeB64(text) });
     const fetched = async (ref: string) => decodeB64((await git.readBlobBase64(git.commits.get(ref)!.tree.get('files/f1')!))!);
-    // Both devices in step on v1 of the score.
+    const inStep = async () => {
+      expect((await runSync(portsFor(mac, git))).kind).toBe('in-sync');
+      expect((await runSync(portsFor(phone, git))).kind).toBe('in-sync');
+    };
+    // Both devices in step on OLD bytes of the score.
     await runSync(portsFor(mac, git));
     await runSync(portsFor(phone, git));
-    mac.files = [file('MAC-SCORE-v1')];
-    mutate(mac, { attachments: [{ id: 'f1', size: 12 }] });
+    mac.files = [file('SCORE-OLD')];
+    mutate(mac, { attachments: [{ id: 'f1', size: 9 }] });
     await runSync(portsFor(mac, git));
     expect((await runSync(portsFor(phone, git))).kind).toBe('pulled');
-    expect(decodeB64(phone.files[0].data)).toBe('MAC-SCORE-v1');
-    const bookInStep = { ...phone.book };
+    expect(decodeB64(phone.files[0].data)).toBe('SCORE-OLD');
+    await inStep();
 
-    // The phone installs a backup: same id, same metadata, DIFFERENT bytes.
-    // Its records hash the same as GitHub's — never a false "in sync".
-    phone.files = [file('PHONE-SCORE-v2')];
-    const headV1 = (await git.getHead())!;
-    const seen = await runSync(portsFor(phone, git));
-    expect([seen.kind, (seen as { reason?: string }).reason]).toEqual([
-      'conflict',
-      'Both copies hold the same records, but an attachment’s contents differ — choose which copy to keep.',
-    ]);
-    expect([await git.getHead(), phone.book]).toEqual([headV1, bookInStep]);
-
-    // Keep this device: the new bytes are UPLOADED, never the stale v1 blob reused by id.
+    // 1. The phone installs a backup — same id, same records, NEW bytes —
+    //    while the Mac edits a note and publishes first. The phone is asked;
+    //    it never pulls OLD over NEW, and nothing of either side moves.
+    phone.files = [file('SCORE-NEW')];
+    mutate(mac, { items: [{ id: 'i1', title: 'note edited on the Mac' }] });
+    expect((await runSync(portsFor(mac, git))).kind).toBe('pushed');
+    const headMacNote = (await git.getHead())!;
+    const phoneBook = { ...phone.book };
+    const phoneArchived = [...phone.archived];
+    const asked = await runSync(portsFor(phone, git));
+    expect(asked.kind).toBe('conflict');
+    expect([decodeB64(phone.files[0].data), await git.getHead(), phone.book, phone.archived]).toEqual(['SCORE-NEW', headMacNote, phoneBook, phoneArchived]);
+    //    Keep this device: the NEW bytes are UPLOADED, never the OLD blob reused by id;
+    //    the Mac's copy stays the parent, in history.
     const uploadsBefore = git.uploads;
     expect((await resolveSyncConflict(portsFor(phone, git), 'local')).kind).toBe('pushed');
-    const headV2 = (await git.getHead())!;
-    expect(await fetched(headV2)).toBe('PHONE-SCORE-v2');
+    const headPhone = (await git.getHead())!;
+    expect([await fetched(headPhone), git.commits.get(headPhone)!.parents]).toEqual(['SCORE-NEW', [headMacNote]]);
     expect(git.uploads).toBeGreaterThan(uploadsBefore + 2);
+    //    The Mac has changed nothing since it published (its OLD bytes are that
+    //    parent commit), so it simply receives the kept copy.
+    expect((await runSync(portsFor(mac, git))).kind).toBe('pulled');
+    expect([decodeB64(mac.files[0].data), await fetched(headMacNote)]).toEqual(['SCORE-NEW', 'SCORE-OLD']);
+    await inStep();
 
-    // The Mac now differs only in bytes too. Taking GitHub's copy archives the
-    // Mac's own v1 bytes on the archive branch BEFORE replacing them locally.
-    const macSeen = await runSync(portsFor(mac, git));
-    expect(macSeen.kind).toBe('conflict');
+    // 2. REVERSED: the phone's bytes-only change goes first — alone, it simply
+    //    flows — and the Mac, which edited a note over the older bytes, is
+    //    asked instead of pushing them back.
+    phone.files = [file('SCORE-NEWER')];
+    expect((await runSync(portsFor(phone, git))).kind).toBe('pushed');
+    const headNewer = (await git.getHead())!;
+    expect(await fetched(headNewer)).toBe('SCORE-NEWER');
+    mutate(mac, { items: [{ id: 'i1', title: 'second Mac note' }] });
+    const macBook = { ...mac.book };
+    expect((await runSync(portsFor(mac, git))).kind).toBe('conflict');
+    expect([await git.getHead(), mac.book, decodeB64(mac.files[0].data)]).toEqual([headNewer, macBook, 'SCORE-NEW']);
+    //    Taking GitHub's copy archives the Mac's own note and bytes on the
+    //    archive branch BEFORE replacing them.
     expect((await resolveSyncConflict(portsFor(mac, git), 'remote')).kind).toBe('pulled');
     const archive = [...git.refs.keys()].find((r) => r.startsWith('archive/'))!;
-    expect(await fetched(git.refs.get(archive)!)).toBe('MAC-SCORE-v1');
-    expect(decodeB64(mac.files[0].data)).toBe('PHONE-SCORE-v2');
-    expect(mac.archived).toEqual(['before taking the GitHub copy']);
-    // Both now truly in step: same records AND same bytes.
-    expect((await runSync(portsFor(mac, git))).kind).toBe('in-sync');
-    expect((await runSync(portsFor(phone, git))).kind).toBe('in-sync');
+    expect([await fetched(git.refs.get(archive)!), decodeB64(mac.files[0].data), mac.archived.at(-1)]).toEqual(['SCORE-NEW', 'SCORE-NEWER', 'before taking the GitHub copy']);
+    await inStep();
 
-    // An ordinary push that edits a record AND replaces the bytes under the
-    // same id publishes the new bytes; the other device pulls exactly those.
-    mac.files = [file('MAC-SCORE-v3')];
+    // 3. An ordinary push that edits a record AND replaces the bytes under the
+    //    same id publishes the new bytes; the other device pulls exactly those.
+    mac.files = [file('SCORE-V5')];
     mutate(mac, { items: [{ id: 'i1', title: 'revised' }] });
-    // An INTERRUPTED publication: nothing moves, the success book stays put.
+    //    An INTERRUPTED publication: nothing moves, the success book stays put.
     const bookBefore = { ...mac.book };
     git.failNextCreateBlob = 1;
     expect((await runSync(portsFor(mac, git))).kind).toBe('error');
-    expect([await git.getHead(), mac.book]).toEqual([headV2, bookBefore]);
-    // A remote that stores something else under the upload is refused, unbooked.
+    expect([await git.getHead(), mac.book]).toEqual([headNewer, bookBefore]);
+    //    A remote that stores something else under the upload is refused, unbooked.
     const honest = git.createBlobBase64.bind(git);
     git.createBlobBase64 = async (b64: string) => (await honest(b64), 'not-these-bytes');
     const lied = await runSync(portsFor(mac, git));
     expect([lied.kind, (lied as { message?: string }).message, await git.getHead(), mac.book]).toEqual([
       'error',
       'The GitHub copy of "score.pdf" does not match this device\'s file — nothing was published.',
-      headV2,
+      headNewer,
       bookBefore,
     ]);
     git.createBlobBase64 = honest;
-    // The retry publishes once, and the phone receives the bytes actually published.
+    //    The retry publishes once, and the phone receives the bytes actually published.
     expect((await runSync(portsFor(mac, git))).kind).toBe('pushed');
-    expect(await fetched((await git.getHead())!)).toBe('MAC-SCORE-v3');
+    expect(await fetched((await git.getHead())!)).toBe('SCORE-V5');
     expect((await runSync(portsFor(phone, git))).kind).toBe('pulled');
-    expect(decodeB64(phone.files[0].data)).toBe('MAC-SCORE-v3');
+    expect(decodeB64(phone.files[0].data)).toBe('SCORE-V5');
     expect(phone.archived.at(-1)).toBe('before pulling the GitHub copy');
+    await inStep();
+
+    // 4. A copy that describes a file it holds no contents for is never
+    //    published as complete: refused by name, nothing moves.
+    const headV5 = (await git.getHead())!;
+    const macPorts = portsFor(mac, git);
+    const build = macPorts.local.buildSnapshot;
+    macPorts.local.buildSnapshot = async () => ({ ...(await build()), missing: ['lost.pdf'] });
+    mutate(mac, { attachments: [{ id: 'f1', size: 8 }, { id: 'f2' }] });
+    const refused = await runSync(macPorts);
+    expect([refused.kind, (refused as { message?: string }).message, await git.getHead()]).toEqual([
+      'error',
+      'This device describes 1 file it holds no contents for (lost.pdf) — nothing was published. Import a backup that carries it, or remove it.',
+      headV5,
+    ]);
+    expect((await resolveSyncConflict(macPorts, 'local')).kind).toBe('error');
+    //    Taken over by GitHub's copy, its losing archive says what it lacked.
+    expect((await resolveSyncConflict(macPorts, 'remote')).kind).toBe('pulled');
+    const lastArchive = [...git.refs.keys()].filter((r) => r.startsWith('archive/')).sort().at(-1)!;
+    const archived = JSON.parse((await git.readText('manifest.json', git.refs.get(lastArchive)!))!) as { missing?: string[] };
+    expect(archived.missing).toEqual(['lost.pdf']);
   });
 });

@@ -1,4 +1,4 @@
-import { decideSync, hashState, type SyncDirection } from '../domain';
+import { decideSync, hashState, sha256Hex, type SyncDirection } from '../domain';
 
 // ---------------------------------------------------------------------------
 // Transport-agnostic sync engine. All I/O goes through injected ports so the
@@ -36,6 +36,8 @@ export interface LocalSnapshot {
   hash: string;
   rev: number;
   deviceName: string;
+  /** Described files this device holds no contents for: such a snapshot is never published as complete. */
+  missing?: string[];
 }
 
 export interface ManifestAttachment {
@@ -54,6 +56,8 @@ export interface RemoteManifest {
   deviceName?: string;
   savedAt: string;
   attachments: ManifestAttachment[];
+  /** A losing copy archived without some files it describes (no contents on that device). */
+  missing?: string[];
 }
 
 export interface TreeEntry {
@@ -123,6 +127,8 @@ export interface SyncPorts {
 
 export interface RemoteSideMeta {
   hash: string;
+  /** The snapshot's whole identity: records and every attachment's bytes (`snapshotKey`). */
+  key: string;
   rev?: number;
   deviceName?: string;
   savedAt?: string;
@@ -142,18 +148,15 @@ async function readRemoteMeta(remote: RemotePort, head: string): Promise<RemoteS
   const manifestText = await remote.readText('manifest.json', head);
   if (manifestText) {
     const m = JSON.parse(manifestText) as RemoteManifest;
-    return { hash: m.hash, rev: m.rev, deviceName: m.deviceName, savedAt: m.savedAt, legacy: false };
+    return { hash: m.hash, key: await snapshotKey(m.hash, m.attachments), rev: m.rev, deviceName: m.deviceName, savedAt: m.savedAt, legacy: false };
   }
-  // Legacy format: no manifest — derive the content hash from state.json.
+  // Legacy format: no manifest — derive the content hash from state.json, the bytes' ids from its files.
   const stateText = await remote.readText('state.json', head);
   if (!stateText) return null; // repo has commits but no snapshot
   const parsed = JSON.parse(stateText) as { data?: unknown; deviceName?: string; exportedAt?: string };
-  return {
-    hash: await hashState(parsed.data ?? {}),
-    deviceName: parsed.deviceName,
-    savedAt: parsed.exportedAt,
-    legacy: true,
-  };
+  const hash = await hashState(parsed.data ?? {});
+  const meta: RemoteSideMeta = { hash, key: hash, deviceName: parsed.deviceName, savedAt: parsed.exportedAt, legacy: true };
+  return { ...meta, key: await snapshotKey(hash, await blobIds(await readRemoteFiles(remote, head, meta))) };
 }
 
 async function readRemoteFiles(remote: RemotePort, head: string, meta: RemoteSideMeta): Promise<SnapshotFile[]> {
@@ -219,21 +222,43 @@ async function attachmentEntries(remote: RemotePort, files: SnapshotFile[], base
   return out;
 }
 
+const blobIds = (files: SnapshotFile[]) => Promise.all(files.map(async (f) => ({ id: f.id, blobSha: await gitBlobSha(f.data) })));
+
 /**
- * Do the two copies hold the same BYTES for every attachment? Records can
- * match exactly (the database hash agrees) while a file under one id differs.
- * A legacy remote carries no blob ids, so its files are compared by reading them.
+ * A snapshot's whole identity for the three-way decision: its records' hash
+ * and, for every attachment, the Git blob id of its bytes. Records can match
+ * exactly while a file under one id differs, so neither side may win on the
+ * records alone. With no attachments it IS the records' hash, so a book or a
+ * remote from before attachments counted reads exactly as it did.
  */
-async function sameAttachmentContent(remote: RemotePort, head: string, meta: RemoteSideMeta, files: SnapshotFile[]): Promise<boolean> {
-  const local = new Map(await Promise.all(files.map(async (f) => [f.id, await gitBlobSha(f.data)] as const)));
-  let theirs: Map<string, string>;
-  if (!meta.legacy) {
-    const manifest = JSON.parse((await remote.readText('manifest.json', head))!) as RemoteManifest;
-    theirs = new Map(manifest.attachments.map((a) => [a.id, a.blobSha]));
-  } else {
-    theirs = new Map(await Promise.all((await readRemoteFiles(remote, head, meta)).map(async (f) => [f.id, await gitBlobSha(f.data)] as const)));
+export async function snapshotKey(hash: string, files: { id: string; blobSha: string }[]): Promise<string> {
+  if (files.length === 0) return hash;
+  return sha256Hex(`${hash}\n${files.map((f) => `${f.id} ${f.blobSha}`).sort().join('\n')}`);
+}
+
+/**
+ * The copy both sides last agreed on. The book's commit names it exactly, so
+ * its key is read from that snapshot; a book written before keys existed
+ * stored only the records' hash, which is the key whenever there were no
+ * attachments — otherwise it matches neither side, and a difference is asked.
+ */
+async function baseKey(remote: RemotePort, book: SyncBook, sides: string[]): Promise<string | null> {
+  if (!book.lastSyncedHash || sides.includes(book.lastSyncedHash) || !book.lastRemoteCommit) return book.lastSyncedHash;
+  try {
+    return (await readRemoteMeta(remote, book.lastRemoteCommit))?.key ?? book.lastSyncedHash;
+  } catch {
+    return book.lastSyncedHash;
   }
-  return local.size === theirs.size && [...local].every(([id, sha]) => theirs.get(id) === sha);
+}
+
+/** A snapshot naming files this device holds no contents for is never published as complete. */
+function incomplete(local: LocalSnapshot): SyncOutcome | null {
+  const missing = local.missing ?? [];
+  if (missing.length === 0) return null;
+  return {
+    kind: 'error',
+    message: `This device describes ${missing.length} file${missing.length === 1 ? '' : 's'} it holds no contents for (${missing.join(', ')}) — nothing was published. Import a backup that carries ${missing.length === 1 ? 'it' : 'them'}, or remove ${missing.length === 1 ? 'it' : 'them'}.`,
+  };
 }
 
 // ---- Publication (atomic) ---------------------------------------------------
@@ -284,36 +309,33 @@ export async function runSync(ports: SyncPorts): Promise<SyncOutcome> {
     const head = await ports.remote.getHead();
     const remoteMeta = head ? await readRemoteMeta(ports.remote, head) : null;
     const book = ports.book.load();
+    // Both sides — and the copy they last agreed on — are compared as WHOLE
+    // snapshots: records and every attachment's bytes. A bytes-only change on
+    // one side flows like any change; on both sides (or beside a records
+    // change on the other) it is a conflict, never a silent win.
+    const localKey = await snapshotKey(local.hash, await blobIds(local.files));
 
     const decision = decideSync({
-      localHash: local.hash,
-      remoteHash: remoteMeta ? remoteMeta.hash : null,
-      lastSyncedHash: book.lastSyncedHash,
+      localHash: localKey,
+      remoteHash: remoteMeta ? remoteMeta.key : null,
+      lastSyncedHash: await baseKey(ports.remote, book, remoteMeta ? [localKey, remoteMeta.key] : [localKey]),
     });
 
     switch (decision.direction) {
       case 'in-sync': {
-        // The same records with different bytes under one id is NOT in sync,
-        // and neither side may silently win: both stay until the owner chooses.
-        if (!(await sameAttachmentContent(ports.remote, head!, remoteMeta!, local.files))) {
-          return {
-            kind: 'conflict',
-            reason: 'Both copies hold the same records, but an attachment’s contents differ — choose which copy to keep.',
-            local,
-            remote: remoteMeta,
-          };
-        }
-        ports.book.save({ lastSyncedHash: local.hash, lastRemoteCommit: head, lastSyncAt: ports.now().toISOString() });
+        ports.book.save({ lastSyncedHash: localKey, lastRemoteCommit: head, lastSyncAt: ports.now().toISOString() });
         return { kind: 'in-sync' };
       }
       case 'first-push':
       case 'push': {
+        const refused = incomplete(local);
+        if (refused) return refused;
         const message = `sync r${local.rev} from ${local.deviceName || 'unnamed device'}`;
         const result = await publish(ports, local, head, message);
         if (result === 'race') {
           return { kind: 'conflict', reason: 'The GitHub copy changed while syncing — check and choose again.', local, remote: remoteMeta };
         }
-        ports.book.save({ lastSyncedHash: local.hash, lastRemoteCommit: result, lastSyncAt: ports.now().toISOString() });
+        ports.book.save({ lastSyncedHash: localKey, lastRemoteCommit: result, lastSyncAt: ports.now().toISOString() });
         return { kind: 'pushed', direction: decision.direction, commit: result };
       }
       case 'pull': {
@@ -322,7 +344,7 @@ export async function runSync(ports: SyncPorts): Promise<SyncOutcome> {
         // Everything fetched and valid — preserve the current copy, THEN replace.
         await ports.local.archivePreSync('before pulling the GitHub copy');
         await ports.local.applySnapshot(stateText, files);
-        ports.book.save({ lastSyncedHash: remoteMeta!.hash, lastRemoteCommit: head, lastSyncAt: ports.now().toISOString() });
+        ports.book.save({ lastSyncedHash: remoteMeta!.key, lastRemoteCommit: head, lastSyncAt: ports.now().toISOString() });
         return { kind: 'pulled', remote: remoteMeta! };
       }
       case 'conflict': {
@@ -347,12 +369,14 @@ export async function resolveSyncConflict(ports: SyncPorts, keep: 'local' | 'rem
     const head = await ports.remote.getHead();
 
     if (keep === 'local') {
+      const refused = incomplete(local);
+      if (refused) return refused;
       const message = `sync r${local.rev} from ${local.deviceName || 'unnamed device'} (conflict: kept this device)`;
       const result = await publish(ports, local, head, message);
       if (result === 'race') {
         return { kind: 'conflict', reason: 'The GitHub copy changed again while resolving — check and choose again.', local, remote: head ? await readRemoteMeta(ports.remote, head) : null };
       }
-      ports.book.save({ lastSyncedHash: local.hash, lastRemoteCommit: result, lastSyncAt: ports.now().toISOString() });
+      ports.book.save({ lastSyncedHash: await snapshotKey(local.hash, await blobIds(local.files)), lastRemoteCommit: result, lastSyncAt: ports.now().toISOString() });
       return { kind: 'pushed', direction: 'push', commit: result };
     }
 
@@ -378,7 +402,7 @@ export async function resolveSyncConflict(ports: SyncPorts, keep: 'local' | 'rem
     const files = await readRemoteFiles(ports.remote, head, remoteMeta);
     const stateText = (await ports.remote.readText('state.json', head))!;
     await ports.local.applySnapshot(stateText, files);
-    ports.book.save({ lastSyncedHash: remoteMeta.hash, lastRemoteCommit: head, lastSyncAt: ports.now().toISOString() });
+    ports.book.save({ lastSyncedHash: remoteMeta.key, lastRemoteCommit: head, lastSyncAt: ports.now().toISOString() });
     return { kind: 'pulled', remote: remoteMeta };
   } catch (e) {
     return { kind: 'error', message: e instanceof Error ? e.message : 'Sync failed.' };
@@ -402,6 +426,8 @@ async function publishToArchive(
       deviceName: snapshot.deviceName || undefined,
       savedAt: ports.now().toISOString(),
       attachments,
+      // The losing copy says what it could not carry, never passes for complete.
+      ...(snapshot.missing?.length ? { missing: snapshot.missing } : {}),
     };
     const entries: TreeEntry[] = [
       { path: 'manifest.json', sha: await remote.createTextBlob(JSON.stringify(manifest, null, 2)) },

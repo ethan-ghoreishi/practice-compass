@@ -21,6 +21,7 @@ import {
 import { useStore, type ThemePref } from '../store/useStore';
 import {
   buildFullBackupReport,
+  eraseAllData,
   getDeviceName,
   getMediaRootOverride,
   getNasBaseUrl,
@@ -60,8 +61,6 @@ export default function Settings() {
   const theme = useStore((s) => s.theme);
   const setTheme = useStore((s) => s.setTheme);
   const addInstrument = useStore((s) => s.addInstrument);
-  const resetDemo = useStore((s) => s.resetDemo);
-  const clearAll = useStore((s) => s.clearAll);
 
   const fileRef = useRef<HTMLInputElement>(null);
   const [newInstrument, setNewInstrument] = useState('');
@@ -106,6 +105,8 @@ export default function Settings() {
           ? 'Backup exported (data + files).'
           : `Backup exported, but INCOMPLETE: ${missing.length} file${missing.length === 1 ? '' : 's'} it describes ${missing.length === 1 ? 'has' : 'have'} no contents on this device (${missing.join(', ')}).`,
       );
+    } catch (err) {
+      flash(`Export failed: ${(err as Error).message}`);
     } finally {
       setBusy(false);
     }
@@ -262,8 +263,7 @@ export default function Settings() {
               className="btn btn-sm"
               onClick={() => {
                 if (confirm('Reset to demo data? This replaces everything.')) {
-                  resetDemo();
-                  flash('Demo data restored.');
+                  void eraseAllData('demo').then((r) => flash(r.ok ? 'Demo data restored.' : `Reset failed: ${r.error}`));
                 }
               }}
             >
@@ -275,8 +275,7 @@ export default function Settings() {
               className="btn btn-sm btn-danger"
               onClick={() => {
                 if (confirm('Erase ALL data? This cannot be undone.')) {
-                  clearAll();
-                  flash('All data cleared.');
+                  void eraseAllData('empty').then((r) => flash(r.ok ? 'All data cleared.' : `Clear failed: ${r.error}`));
                 }
               }}
             >
@@ -557,6 +556,9 @@ function SyncSection() {
                 <span>
                   Archived copy from {fmt(status.archiveMeta?.savedAt)} ({status.archiveMeta?.reason ?? 'pre-sync'}) is
                   kept on this device.
+                  {status.archiveMeta?.missing?.length
+                    ? ` It is INCOMPLETE: ${status.archiveMeta.missing.length} file${status.archiveMeta.missing.length === 1 ? '' : 's'} it describes had no contents on this device (${status.archiveMeta.missing.join(', ')}).`
+                    : ''}
                 </span>
                 <button className="btn btn-ghost btn-sm" disabled={busy} onClick={restoreArchive} style={{ flex: 'none' }}>
                   Restore it

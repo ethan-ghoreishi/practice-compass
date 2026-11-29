@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { decideReplacement, hashState, shortHash } from '../domain';
-import { buildFullBackup, buildFullBackupWithRev, getDeviceName, importFullBackup, unfinishedPracticeLabels } from './backup';
+import { buildFullBackupWithRev, getDeviceName, importFullBackup, unfinishedPracticeLabels } from './backup';
 import { loadPreSyncArchive, loadPreSyncArchiveMeta, savePreSyncArchive, type PreSyncArchiveMeta } from './idb';
 import { makeGitHubRemote } from './gitRemote';
 import {
@@ -167,7 +167,7 @@ interface BackupShape {
 let syncBaselineRev: number | null = null;
 
 async function buildLocalSnapshot(): Promise<LocalSnapshot> {
-  const { text, rev } = await buildFullBackupWithRev();
+  const { text, rev, missing } = await buildFullBackupWithRev();
   const backup = JSON.parse(text) as BackupShape;
   const files = backup.files;
   backup.files = [];
@@ -178,6 +178,7 @@ async function buildLocalSnapshot(): Promise<LocalSnapshot> {
     hash: await hashState(backup.data ?? {}),
     rev,
     deviceName: getDeviceName(),
+    missing,
   };
 }
 
@@ -214,9 +215,9 @@ function makePorts(cfg: SyncConfig, intent: 'automatic' | 'deliberate'): SyncPor
         }
       },
       archivePreSync: async (reason) => {
-        const backupText = await buildFullBackup();
+        const { text: backupText, missing } = await buildFullBackupWithRev();
         await savePreSyncArchive(
-          { savedAt: new Date().toISOString(), reason, deviceName: getDeviceName() || undefined },
+          { savedAt: new Date().toISOString(), reason, deviceName: getDeviceName() || undefined, ...(missing.length ? { missing } : {}) },
           backupText,
         );
         await refreshArchiveStatus();

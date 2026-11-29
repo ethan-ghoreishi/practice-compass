@@ -92,16 +92,38 @@ const PERSIST_KEY = 'practice-compass';
 // write its obsolete copy over the new one or delete the new bytes. An
 // in-memory revision or a module lock could not establish that across windows.
 
+//
+// A replacement is not the only way another window moves storage on: B
+// persisting an unfinished block (or any edit) writes a whole envelope that
+// this window's memory does not hold, and this window writing ITS envelope — or
+// installing a snapshot decided against its own copy — would erase B's
+// acknowledged work. So every envelope write also stamps a WRITER marker (this
+// window's id and a count) in its own transaction, and every checked write
+// proceeds only while storage holds the marker this window last read or one it
+// wrote itself. A write that would change nothing is never made, so merely
+// opening or browsing a second window moves no marker.
+
 const GENERATION_KEY = 'practice-compass:generation';
+const WRITER_KEY = 'practice-compass:writer';
 /** The generation this window's state belongs to; null until hydration has read it. */
 let generation: number | null = null;
+const windowId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+let writes = 0;
+/** The writer marker storage held when this window read its state. */
+let seenWriter: string | null = null;
+/** The envelope this window knows storage holds (read, or written and landed). */
+let landed: string | null = null;
+let inFlight = 0;
 let stale = false;
 const staleListeners = new Set<() => void>();
+// Other windows of this origin hear the moment a write lands, so a window that
+// fell behind says so before anyone practises in it — not at its first save.
+const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('practice-compass-writes');
 
-/** Refused because storage was replaced by another window after this one loaded. */
+/** Refused because another window changed storage after this one loaded. */
 export class StaleWindowError extends Error {
   constructor() {
-    super('Another window replaced this app’s data after this one opened — reload this window. Nothing from it was saved.');
+    super('Another window changed this app’s data after this one opened — reload this window. Nothing from it was saved.');
     this.name = 'StaleWindowError';
   }
 }
@@ -120,32 +142,46 @@ async function readGeneration(): Promise<number> {
   return Number((await idb.kv.get(GENERATION_KEY))?.value ?? 0) || 0;
 }
 
-/**
- * The checked write: the generation read and the write itself are BOTH issued
- * now, in one transaction — the write is queued exactly when the app made it,
- * never later — and a moved generation rejects the read, which aborts the
- * transaction and rolls the write back.
- */
-function checkedWrite(tables: Parameters<typeof idb.transaction>[1][], captured: number | null, write: () => Promise<unknown>): Promise<void> {
-  return idb.transaction('rw', tables, () => Promise.all([assertCurrent(captured), write()])).then(() => undefined);
+const ownsWriter = (w: string | null) => w === seenWriter || (w !== null && w.startsWith(`${windowId}:`));
+const nextWriter = () => `${windowId}:${++writes}`;
+
+function markStale(): void {
+  if (stale) return;
+  stale = true;
+  for (const fn of staleListeners) fn();
 }
 
 /**
- * Inside a write transaction: refuse when storage moved past `captured`. A
+ * The checked write: the checks and the write itself are BOTH issued now, in
+ * one transaction — the write is queued exactly when the app made it, never
+ * later — and a failed check rejects, which aborts the transaction and rolls
+ * the write back.
+ */
+function checkedWrite(tables: Parameters<typeof idb.transaction>[1][], captured: number | null, write: () => Promise<unknown>): Promise<void> {
+  return idb.transaction('rw', [idb.kv, ...tables.filter((t) => t !== idb.kv)], () => Promise.all([assertCurrent(captured), write()])).then(() => undefined);
+}
+
+/**
+ * Inside a transaction: refuse when storage moved past what this window
+ * holds — another window wrote (the writer marker is neither the one this
+ * window read nor its own), or a generation this window never installed. A
  * write this window serialised BEFORE its own install committed is merely
- * superseded (the install replaced that state in memory too); only a newer
- * generation this window never installed makes it stale.
+ * superseded (the install replaced that state in memory too), never stale.
  */
 async function assertCurrent(captured: number | null): Promise<void> {
   if (captured === null) return;
-  const g = await readGeneration();
-  if (g === captured) return;
-  if (g !== generation && !stale) {
-    stale = true;
-    for (const fn of staleListeners) fn();
-  }
+  const [g, w] = await Promise.all([readGeneration(), idb.kv.get(WRITER_KEY)]);
+  const otherWrote = !ownsWriter(w?.value ?? null);
+  if (g === captured && !otherWrote) return;
+  if (otherWrote || g !== generation) markStale();
   throw new StaleWindowError();
 }
+
+/** Has another window changed storage under this one? Read-only; marks this window stale when so. */
+function probeCurrent(): Promise<void> {
+  return idb.transaction('r', idb.kv, () => assertCurrent(generation));
+}
+channel?.addEventListener('message', () => void probeCurrent().catch(() => undefined));
 
 /**
  * Zustand storage backed by IndexedDB. On first read it transparently migrates
@@ -153,8 +189,12 @@ async function assertCurrent(captured: number | null): Promise<void> {
  */
 export const idbStorage: StateStorage = {
   getItem: async (name) => {
-    const [rec, gen] = await idb.transaction('r', idb.kv, async () => [await idb.kv.get(name), await readGeneration()] as const);
-    if (name === PERSIST_KEY) generation = gen;
+    const [rec, gen, writer] = await idb.transaction('r', idb.kv, async () => [await idb.kv.get(name), await readGeneration(), await idb.kv.get(WRITER_KEY)] as const);
+    if (name === PERSIST_KEY) {
+      generation = gen;
+      seenWriter = writer?.value ?? null;
+      landed = rec?.value ?? null;
+    }
     if (rec) return rec.value;
 
     // One-time migration from the old localStorage-backed store.
@@ -162,6 +202,7 @@ export const idbStorage: StateStorage = {
       const ls = typeof localStorage !== 'undefined' ? localStorage.getItem(name) : null;
       if (ls != null) {
         await idb.kv.put({ key: name, value: ls });
+        if (name === PERSIST_KEY) landed = ls;
         return ls;
       }
     } catch {
@@ -178,7 +219,26 @@ export const idbStorage: StateStorage = {
     // The generation is captured NOW, synchronously, with the state being
     // written: whatever lands later is judged against the copy it came from.
     const captured = name === PERSIST_KEY ? generation : null;
-    const write = checkedWrite([idb.kv], captured, () => idb.kv.put({ key: name, value }));
+    // A write that would change nothing on disk is not made — it would only
+    // move the writer marker and make every other window stale for nothing —
+    // but its acknowledgement is still a real read of what storage holds.
+    if (name === PERSIST_KEY && inFlight === 0 && value === landed) {
+      pendingWrite = probeCurrent();
+      await pendingWrite.catch(() => undefined);
+      return;
+    }
+    const marker = name === PERSIST_KEY ? nextWriter() : null;
+    inFlight++;
+    const write = checkedWrite([idb.kv], captured, () =>
+      Promise.all([idb.kv.put({ key: name, value }), marker ? idb.kv.put({ key: WRITER_KEY, value: marker }) : null]),
+    ).then(() => {
+      if (name === PERSIST_KEY) landed = value;
+      channel?.postMessage('landed');
+    });
+    void write.then(
+      () => inFlight--,
+      () => inFlight--,
+    );
     pendingWrite = write;
     // Zustand's persist middleware calls this and ignores the result
     // (`void setItem()`), so a rejection reaching the outer promise would
@@ -217,22 +277,6 @@ export async function deleteBlobsForOwner(ownerId: string): Promise<void> {
   await blobWrite(() => idb.attachments.where('ownerId').equals(ownerId).delete());
 }
 
-/**
- * Deliberate erasure's bytes, once its emptied database has LANDED: clear
- * every blob and fence older windows (a new generation) in one transaction.
- */
-export async function eraseBlobs(): Promise<void> {
-  const captured = generation;
-  let next = 0;
-  await idb.transaction('rw', idb.kv, idb.attachments, async () => {
-    await assertCurrent(captured);
-    await idb.attachments.clear();
-    next = (await readGeneration()) + 1;
-    await idb.kv.put({ key: GENERATION_KEY, value: String(next) });
-  });
-  generation = next;
-}
-
 // --- Installing a whole database -------------------------------------------
 
 export type InstallFailure = 'busy' | 'stale' | 'missing' | 'refused' | 'storage';
@@ -261,18 +305,21 @@ export function installCommitting(): boolean {
  * Install a whole database — its persisted state AND its files — as ONE
  * IndexedDB transaction, so storage holds either the old copy or the new one
  * and never old metadata over new bytes, or the reverse. In order, inside it:
- * refuse when another window replaced storage after this one loaded; for a
- * state-only file, refuse unless every attachment it describes has bytes
- * here; replace the bytes (`blobs`, when given — absent leaves them); move the
- * generation; run `lastCheck` (practice or an edit since the decision refuses
- * the whole install); and write `envelope()`, the persisted state exactly as
- * the store will hold it. Only once that commits does `onCommitted` install it
- * in memory. A refusal, an abort or a full disk leaves every byte as it was,
- * and a process closed after the commit reopens on the new copy.
+ * refuse when another window changed storage after this one loaded (its
+ * acknowledged work — an unfinished block, an edit — is in no copy this
+ * window decided from); for a state-only file, refuse unless every attachment
+ * it describes has bytes here of its recorded size; replace the
+ * bytes (`blobs`, when given — absent leaves them; `[]` is deliberate
+ * erasure); move the generation; run `lastCheck` (practice or an edit since
+ * the decision refuses the whole install); and write `envelope()`, the
+ * persisted state exactly as the store will hold it. Only once that commits
+ * does `onCommitted` install it in memory. A refusal, an abort or a full disk
+ * leaves every byte as it was, and a process closed after the commit reopens
+ * on the new copy.
  */
 export async function installSnapshot(args: {
   blobs: AttachmentBlob[] | null;
-  requireHeld: { id: string; name: string }[];
+  requireHeld: { id: string; name: string; size: number }[];
   lastCheck: () => string | null;
   envelope: () => string;
   onCommitted: () => void;
@@ -281,6 +328,7 @@ export async function installSnapshot(args: {
   installing = true;
   const captured = generation;
   let next = 0;
+  let envelope: string | null = null;
   try {
     await idb.transaction('rw', idb.kv, idb.attachments, async () => {
       try {
@@ -289,12 +337,22 @@ export async function installSnapshot(args: {
         throw new InstallRefusal('stale', (e as Error).message);
       }
       if (args.requireHeld.length > 0) {
-        const held = new Set((await idb.attachments.where(':id').anyOf(args.requireHeld.map((a) => a.id)).primaryKeys()) as string[]);
+        // Blob handles only — their size is known without reading a byte.
+        const rows = await idb.attachments.where(':id').anyOf(args.requireHeld.map((a) => a.id)).toArray();
+        const held = new Map(rows.map((r) => [r.id, r]));
         const absent = args.requireHeld.find((a) => !held.has(a.id));
         if (absent) {
           throw new InstallRefusal(
             'missing',
             `That file describes an attachment ("${absent.name || absent.id}") whose contents are not in it and not on this device — import the full backup that carries the file. Nothing was changed.`,
+          );
+        }
+        // An id names a record, never its bytes: bytes of another size are not this record's file.
+        const unlike = args.requireHeld.find((a) => held.get(a.id)!.blob.size !== a.size);
+        if (unlike) {
+          throw new InstallRefusal(
+            'missing',
+            `That file describes an attachment ("${unlike.name || unlike.id}") whose contents on this device do not match its record — import the full backup that carries the file. Nothing was changed.`,
           );
         }
       }
@@ -307,9 +365,13 @@ export async function installSnapshot(args: {
       const refusal = args.lastCheck();
       if (refusal) throw new InstallRefusal('refused', refusal);
       committing = true;
-      await idb.kv.put({ key: PERSIST_KEY, value: args.envelope() });
+      envelope = args.envelope();
+      await idb.kv.put({ key: PERSIST_KEY, value: envelope });
+      await idb.kv.put({ key: WRITER_KEY, value: nextWriter() });
     });
     generation = next;
+    landed = envelope;
+    channel?.postMessage('landed');
     args.onCommitted();
     return { ok: true };
   } catch (e) {
@@ -322,8 +384,17 @@ export async function installSnapshot(args: {
   }
 }
 
-export async function allBlobs(): Promise<AttachmentBlob[]> {
-  return idb.attachments.toArray();
+/**
+ * ONE copy of what storage holds — the persisted envelope and every
+ * attachment row, read in one transaction, so records and bytes are from the
+ * same moment — refused when another window changed storage under this one
+ * (its records could name bytes this window's never did).
+ */
+export async function readDurableCopy(): Promise<{ envelope: string | null; blobs: AttachmentBlob[] }> {
+  return idb.transaction('r', idb.kv, idb.attachments, async () => {
+    await assertCurrent(generation);
+    return { envelope: (await idb.kv.get(PERSIST_KEY))?.value ?? null, blobs: await idb.attachments.toArray() };
+  });
 }
 
 /**
@@ -347,6 +418,8 @@ export interface PreSyncArchiveMeta {
   savedAt: string;
   reason: string;
   deviceName?: string;
+  /** Described files the archived copy could not carry (no contents on this device). */
+  missing?: string[];
 }
 
 export async function savePreSyncArchive(meta: PreSyncArchiveMeta, backupText: string): Promise<void> {

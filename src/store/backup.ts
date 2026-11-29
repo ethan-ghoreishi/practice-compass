@@ -1,5 +1,5 @@
-import { decideReplacement, installDatabase, mediaRoot, nowISO, parseImport, SCHEMA_VERSION } from '../domain';
-import { allBlobs, installSnapshot, type AttachmentBlob } from './idb';
+import { createSeedDB, decideReplacement, emptyDB, installDatabase, mediaRoot, nowISO, parseImport, SCHEMA_VERSION, type PracticeDB } from '../domain';
+import { installSnapshot, readDurableCopy, storageSettled, type AttachmentBlob } from './idb';
 import { useHydrationStatus, useStore } from './useStore';
 
 // ---------------------------------------------------------------------------
@@ -137,27 +137,23 @@ export function lastModifiedOf(db: ReturnType<typeof useStore.getState>['db']): 
 }
 
 /**
- * A backup TOGETHER WITH the local revision it was taken at, captured in ONE
- * statement before any await. `allBlobs()` below yields, and a block finished
- * during that yield bumps `rev` without entering this snapshot — pairing an
- * old copy of the data with a newer revision number. That pair is exactly what
- * the replacement guard compares, so the mismatch would make `decideReplacement`
- * (which is itself correct) answer "nothing was written since" about a database
- * that had been written to, and install the incoming copy over recorded
- * practice. The pure decision is already tested; the WIRING is protected
- * structurally, the same way `installDatabase` protects its own — the revision
- * cannot be read from anywhere but the statement that reads the database.
+ * A backup TOGETHER WITH the local revision it was taken at — both read from
+ * STORAGE, with every attachment row, in ONE IndexedDB transaction
+ * (`readDurableCopy`). Records and bytes are then one moment's copy by
+ * construction: never this window's memory beside bytes another window, an
+ * install or a removal wrote meanwhile (a stale window labelling new same-id
+ * bytes with its old name and owner), and the revision is the one those
+ * records carry, which is what the replacement guard compares. This window's
+ * own last write is awaited first; a window another one has moved past is
+ * refused, never exported.
  */
 export async function buildFullBackupWithRev(now: Date = new Date()): Promise<{ text: string; rev: number; missing: string[] }> {
-  // The records and the bytes are read as ONE consistent copy: an attachment
-  // added or removed while the bytes were being read moved `rev`, so read
-  // again rather than pair a database with bytes from another moment.
-  let { db, rev } = useStore.getState();
-  let blobs = await allBlobs();
-  for (let tries = 0; tries < 3 && useStore.getState().rev !== rev; tries++) {
-    ({ db, rev } = useStore.getState());
-    blobs = await allBlobs();
-  }
+  await storageSettled().catch(() => undefined);
+  const copy = await readDurableCopy();
+  const durable = copy.envelope ? (JSON.parse(copy.envelope) as { state: { db: PracticeDB; rev: number } }).state : null;
+  // Nothing persisted yet (a first run): the store's own initial state is the whole database.
+  const { db, rev } = durable ?? useStore.getState();
+  const blobs = copy.blobs;
   // THE EXPORT IS DERIVED FROM THE CANONICAL METADATA, NOT FROM WHATEVER BYTES
   // THIS DEVICE HAPPENS TO HOLD — so a backup this app writes is always one its
   // own importer accepts.
@@ -355,23 +351,44 @@ export async function importFullBackup(
     // attachment this database describes has bytes on this device. A
     // state-only file carries none, so it is checked against what this device
     // holds — inside the install, so a deletion meanwhile cannot slip past it.
-    requireHeld: isFullBackup ? [] : validated.db.attachments.map((a) => ({ id: a.id, name: a.name })),
+    requireHeld: isFullBackup ? [] : validated.db.attachments.map((a) => ({ id: a.id, name: a.name, size: a.size })),
     lastCheck: () => {
       const late = replacementRefusal(intent, decidedFromRev);
       deferred = !!late?.deferred;
       return late?.error ?? null;
     },
-    // Exactly what the persist middleware will write for the installed state.
-    envelope: () => {
-      const s = useStore.getState();
-      const { partialize, version } = useStore.persist.getOptions();
-      const next = { ...s, ...installDatabase({ db: validated.db, sessionInstrumentId: s.sessionInstrumentId }), rev: s.rev + 1 };
-      return JSON.stringify({ state: partialize ? partialize(next) : next, version });
-    },
+    envelope: () => envelopeFor(validated.db),
     onCommitted: () => useStore.getState().importDB(validated.db),
   });
   if (!installed.ok) return { ok: false, error: installed.error, ...(installed.kind === 'refused' && deferred ? { deferred: true } : {}) };
   return { ok: true, fileCount: rows.length };
+}
+
+/** Exactly what the persist middleware will write once `db` is installed. */
+function envelopeFor(db: PracticeDB): string {
+  const s = useStore.getState();
+  const { partialize, version } = useStore.persist.getOptions();
+  const next = { ...s, ...installDatabase({ db, sessionInstrumentId: s.sessionInstrumentId }), rev: s.rev + 1 };
+  return JSON.stringify({ state: partialize ? partialize(next) : next, version });
+}
+
+/**
+ * Deliberate erasure — the demo data or nothing — through the SAME install:
+ * the emptied database, every byte cleared and older windows fenced, in ONE
+ * transaction, so no other window can write between the records and the
+ * bytes. It keeps no practice guard (erasure is deliberate), yet a window
+ * another one has moved past is refused like any other write.
+ */
+export async function eraseAllData(to: 'demo' | 'empty'): Promise<{ ok: true } | { ok: false; error: string }> {
+  const db = to === 'demo' ? createSeedDB() : emptyDB();
+  const installed = await installSnapshot({
+    blobs: [],
+    requireHeld: [],
+    lastCheck: () => null,
+    envelope: () => envelopeFor(db),
+    onCommitted: () => (to === 'demo' ? useStore.getState().resetDemo(db) : useStore.getState().clearAll()),
+  });
+  return installed.ok ? { ok: true } : { ok: false, error: installed.error };
 }
 
 /**

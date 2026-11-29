@@ -47,8 +47,12 @@ const SECOND_Y = 'Y-BYTES-SECOND!!';
 const FIXTURE = `(() => {
   const open = IDBDatabase.prototype.transaction;
   const put = IDBObjectStore.prototype.put;
-  const pc = { release: false, failEnvelope: false, crashAfterCommit: false, onQueued: null };
+  const pc = { release: false, failEnvelope: false, crashAfterCommit: false, onQueued: null, deaf: false };
   window.__pc = pc;
+  // DEAF: this window's "a write landed" notices never reach the others, so
+  // only the storage boundary itself can tell them they fell behind.
+  const post = BroadcastChannel.prototype.postMessage;
+  BroadcastChannel.prototype.postMessage = function (m) { if (!pc.deaf) post.call(this, m); };
   pc.hold = () => new Promise((resolve, reject) => {
     pc.release = false;
     const req = indexedDB.open('practice-compass');
@@ -82,11 +86,11 @@ const FIXTURE = `(() => {
   };
 })();`;
 
-type Pc = { hold(): Promise<boolean>; nextInstall(): Promise<boolean>; release: boolean; failEnvelope: boolean; crashAfterCommit: boolean };
+type Pc = { hold(): Promise<boolean>; nextInstall(): Promise<boolean>; release: boolean; failEnvelope: boolean; crashAfterCommit: boolean; deaf: boolean };
 const fixture = () => (window as unknown as { __pc: Pc }).__pc;
 const hold = (page: Page) => page.evaluate(`(${fixture})().hold()`);
 const nextInstall = (page: Page) => page.evaluate(`(${fixture})().nextInstall()`);
-const arm = (page: Page, flag: 'release' | 'failEnvelope' | 'crashAfterCommit') => page.evaluate(`void ((${fixture})()[${JSON.stringify(flag)}] = true)`);
+const arm = (page: Page, flag: 'release' | 'failEnvelope' | 'crashAfterCommit' | 'deaf') => page.evaluate(`void ((${fixture})()[${JSON.stringify(flag)}] = true)`);
 const release = (page: Page) => arm(page, 'release');
 
 const b64 = (text: string) => Buffer.from(text, 'utf8').toString('base64');
@@ -108,6 +112,19 @@ function backup(items: object[], attachments: object[], files: object[]): string
 const LOCAL = backup([item(I1, I1_TITLE)], [meta('X', 'local-only.pdf', LOCAL_X), meta('Y', 'shared.pdf', LOCAL_Y)], [file('X', 'local-only.pdf', LOCAL_X), file('Y', 'shared.pdf', LOCAL_Y)]);
 const INCOMING = backup([item(I1, I1_TITLE), item('item-2', I2_TITLE)], [meta('Y', 'shared.pdf', INCOMING_Y)], [file('Y', 'shared.pdf', INCOMING_Y)]);
 const SECOND = backup([item(I1, I1_TITLE), item('item-3', I3_TITLE)], [meta('Y', 'shared.pdf', SECOND_Y)], [file('Y', 'shared.pdf', SECOND_Y)]);
+/** The same id once more — another name, another owner, other bytes. */
+const RENAMED = backup(
+  [item(I1, I1_TITLE), item('item-2', I2_TITLE)],
+  [{ ...meta('Y', 'renamed.pdf', SECOND_Y), ownerId: 'item-2' }],
+  [{ ...file('Y', 'renamed.pdf', SECOND_Y), ownerId: 'item-2' }],
+);
+/** A state-only file (no `files` key) whose record of Y contradicts the bytes held here. */
+const STATE_ONLY_WRONG_SIZE = (() => {
+  const parsed = JSON.parse(RENAMED) as { data: { attachments: { size: number }[] }; files?: unknown };
+  delete parsed.files;
+  parsed.data.attachments[0].size = 3;
+  return JSON.stringify(parsed);
+})();
 
 /** Every attachment's actual bytes, read from IndexedDB's own store. */
 const bytes = (page: Page) =>
@@ -129,11 +146,13 @@ const bytes = (page: Page) =>
         };
       }),
   );
-type Persisted = { db: { items: { id: string }[]; attachments: { id: string }[]; blocks: unknown[] }; active: { itemId: string } | null };
+type Persisted = { db: { items: { id: string }[]; attachments: { id: string; name: string; ownerId: string }[]; blocks: unknown[] }; active: { itemId: string } | null };
 const stored = async (app: PracticeApp) => {
   const s = (await readPersistedState(app)).state as Persisted;
   return { items: s.db.items.map((i) => i.id), attachments: s.db.attachments.map((a) => a.id), blocks: s.db.blocks.length, active: s.active?.itemId ?? null };
 };
+/** Settle a Settings action's own one-line outcome. */
+const said = (page: Page, text: string) => page.getByText(text, { exact: false }).first().waitFor();
 /** A complete export carries exactly the files its records describe, with these bytes. */
 const exported = (text: string) => {
   const parsed = JSON.parse(text) as { data: { attachments: { id: string }[] }; files: { id: string; data: string }[] };
@@ -229,7 +248,7 @@ describe('snapshot installs', () => {
       //    delete the new bytes, and the window says so.
       await goTo(app2, `/items/${I1}`, { arrival: I1_TITLE });
       await page2.getByRole('button', { name: 'Remove local-only.pdf' }).click();
-      await page2.getByRole('alert').filter({ hasText: 'Another window replaced this app’s data after this one opened.' }).waitFor();
+      await page2.getByRole('alert').filter({ hasText: 'Another window changed this app’s data after this one opened.' }).waitFor();
       await page2.getByRole('button', { name: 'Remove shared.pdf' }).click();
       await page2.getByText('“shared.pdf” was not removed on this device — its file is kept.', { exact: false }).waitFor();
       expect(await bytes(page)).toEqual({ Y: INCOMING_Y });
@@ -252,7 +271,7 @@ describe('snapshot installs', () => {
       await queued4;
       await release(page);
       await persistedUntil(app, (s) => (s.state as Persisted).db.items.map((i) => i.id).join(','), (ids) => ids === `${I1},item-3`);
-      await page2.getByText('Import failed: Another window replaced this app’s data after this one opened', { exact: false }).waitFor();
+      await page2.getByText('Import failed: Another window changed this app’s data after this one opened', { exact: false }).waitFor();
       expect(await bytes(page)).toEqual({ Y: SECOND_Y });
       expect(await stored(app)).toEqual({ items: [I1, 'item-3'], attachments: ['Y'], blocks: 0, active: null });
 
@@ -283,7 +302,8 @@ describe('snapshot installs', () => {
       expect(await stored(app)).toEqual({ items: [I1, 'item-2'], attachments: ['Y'], blocks: 0, active: null });
 
       // 7. AN EXPORT OVERLAPPING A FILE REMOVAL is one consistent copy: the
-      //    records it describes and the bytes it carries agree.
+      //    records it describes and the bytes it carries agree — here the
+      //    moment it was asked, read from storage before the removal landed.
       await openSettings(app);
       await hold(page);
       const download = page.waitForEvent('download');
@@ -292,8 +312,91 @@ describe('snapshot installs', () => {
       await page.getByRole('button', { name: 'Remove shared.pdf' }).click();
       await release(page);
       const exportedDuring = exported(await (await import('node:fs/promises')).readFile((await (await download).path())!, 'utf8'));
-      expect(exportedDuring).toEqual({ described: [], files: {} });
+      expect(exportedDuring).toEqual({ described: ['Y'], files: { Y: INCOMING_Y } });
       await persistedUntil(app, (s) => (s.state as Persisted).db.attachments.length, (n) => n === 0);
+
+      // 8. ANOTHER WINDOW'S ACKNOWLEDGED WORK, no replacement involved. B
+      //    persists an unfinished block while A — same generation, idle in
+      //    memory — has not heard (B is deaf). A's install is refused at the
+      //    storage boundary itself, and so is A's ordinary save; reopening A
+      //    finds B's block, records and bytes as B left them.
+      await importBackup(app, 'local.json', LOCAL);
+      expect(await importOutcome(app)).toBe('Imported (2 files).');
+      const page3 = await page.context().newPage();
+      second.page = page3;
+      page3.on('dialog', (d) => void d.accept().catch(() => {}));
+      page3.on('pageerror', (e) => second.errors.push(e));
+      await page3.goto(app.origin);
+      await page3.getByRole('navigation', { name: 'Primary' }).waitFor();
+      const app3 = { ...app, page: page3 } as PracticeApp;
+      await arm(page3, 'deaf');
+      await openSettings(app);
+      await goTo(app3, `/items/${I1}`, { arrival: I1_TITLE });
+      await page3.getByRole('button', { name: 'Start a block' }).click();
+      await page3.getByRole('button', { name: 'Finish' }).waitFor();
+      await persistedUntil(app, (s) => (s.state as Persisted).active?.itemId ?? '', (id) => id === I1);
+      await chooseBackup(page, 'incoming.json', INCOMING);
+      await said(page, 'Import failed: Another window changed this app’s data after this one opened');
+      expect(await bytes(page)).toEqual(LOCAL_BYTES);
+      expect(await stored(app)).toEqual({ items: [I1], attachments: ['X', 'Y'], blocks: 0, active: I1 });
+      await goTo(app, `/items/${I1}`, { arrival: I1_TITLE });
+      await page.getByRole('button', { name: 'Remove local-only.pdf' }).click();
+      await page.getByRole('alert').filter({ hasText: 'Another window changed this app’s data after this one opened.' }).waitFor();
+      expect(await bytes(page)).toEqual(LOCAL_BYTES);
+      expect(await stored(app)).toEqual({ items: [I1], attachments: ['X', 'Y'], blocks: 0, active: I1 });
+      await reload(app);
+      await goTo(app, '/active');
+      await page.getByRole('button', { name: 'Discard block' }).click();
+      await persistedUntil(app, (s) => ((s.state as Persisted).active === null ? 'gone' : 'open'), (v) => v === 'gone');
+
+      // 9. THE STALE EXPORTER: A installs the same id under another name, owner
+      //    and bytes. B, never told, cannot export its old records beside the
+      //    new bytes — refused; reloaded, it exports the copy storage holds.
+      await arm(page, 'deaf');
+      await importBackup(app, 'renamed.json', RENAMED);
+      expect(await importOutcome(app)).toBe('Imported (1 file).');
+      await openSettings(app3);
+      await page3.getByRole('button', { name: /Export backup/ }).click();
+      await said(page3, 'Export failed: Another window changed this app’s data after this one opened');
+      await page3.reload();
+      await page3.getByRole('navigation', { name: 'Primary' }).waitFor();
+      const fresh = JSON.parse(await exportBackup(app3)) as { data: { attachments: { id: string; name: string; ownerId: string }[] }; files: { id: string; name: string; ownerId: string; data: string }[] };
+      expect(fresh.data.attachments.map((a) => [a.id, a.name, a.ownerId])).toEqual([['Y', 'renamed.pdf', 'item-2']]);
+      expect(fresh.files.map((f) => [f.id, f.name, f.ownerId, Buffer.from(f.data, 'base64').toString('utf8')])).toEqual([['Y', 'renamed.pdf', 'item-2', SECOND_Y]]);
+
+      // 10. A STATE-ONLY FILE whose record contradicts the bytes held here (the
+      //     id is present, the size is not this file's) is refused whole.
+      await importBackup(app, 'state-only.json', STATE_ONLY_WRONG_SIZE);
+      expect(await importOutcome(app)).toBe(
+        'Import failed: That file describes an attachment ("renamed.pdf") whose contents on this device do not match its record — import the full backup that carries the file. Nothing was changed.',
+      );
+      expect(await bytes(page)).toEqual({ Y: SECOND_Y });
+      expect(await stored(app)).toEqual({ items: [I1, 'item-2'], attachments: ['Y'], blocks: 0, active: null });
+
+      // 11. DELIBERATE ERASURE is the same one-transaction install: a disk that
+      //     refuses the emptied envelope leaves records AND bytes; a window
+      //     another one has moved past cannot erase; a sound one empties both
+      //     together.
+      await openSettings(app);
+      await arm(page, 'failEnvelope');
+      await page.getByRole('button', { name: 'Reset demo data' }).click();
+      await said(page, 'Reset failed: This device could not save the incoming copy (');
+      expect(await bytes(page)).toEqual({ Y: SECOND_Y });
+      expect(await stored(app)).toEqual({ items: [I1, 'item-2'], attachments: ['Y'], blocks: 0, active: null });
+      await goTo(app, '/items/item-2', { arrival: I2_TITLE });
+      await page.getByRole('button', { name: 'Remove renamed.pdf' }).click();
+      await persistedUntil(app, (s) => (s.state as Persisted).db.attachments.length, (n) => n === 0);
+      await openSettings(app3);
+      await page3.getByRole('button', { name: 'Clear all data' }).click();
+      await said(page3, 'Clear failed: Another window changed this app’s data after this one opened');
+      expect(await stored(app)).toEqual({ items: [I1, 'item-2'], attachments: [], blocks: 0, active: null });
+      await importBackup(app, 'renamed.json', RENAMED);
+      await openSettings(app);
+      await page.getByRole('button', { name: 'Clear all data' }).click();
+      await said(page, 'All data cleared.');
+      expect(await bytes(page)).toEqual({});
+      expect(await stored(app)).toEqual({ items: [], attachments: [], blocks: 0, active: null });
+
       expect(app.pageErrors.map((e) => e.message)).toEqual([]);
       expect(second.errors.map((e) => e.message)).toEqual([]);
     } finally {

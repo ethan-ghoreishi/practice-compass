@@ -113,7 +113,7 @@ function StaleWindowNotice() {
   return (
     <div className="card card-accent stack-sm" role="alert" style={{ marginBottom: 'var(--space-4)' }}>
       <span className="small" dir="ltr">
-        Another window replaced this app’s data after this one opened. This window can no longer save — reload it to see the current copy.
+        Another window changed this app’s data after this one opened. This window can no longer save — reload it to see the current copy.
       </span>
       <button type="button" className="btn btn-sm" style={{ alignSelf: 'flex-start', minHeight: 44 }} onClick={() => window.location.reload()}>
         Reload this window
