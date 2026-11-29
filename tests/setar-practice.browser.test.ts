@@ -629,12 +629,12 @@ describe('the archive, from the NAS folder to the practice item', () => {
         const v0 = scanText(root);
         expect((await publishTool.publishIndex({ transport: fakeTransport(remote), indexText: v0 })).status).toBe('created');
         await refreshArchive(app);
+        // What was fetched is named by its own hash and the commit it was pinned to — in Technical details.
+        await page.locator('summary', { hasText: 'Technical details' }).click();
         let text = await pageText();
-        // What was fetched is named by its own hash and the commit it was pinned to.
         expect(text).toContain(`Index ${JSON.parse(v0).contentHash.slice(0, 12)}`);
         expect(text).toContain(`published commit ${remote.sourceIndex!.commit.slice(0, 7)}`);
         // Unresolved keys and rosters say so, with the way to the safe step.
-        await page.getByRole('button', { name: /^Show \d+ needing attention$/ }).click();
         text = await pageText();
         expect(text).toContain(`Piece "${FRUTON}" is not in the registry`);
         expect(text).toContain('Unnamed demonstration not attributed');
@@ -801,6 +801,7 @@ describe('the archive, from the NAS folder to the practice item', () => {
         // An intentionally STALE publication: named by its hash, loses nothing.
         publishSourceIndex(remote, v0, 'commit-stale');
         await refreshArchive(app);
+        await page.locator('summary', { hasText: 'Technical details' }).click();
         expect(await pageText()).toContain(`Index ${JSON.parse(v0).contentHash.slice(0, 12)}`);
         await page.getByRole('button', { name: 'Apply' }).click();
         await page.getByText('Archive updated.').waitFor({ timeout: 30_000 });

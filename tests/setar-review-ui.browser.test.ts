@@ -255,14 +255,14 @@ describe('generated lines beside a Farsi title', () => {
             const box = await readsInOrder(group.locator('div.tiny'), d.tokens, at);
             await startsWithTitle(group, group.locator('strong'), box, d.dir, at);
           }
-          await page.getByRole('button', { name: /^Review differences/ }).click();
+          // Already-reviewed differences and the file-by-file notes sit behind ONE disclosure.
+          await page.locator('summary', { hasText: 'Technical details' }).click();
           for (const d of CASES.differences.standing) {
             const at = `${where} Review differences «${d.piece}» ${d.field}`;
             const group = row(d).locator('div[dir="auto"]').first();
             const box = await readsInOrder(group.locator('div.tiny'), d.tokens, at);
             await startsWithTitle(group, group.locator('strong'), box, d.dir, at);
           }
-          await page.getByRole('button', { name: /^Show \d+ needing attention$/ }).click();
           for (const tokens of CASES.attention) {
             const at = `${where} attention ${tokens[0]}`;
             const item = page.locator('li').filter({ hasText: tokens[0]! });
@@ -393,7 +393,11 @@ describe('answered archive questions', () => {
         answers(q)
           .getByRole('button')
           .evaluateAll((bs) => bs.filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => [b.textContent, b.classList.contains('selected')]));
-      const toDecide = async () => /(\d+) to decide/.exec(await page.getByText(/\d+ to decide/).first().innerText())?.[1];
+      // "N still to decide", or "all N answered" once none is open — never "0 to decide".
+      const toDecide = async () => {
+        const line = await page.getByText(/\d+ still to decide|all \d+ answered/).first().innerText();
+        return /all \d+ answered/.test(line) ? '0' : /(\d+) still to decide/.exec(line)?.[1];
+      };
       try {
         const remote = await connected(app, indexText);
         await refreshArchive(app);
@@ -412,10 +416,17 @@ describe('answered archive questions', () => {
         await answers(Q2!).getByRole('button', { name: 'Create separately' }).click();
         expect(await pressed(Q2!), where).toEqual([['Create separately', true]]);
         expect(await toDecide(), where).toBe('0');
+        // Everything answered reads as answers to check, never "0 to decide" under "Needs a decision".
+        await page.getByText('Your answers — change any before Apply', { exact: true }).waitFor();
+        await page.getByRole('button', { name: 'Apply', exact: true }).waitFor();
         await answers(Q2!).getByRole('button', { name: 'Clear answer' }).click();
         expect(await pressed(Q2!), where).toEqual([]);
         expect(await answers(Q2!).getByRole('button', { name: 'Clear answer' }).count(), where).toBe(0);
         expect(await toDecide(), where).toBe('1');
+        // The principal action says what it will leave undecided.
+        await page.getByText('Needs a decision', { exact: true }).waitFor();
+        await page.getByText('1 left undecided — Apply writes nothing for it', { exact: true }).waitFor();
+        expect(await page.getByRole('button', { name: 'Apply', exact: true }).getAttribute('aria-describedby'), where).toBe('pc-refresh-undecided');
         const before = await db(app);
 
         // Apply writes exactly the final answer: Q1 linked to the alias item;

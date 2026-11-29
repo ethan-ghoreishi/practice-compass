@@ -58,7 +58,6 @@ export default function ArchiveRefresh() {
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   const [decisions, setDecisions] = useState<ReconcileDecision[]>([]);
   const [instrumentId, setInstrumentId] = useState<string>('');
-  const [reviewing, setReviewing] = useState(false);
 
   const source = archiveFor(db, SETAR_ARCHIVE_ID);
   // FIRST USE picks the instrument only when there is no doubt about it. An
@@ -93,7 +92,6 @@ export default function ArchiveRefresh() {
     }
     setPhase({ kind: 'working' });
     setDecisions([]);
-    setReviewing(false);
     const result = await fetchPublishedIndex();
     if (!result.ok) {
       setPhase({ kind: 'error', message: result.error });
@@ -216,24 +214,52 @@ export default function ArchiveRefresh() {
         </label>
       )}
 
-      <div className="tiny faint" style={{ textAlign: 'start' }}>
-        <div>
-          <span dir="ltr">{access.index}</span>
-        </div>
-        {source && (
+      {/* Access, hashes, dates and the archive's path-level notes are ONE
+          optional disclosure: the musical changes and the questions lead. */}
+      <details className="disclosure tiny faint" style={{ textAlign: 'start' }}>
+        <summary className="small">Technical details</summary>
+        <div className="stack-sm" style={{ marginTop: 6 }}>
           <div>
-            <span dir="ltr">Accepted index {source.indexHash.slice(0, 12)}</span>
+            <span dir="ltr">{access.index}</span>
           </div>
-        )}
-        <div>
-          <span dir="ltr">{access.media}</span>
+          {source && (
+            <div>
+              <span dir="ltr">Accepted index {source.indexHash.slice(0, 12)}</span>
+            </div>
+          )}
+          <div>
+            <span dir="ltr">{access.media}</span>
+          </div>
+          {plan && (
+            <div>
+              <span dir="ltr">
+                Index {plan.indexHash.slice(0, 12)}
+                {phase.kind === 'preview' && phase.fetched.commitSha ? ` · published commit ${phase.fetched.commitSha.slice(0, 7)}` : ''}
+              </span>
+            </div>
+          )}
+          {rootUrl && (
+            <a className="tiny" href={rootUrl} target="_blank" rel="noreferrer">
+              Open archive root
+            </a>
+          )}
+          {plan && plan.attention.length > 0 && <AttentionDetails plan={plan} />}
+          {standing.length > 0 && (
+            <div className="stack-sm">
+              <div className="section-label">Differences you already kept ({standing.length})</div>
+              <p className="tiny faint" style={{ textAlign: 'start', margin: 0 }}>
+                <span dir="ltr">
+                  Fields of your pieces that differ from the registry, which has not changed them. Your value stays
+                  unless you choose the archive’s here; nothing is asked again while neither side changes.
+                </span>
+              </p>
+              {standing.map((sg) => (
+                <DifferenceRow key={`${sg.itemId}-${sg.field}`} sg={sg} decisions={decisions} onUse={() => decide(archiveValueDecision(sg))} onKeep={() => keepMine(sg)} />
+              ))}
+            </div>
+          )}
         </div>
-        {rootUrl && (
-          <a className="tiny" href={rootUrl} target="_blank" rel="noreferrer">
-            Open archive root
-          </a>
-        )}
-      </div>
+      </details>
 
       {phase.kind === 'error' && (
         <p className="tiny" style={{ color: 'var(--tone-alert)', textAlign: 'start' }} role="alert">
@@ -259,7 +285,9 @@ export default function ArchiveRefresh() {
 
           {asked.length > 0 && (
             <div className="stack-sm">
-              <div className="section-label">Needs a decision</div>
+              <div className="section-label">
+                {plan.questions.length > 0 ? 'Needs a decision' : 'Your answers — change any before Apply'}
+              </div>
               {asked.map((q) =>
                 q.kind === 'duplicate' ? (
                   <DuplicateQuestion key={`${q.kind}-${q.sessionN}-${q.lessonId}`} q={q} onDecide={decide} onClear={() => undecide(q)} />
@@ -323,46 +351,32 @@ export default function ArchiveRefresh() {
             </div>
           )}
 
-          {standing.length > 0 && (
-            <div className="stack-sm">
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                style={{ alignSelf: 'flex-start' }}
-                aria-expanded={reviewing}
-                onClick={() => setReviewing((r) => !r)}
-              >
-                {reviewing ? 'Hide differences' : `Review differences (${standing.length})`}
-              </button>
-              {reviewing && (
-                <>
-                  <p className="tiny faint" style={{ textAlign: 'start', margin: 0 }}>
-                    <span dir="ltr">
-                      Fields of your pieces that differ from the registry, which has not changed them. Each line reads
-                      your value → the archive’s. Apply changes only the ones set to Use archive value.
-                    </span>
-                  </p>
-                  {standing.map((sg) => (
-                    <DifferenceRow key={`${sg.itemId}-${sg.field}`} sg={sg} decisions={decisions} onUse={() => decide(archiveValueDecision(sg))} onKeep={() => keepMine(sg)} />
-                  ))}
-                </>
-              )}
-            </div>
-          )}
-
           <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn btn-primary" onClick={() => void apply()}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              aria-describedby={plan.questions.length > 0 && !plan.summary.unchanged ? 'pc-refresh-undecided' : undefined}
+              onClick={() => void apply()}
+            >
               {plan.summary.unchanged ? 'Already current' : 'Apply'}
             </button>
+            {plan.questions.length > 0 && !plan.summary.unchanged && (
+              <span id="pc-refresh-undecided" className="tiny" style={{ alignSelf: 'center' }}>
+                <span dir="ltr">
+                  {plan.questions.length} left undecided — Apply writes nothing for {plan.questions.length === 1 ? 'it' : 'them'}
+                </span>
+              </span>
+            )}
             <button type="button" className="btn" onClick={() => setPhase({ kind: 'idle' })}>
               Cancel
             </button>
           </div>
           <p className="tiny faint" style={{ textAlign: 'start' }}>
             <span dir="ltr">
-              Apply accepts the archive’s facts and keeps your own values except where you chose the archive’s. New
-              pieces arrive resting, so today’s suggestions are not flooded; they stay searchable and you can start one
-              directly whenever you like.
+              Apply accepts the archive’s facts and keeps your own values except where you chose the archive’s. A
+              question left undecided writes nothing — its class material stays usable, and it is asked again next
+              time. New pieces arrive resting, so today’s suggestions are not flooded; they stay searchable and you can
+              start one directly whenever you like.
             </span>
           </p>
         </div>
@@ -415,17 +429,19 @@ function DifferenceRow({
   );
 }
 
-function Summary({ plan, done = false, commitSha, fromArchive }: { plan: ImportPlan; done?: boolean; commitSha?: string; fromArchive: number }) {
+function Summary({ plan, done = false, fromArchive }: { plan: ImportPlan; done?: boolean; commitSha?: string; fromArchive: number }) {
   const s = plan.summary;
-  const [open, setOpen] = useState(false);
   // The fields chosen from the archive are said as what Apply sets; "update 0"
   // beside them read as a contradiction, so a zero update count gives way.
   const updated = s.updatedLessons || !fromArchive ? ` · ${done ? 'Updated' : 'will update'} ${s.updatedLessons}` : '';
   const used = fromArchive ? ` · ${done ? 'set' : 'will set'} ${fromArchive} field${fromArchive === 1 ? '' : 's'} to the archive’s value` : '';
-  const counts = [
-    `${s.questions} to decide`,
+  // Questions are counted as they stand: still open, or answered and changeable
+  // until Apply — never "0 to decide" beside a list of answers on screen.
+  const answered = plan.answered.length;
+  const questions = s.questions > 0 ? `${s.questions} still to decide${answered ? ` · ${answered} answered` : ''}` : answered > 0 ? `all ${answered} answered` : null;
+  const others = [
     s.metadata ? `${s.metadata} archive change${s.metadata === 1 ? '' : 's'} to look at` : null,
-    `${s.attention} needing attention`,
+    s.attention ? `${s.attention} needing attention` : null,
     s.suppressed ? `${s.suppressed} hidden or removed by you` : null,
   ].filter(Boolean);
   return (
@@ -433,23 +449,18 @@ function Summary({ plan, done = false, commitSha, fromArchive }: { plan: ImportP
       <div className="tiny" style={{ textAlign: 'start' }}>
         <span dir="ltr">
           {s.unchanged
-            ? `Already current. ${counts.slice(1).join(' · ')}`
-            : `${done ? 'Added' : 'Will add'} ${s.addedItems} pieces and ${s.addedLessons} classes${updated}${used} · ${counts.join(' · ')}`}
-        </span>
-      </div>
-      <div className="tiny faint" style={{ textAlign: 'start' }}>
-        <span dir="ltr">
-          Index {plan.indexHash.slice(0, 12)}
-          {commitSha ? ` · published commit ${commitSha.slice(0, 7)}` : ''}
+            ? ['Already current.', ...others].join(' · ')
+            : [`${done ? 'Added' : 'Will add'} ${s.addedItems} pieces and ${s.addedLessons} classes${updated}${used}`, questions, ...others].filter(Boolean).join(' · ')}
         </span>
       </div>
       {s.unchanged && (
         <div className="tiny faint" style={{ textAlign: 'start' }}>
-          This is the index the NAS job last published. If you changed the archive and this hash has not moved, the
-          job has not published yet (it runs every 15 minutes) or it failed: the maintenance tool’s status names the
-          hash a scan would publish now.
+          This is the index the NAS job last published. If you changed the archive and nothing moved here, the job has
+          not published yet (it runs every 15 minutes) or it failed: the maintenance tool’s status says which.
         </div>
       )}
+      {/* What needs attention, ONE group per cause with the classes it concerns —
+          the path-by-path notes wait in Technical details. */}
       {plan.attention.length > 0 && (
         <div className="tiny stack-sm" style={{ textAlign: 'start' }}>
           {attentionGroups(plan.attention, plan.source.sessions).map((g) => (
@@ -461,38 +472,38 @@ function Summary({ plan, done = false, commitSha, fromArchive }: { plan: ImportP
               — {ACTIONS[g.action].step}
             </div>
           ))}
-          <button type="button" className="link tiny" style={LINK_BTN} onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-            {open ? 'Hide details' : `Show ${plan.attention.length} needing attention`}
-          </button>
-          {open && (
-            <>
-              <ul className="tiny faint stack-sm" style={{ marginTop: 6, listStyle: 'none', padding: 0 }}>
-                {/* The archive's sentence about a path: one LTR line, the path
-                    resolving its own direction inside it. As a flex row
-                    resolving from a Farsi path, the separator sat at the far
-                    end. */}
-                {plan.attention.map((d, i) => (
-                  <li key={`${d.path}-${i}`} style={{ textAlign: 'start' }}>
-                    <span dir="ltr">
-                      <span dir="auto">{d.path}</span> — {d.reason}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-              <p className="tiny faint" style={{ textAlign: 'start', margin: '6px 0 0' }}>
-                <span dir="ltr">
-                  These are the archive’s own words. A new piece, a class roster or a renamed file is settled with the
-                  guided maintenance tool on the NAS, which edits, validates and publishes for you — never by
-                  hand-editing PIECES.csv or RENAME-LOG.csv, and running the NAS job again changes nothing until then.
-                </span>{' '}
-                <a href={RUNBOOK} target="_blank" rel="noreferrer">
-                  How to fix each one
-                </a>
-              </p>
-            </>
-          )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** The archive's own path-level notes, on demand inside Technical details. */
+function AttentionDetails({ plan }: { plan: ImportPlan }) {
+  return (
+    <div className="stack-sm">
+      <div className="section-label">Needing attention, file by file ({plan.attention.length})</div>
+      <ul className="tiny faint stack-sm" style={{ margin: 0, listStyle: 'none', padding: 0 }}>
+        {/* The archive's sentence about a path: one LTR line, the path
+            resolving its own direction inside it. */}
+        {plan.attention.map((d, i) => (
+          <li key={`${d.path}-${i}`} style={{ textAlign: 'start' }}>
+            <span dir="ltr">
+              <span dir="auto">{d.path}</span> — {d.reason}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="tiny faint" style={{ textAlign: 'start', margin: 0 }}>
+        <span dir="ltr">
+          These are the archive’s own words. A new piece, a class roster or a renamed file is settled with the guided
+          maintenance tool on the Mac, which edits, validates and publishes for you — never by hand-editing PIECES.csv
+          or RENAME-LOG.csv, and running the NAS job again changes nothing until then.
+        </span>{' '}
+        <a href={RUNBOOK} target="_blank" rel="noreferrer">
+          How to fix each one
+        </a>
+      </p>
     </div>
   );
 }
@@ -655,7 +666,6 @@ function sameTarget(a: ReconcileDecision, b: ReconcileDecision): boolean {
   return key(a) === key(b) && key(a) !== '';
 }
 
-const LINK_BTN = { background: 'none', border: 'none', padding: 0 } as const;
 
 /** Each kind of attention, said as the one thing to do about it (by published code, never by wording). */
 const ACTIONS: Record<DiagnosticAction, { title: string; step: string }> = {

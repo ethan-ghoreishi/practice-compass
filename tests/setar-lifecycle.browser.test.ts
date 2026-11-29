@@ -241,7 +241,9 @@ describe('the Setar lesson lifecycle, rendered', () => {
           await page.getByText(/A piece the archive does not know yet \(3 · class 40, 41, 42\)/).waitFor();
           await page.getByText(/A file type the archive does not index \(2 · class 39, 42\)/).waitFor();
           await page.getByText(/A class roster to confirm \(2 · class 40, 42\)/).waitFor();
-          await page.getByRole('button', { name: 'Show 8 needing attention' }).click();
+          // The file-by-file notes wait behind Technical details, on demand.
+          await page.locator('summary', { hasText: 'Technical details' }).click();
+          await page.getByText('Needing attention, file by file (8)').waitFor();
           await page.getByText(`${S42}/نمونه-قطعه-ناشناخته.mp4`).waitFor();
           // The match proposal: link to the class planned in Compass.
           await page.getByText('Is this the class you planned in Compass?').first().waitFor();

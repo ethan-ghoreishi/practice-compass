@@ -377,7 +377,7 @@ const RESTORED_PROHIBITIONS = [
   // Practice information, closing a block, unfinished practice, totals, hands-free
   'read through a ref, never a closure',
   'only a typed date is an override (`closeOverrideDate`)',
-  'never installing before `replaceAllBlobs`',
+  'memory only after commit',
   '`decidedFromRev` is passed in (sync captures it with its db), never read from module scope',
   'seeded with current presence',
   '`active`, `activeRoutine` and `activePlan` are ephemeral, never in `PracticeDB`',

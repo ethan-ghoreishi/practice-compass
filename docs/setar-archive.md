@@ -609,7 +609,12 @@ backup.
 ## 7. When Refresh says something needs attention
 
 Refresh reads what the NAS job last PUBLISHED, and groups what needs you by the
-one thing to do (each diagnostic's `code`). Running the job again changes
+one thing to do (each diagnostic's `code`). Since 2026‑11‑29 it leads with the
+musical changes, the questions and one truthful Apply (which names how many it
+leaves undecided — those write nothing); access, hashes, the published commit,
+the file-by-file notes and the differences you already kept sit behind ONE
+**Technical details** disclosure. Counts never read "0 to decide": answered
+questions stay listed under "Your answers — change any before Apply". Running the job again changes
 nothing until the archive's own declarations change, so first tell which it is:
 
 | Refresh says | It is | Do |
@@ -622,6 +627,28 @@ nothing until the archive's own declarations change, so first tell which it is:
 | **A link or non-file in a class folder** | a symlink or special file | put the real file there |
 | **The rename log cannot say where a file went** | a fork or a loop | `rename` the one file again, exactly |
 | a class or piece you expect is missing | it was deleted or skipped here | "Hidden and removed from the archive" → Restore |
+
+### Deciding from the Mac — the operator (2026-11-29)
+
+The ordinary route needs no command at all: drop the files in the class
+folder, wait for the NAS job, Refresh. Only a GENUINE question — a name the
+registry does not know, a filename that misnames a registered piece, a class
+roster — needs the owner, and the Mac's **Setar classes** action answers it
+without Terminal, CSV or a typed path. It runs ONE fixed entry on the NAS over
+host-verified SSH, `setar-operator.mjs`, beside the maintenance tool, and
+passes every untrusted value as JSON on stdin:
+
+| command | does |
+| --- | --- |
+| `outstanding` | the scanner's attention report, grouped by class: new names with their files, roster gaps, unnamed demonstrations with the roster they would be attributed by |
+| `preview` | the ONE maintenance action a decision means (`new-piece` → `register`; `correction` → `rename` keeping role and extension; `roster`), its preview id and the class roster as it will stand |
+| `apply` | that action, by its preview id, with a request id (a repeat is answered from its record, never applied twice) |
+| `status` | from the writer's journal: `nothing-filed`, `filed-unconfirmed` (only `retry` may follow), `confirmed` at the published digest |
+| `retry` | publication only, never a new edit |
+
+`register` never consents to a roster: a class's roster changes only when the
+owner also says the piece was taught in that class (`taughtInClass`). Leaving a
+question unresolved writes nothing; the class keeps its usable material.
 
 ### The guided maintenance route
 

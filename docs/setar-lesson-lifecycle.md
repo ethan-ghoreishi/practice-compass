@@ -190,3 +190,27 @@ overlapping-writer matrix (both declarations, both log-presence branches,
 both media directions, every entry point, two `--state` folders), paused
 publishers in both H1/H2 schedules, the real transport over a fake `fetch`,
 and the real runner.
+
+## From the Mac, and in Refresh (2026-11-29, issue #64)
+
+- **A genuine decision goes through the operator** (`scripts/setar-operator.mjs`,
+  `docs/setar-archive.md` §7): one decision → one maintenance action, applied by
+  its preview id, its publication read back from the writer's journal. A new
+  name is a candidate, never identity: register, correct the filename to a
+  chosen registered piece, or leave it — never adopted by spelling, alias or
+  date. Proved by ac-8 `the operator submits only the confirmed archive decision
+  and reports its publication state` on a synthetic archive with an isolated
+  publisher (a labelled substitute for the NAS job and GitHub).
+- **Refresh shows what the owner is deciding**: answered questions stay
+  editable until Apply and are counted as answers, never as "0 to decide";
+  technical detail waits behind one disclosure; Apply names what it leaves
+  undecided. Proved by ac-9 `answered archive questions stay visible and apply
+  only the final answer`.
+- **A planned class stays one lesson** from "Add a class" (no files yet)
+  through a later Refresh that brings its media — ac-10 `setar future class
+  preparation and later media use one lesson across every visible consumer`.
+- **One class file for one piece is a pinned reference**, chosen on the item's
+  Material entry from any class of its instrument (authored links or the
+  archive's session files): no piece membership, no sibling assignment, the
+  class it came from derived from the class still holding the path — ac-11
+  `an empty practice item can use a direct link or one chosen class file`.

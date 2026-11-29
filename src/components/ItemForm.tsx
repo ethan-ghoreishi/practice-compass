@@ -66,6 +66,9 @@ export default function ItemForm({
       }),
   );
   const [showWorking, setShowWorking] = useState(Boolean(initial.notes));
+  // Recurring preferences live behind ONE optional entry: a title alone
+  // creates, and the shipped defaults stand until the owner opens this.
+  const [showPrefs, setShowPrefs] = useState(false);
   const [newSourceName, setNewSourceNameState] = useState('');
   // The inline "new study source" is saved like every other registry edit:
   // the name stays on screen until IndexedDB acknowledged THAT name, a failed
@@ -318,10 +321,26 @@ export default function ItemForm({
         </Field>
       )}
 
-      {/* ---- 3 · First practice setup ---- */}
-      <div className="section-label" style={{ marginTop: 4 }}>
-        First practice setup
-      </div>
+      {/* ---- 3 · Practice preferences — optional, one tap away ---- */}
+      <button
+        type="button"
+        className="btn btn-sm"
+        style={{ alignSelf: 'flex-start', minHeight: 44 }}
+        aria-expanded={showPrefs}
+        onClick={() => setShowPrefs((o) => !o)}
+      >
+        {showPrefs ? 'Hide practice preferences' : 'Practice preferences (optional)'}
+      </button>
+      {!showPrefs && (
+        <p className="tiny faint" style={{ margin: 0 }}>
+          <span dir="ltr">
+            {ITEM_STATUS_LABELS[v.status]} · {v.primaryFocus ? FOCUS_LABELS[v.primaryFocus] : 'no primary focus'} · {RATING_LABELS.importance.toLowerCase()} {v.importance} · {RATING_LABELS.difficulty.toLowerCase()} {v.difficulty} ·{' '}
+            {REVIEW_MODE_OPTIONS.find((o) => o.value === v.reviewMode)?.label.toLowerCase() ?? v.reviewMode} reminders
+          </span>
+        </p>
+      )}
+      {showPrefs && (
+      <>
       <div className="grid-2">
         <Field label="Status" hint={ITEM_STATUS_DESCRIPTIONS[v.status]}>
           <select className="select" aria-label="Status" value={v.status} onChange={(e) => set({ status: e.target.value as ItemStatus })}>
@@ -391,6 +410,8 @@ export default function ItemForm({
             style={{ maxWidth: 120 }}
           />
         </Field>
+      )}
+      </>
       )}
 
       {/* ---- Working notes — the item's ONE notebook, same field the practice

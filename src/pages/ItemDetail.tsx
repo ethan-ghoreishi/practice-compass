@@ -233,7 +233,8 @@ export default function ItemDetail() {
         <Stat value={item.timesPractised} label="Blocks" />
         <Stat value={formatMinutes(item.totalMinutes)} label="Total time" />
         <Stat value={relativeFromDateTime(item.lastPractisedAt, now)} label="Last practised" />
-        <Stat value={item.nextReviewDate ? relativeDay(item.nextReviewDate, now) : '—'} label="Next review" />
+        {/* When it comes back is answered ONCE, by Next practice below — a
+            second tile printing the same stored date read as two decisions. */}
       </div>
       <div className="tiny faint" style={{ marginTop: -6 }}>
         {(item.reviewMode ?? 'auto') === 'manual'

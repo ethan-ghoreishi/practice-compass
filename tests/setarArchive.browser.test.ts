@@ -351,7 +351,7 @@ describe('the Setar archive, rendered', () => {
           await refresh(app);
           await expect.poll(() => page.getByRole('button', { name: 'Already current' }).count()).toBe(1);
           expect(await page.getByRole('button', { name: 'Use archive value' }).count()).toBe(0);
-          await page.getByRole('button', { name: /^Review differences \(\d+\)$/ }).click();
+          await page.locator('summary', { hasText: 'Technical details' }).click();
           await page
             .getByRole('group', { name: `composer of ${better.key}` })
             .getByRole('button', { name: 'Use archive value' })

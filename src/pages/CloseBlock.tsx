@@ -513,7 +513,8 @@ export default function CloseBlock() {
         </div>
         {showItemControls && (
           <>
-            <Field label="Status">
+            {/* Readiness NOW and how soon it RETURNS are different questions — said so. */}
+            <Field label="How ready it is now (status)">
               <OptionPills
                 ariaLabel="Status after this block"
                 value={shownStatus}
@@ -539,7 +540,7 @@ export default function CloseBlock() {
             <Field label={RATING_LABELS.difficulty}>
               <RatingInput name={RATING_LABELS.difficulty} value={shownEffort} onChange={setEffortPick} />
             </Field>
-            <Field label="Comes back as">
+            <Field label="How soon it comes back">
               <OptionPills ariaLabel="Comes back as" value={shownIntent} onChange={setIntentPick} options={INTENT_OPTIONS} />
             </Field>
           </>
@@ -566,7 +567,14 @@ export default function CloseBlock() {
             {showReviewControls ? 'Done' : 'Change'}
           </button>
         </div>
-        {showReviewControls && (
+        {showReviewControls && !result && (
+          // No result yet means no plan: nothing here may look chosen — no
+          // date, no type — until a result gives the decision something to stand on.
+          <p className="tiny faint" style={{ margin: 0 }}>
+            <span dir="ltr">Pick how it went first — then you can change when it comes back, its type, or say it should not come back.</span>
+          </p>
+        )}
+        {showReviewControls && !!result && (
           <>
             <div className="row between">
               <div className="small">Should this come back?</div>
@@ -584,17 +592,20 @@ export default function CloseBlock() {
                     onChange={(e) => setOverride((o) => ({ ...o, dueDate: e.target.value }))}
                   />
                 </Field>
-                <Field label="Review type">
-                  <OptionPills
-                    ariaLabel="Review type"
-                    value={review?.reviewType ?? override?.reviewType ?? 'retention'}
-                    onChange={(v) => setOverride((o) => ({ ...o, reviewType: v }))}
-                    options={(Object.keys(REVIEW_TYPE_LABELS) as ReviewType[]).map((v) => ({
-                      value: v,
-                      label: REVIEW_TYPE_LABELS[v],
-                    }))}
-                  />
-                </Field>
+                {/* A type is shown chosen only beside a date that will be saved. */}
+                {review && (
+                  <Field label="Review type">
+                    <OptionPills
+                      ariaLabel="Review type"
+                      value={review.reviewType}
+                      onChange={(v) => setOverride((o) => ({ ...o, reviewType: v }))}
+                      options={(Object.keys(REVIEW_TYPE_LABELS) as ReviewType[]).map((v) => ({
+                        value: v,
+                        label: REVIEW_TYPE_LABELS[v],
+                      }))}
+                    />
+                  </Field>
+                )}
                 {/* Explained in place: leaving would lose everything typed above. */}
                 <details className="disclosure">
                   <summary className="small">Why this date?</summary>

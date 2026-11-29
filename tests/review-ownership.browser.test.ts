@@ -178,11 +178,13 @@ describe('handing a review date back to the app', () => {
       await page.getByLabel('Next review date').fill('2027-04-01');
       await page.getByRole('button', { name: 'Save date' }).click();
       await page.getByRole('button', { name: 'Edit', exact: true }).click();
+      await page.getByRole('button', { name: 'Practice preferences (optional)' }).click();
       await page.getByRole('group', { name: 'Reminder mode' }).getByRole('button', { name: 'Manual' }).click();
       await page.getByRole('button', { name: 'Save changes' }).click();
       await reload(app);
       expect((await facts(app, ROWLESS)).reviewMode).toBe('manual');
       await page.getByRole('button', { name: 'Edit', exact: true }).click();
+      await page.getByRole('button', { name: 'Practice preferences (optional)' }).click();
       await page.getByRole('group', { name: 'Reminder mode' }).getByRole('button', { name: 'Auto', exact: true }).click();
       await page.getByRole('button', { name: 'Save changes' }).click();
       await reload(app);
@@ -341,6 +343,28 @@ describe('handing a review date back to the app', () => {
       await page.getByRole('button', { name: 'Save date' }).click();
       await reload(app);
       expect((await facts(app, ROWLESS)).nextReviewDate).toBe('2027-09-09');
+
+      // --- 8. ONE next-practice answer; a TYPE-ONLY change takes no date ----
+      // The item page answers "when does it come back" once: no second tile
+      // repeats the stored date beside Next practice.
+      await page.getByRole('region', { name: 'Next practice' }).getByText('2027-09-09', { exact: false }).waitFor();
+      expect(await page.locator('.grid-stats').innerText()).not.toContain('Next review');
+      // At close, changing only the review TYPE keeps the engine's date the
+      // engine's: after reopening, its provenance is unchanged.
+      const autoBefore = await facts(app, AUTO_DUE);
+      expect(autoBefore.nextReviewSource).not.toBe('user');
+      await goTo(app, `/items/${AUTO_DUE}`);
+      await page.getByRole('button', { name: 'Start a block' }).click();
+      await page.getByRole('button', { name: 'Finish' }).click();
+      await page.getByRole('button', { name: 'Same', exact: true }).click();
+      await page.getByRole('button', { name: 'Change', exact: true }).click();
+      await page.getByRole('group', { name: 'Review type' }).getByRole('button', { name: 'Repair', exact: true }).click();
+      const shownDate = await page.getByLabel('Next review date').inputValue();
+      await page.getByRole('button', { name: 'Save block' }).click();
+      await page.getByRole('navigation', { name: 'Primary' }).waitFor();
+      await reload(app);
+      const autoAfter = await facts(app, AUTO_DUE);
+      expect([autoAfter.nextReviewDate, autoAfter.nextReviewSource === 'user']).toEqual([shownDate || undefined, false]);
 
       expect(app.pageErrors.map((e) => e.message)).toEqual([]);
     } finally {

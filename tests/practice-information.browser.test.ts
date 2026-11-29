@@ -31,6 +31,7 @@ import {
   RATING_LABELS,
   RESULT_BUTTONS,
   RESULT_DESCRIPTIONS,
+  RESULT_LABELS,
 } from '../src/domain/labels';
 
 // ---------------------------------------------------------------------------
@@ -890,6 +891,8 @@ describe('clearer wording, identical decisions', () => {
       // --- The full form: every retained choice, with its own name --------
       await goTo(app, `/items/${ENGLISH_ITEM}`);
       await page.getByRole('button', { name: 'Edit', exact: true }).click();
+      // Recurring preferences sit behind ONE optional entry, closed until asked.
+      await page.getByRole('button', { name: 'Practice preferences (optional)', expanded: false }).click();
       await expect.poll(() => page.getByRole('group', { name: 'Status' }).getByRole('combobox').count()).toBe(1);
       await expect.poll(() => page.getByRole('combobox', { name: 'Status' }).locator('option').count()).toBe(8);
       // The two estimates are named for what they are, with anchored levels…
@@ -917,6 +920,7 @@ describe('clearer wording, identical decisions', () => {
       // described as untouched…
       await goTo(app, `/items/${FARSI_ITEM}`);
       await page.getByRole('button', { name: 'Edit', exact: true }).click();
+      await page.getByRole('button', { name: 'Practice preferences (optional)' }).click();
       await page.getByRole('combobox', { name: 'Status' }).selectOption('new');
       await page.getByRole('button', { name: 'Save changes' }).click();
       await reload(app);
@@ -941,6 +945,66 @@ describe('clearer wording, identical decisions', () => {
       expect(untouched).toContain(ITEM_STATUS_LABELS.new);
       expect(untouched).toContain('No blocks yet.');
       expect(db.blocks.filter((b) => b.practiceItemId === untouchedId)).toHaveLength(0);
+
+      // --- Closing: a result and Save is the whole ordinary close --------------
+      const facts = async () => {
+        const d = await persistedDb(app);
+        const i = d.items.find((x) => x.id === ENGLISH_ITEM)!;
+        return { date: i.nextReviewDate, source: i.nextReviewSource, rows: d.reviews.filter((r) => r.practiceItemId === ENGLISH_ITEM).length };
+      };
+      const lastBlock = async () => {
+        const b = (await persistedDb(app)).blocks.filter((x) => x.practiceItemId === ENGLISH_ITEM).at(-1)!;
+        return [b.result, b.scope, b.observation ?? null];
+      };
+      const finishBlock = async () => {
+        await goTo(app, `/items/${ENGLISH_ITEM}`);
+        await page.getByRole('button', { name: 'Start a block' }).click();
+        await page.getByRole('button', { name: 'Finish' }).click();
+        await page.getByText('A few seconds to capture what happened.').waitFor();
+      };
+      const blocksBefore = (await persistedDb(app)).blocks.length;
+      const schedule0 = await facts();
+      // Opening the adjustments with NO result shows nothing chosen — no date,
+      // no type — and closing them again schedules nothing.
+      await finishBlock();
+      await page.getByRole('button', { name: 'Change', exact: true }).click();
+      await page.getByText('Pick how it went first — then you can change when it comes back, its type, or say it should not come back.').waitFor();
+      expect(await page.locator('main').innerText()).not.toContain('Review type');
+      await page.getByRole('button', { name: 'Done', exact: true }).click();
+      // BACK keeps THIS block's words while it is practised again…
+      await page.getByPlaceholder('What did you notice?').fill('kept for this block only');
+      await page.getByRole('button', { name: 'Back', exact: true }).click();
+      await page.getByRole('button', { name: 'Finish' }).click();
+      expect(await page.getByPlaceholder('What did you notice?').inputValue()).toBe('kept for this block only');
+      // …and the deliberate no-result save records the time, moving no date and no row.
+      await page.getByRole('button', { name: 'Save without a result' }).click();
+      await page.getByRole('navigation', { name: 'Primary' }).waitFor();
+      expect(await lastBlock()).toEqual(['not_logged', 'focused', 'kept for this block only']);
+      expect(await facts()).toEqual(schedule0);
+      // The next block's close starts empty: that draft belonged to the block saved.
+      await finishBlock();
+      expect(await page.getByPlaceholder('What did you notice?').inputValue()).toBe('');
+      // ORDINARY: two actions — a result, then Save. Focused is the default scope.
+      await page.getByRole('button', { name: RESULT_LABELS.same, exact: true }).click();
+      await page.getByRole('button', { name: 'Save block' }).click();
+      await page.getByRole('navigation', { name: 'Primary' }).waitFor();
+      expect(await lastBlock()).toEqual(['same', 'focused', null]);
+      // WHOLE-ITEM is one accessible choice away.
+      await finishBlock();
+      await page.getByRole('group', { name: 'What this block covered' }).getByRole('button', { name: 'Whole-item check', exact: true }).click();
+      await page.getByRole('group', { name: 'What this block covered' }).getByRole('button', { name: 'Whole-item check', pressed: true }).waitFor();
+      await page.getByRole('button', { name: RESULT_LABELS.same, exact: true }).click();
+      await page.getByRole('button', { name: 'Save block' }).click();
+      await page.getByRole('navigation', { name: 'Primary' }).waitFor();
+      expect(await lastBlock()).toEqual(['same', 'whole', null]);
+      expect((await persistedDb(app)).blocks.length).toBe(blocksBefore + 3);
+      // Readiness and how soon it returns are separate questions, each named for itself.
+      await finishBlock();
+      await page.getByRole('button', { name: 'Change status, focus, effort and return' }).click();
+      await page.getByRole('group', { name: 'How ready it is now (status)' }).waitFor();
+      await page.getByRole('group', { name: 'How soon it comes back' }).waitFor();
+      await page.getByRole('button', { name: 'Discard without saving' }).click();
+      await page.getByRole('navigation', { name: 'Primary' }).waitFor();
 
       expect(app.pageErrors.map((e) => e.message)).toEqual([]);
     } finally {

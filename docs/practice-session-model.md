@@ -301,3 +301,26 @@ Delayed and refused writes are injected by holding IndexedDB transactions in
 the page; a write the device never acknowledged before the browser is killed
 is not claimed durable — no second store exists to imply it. Real audibility beside the Setar, BPM comfort and
 keyboard return are the owner's walkthrough (ac-8).
+
+## 13. Shaping a session as you play — family proof map (2026-11-29, issue #64)
+
+The lane's acceptance families and their one question each. Expected minutes,
+seconds, keys and records are literals worked out by hand (ac-1 in
+`tests/fixtures/live-practice-expectations.json`, the rest inline).
+
+| family (named test) | owns | invariants | consumers swept |
+|---|---|---|---|
+| ac-1 `preview time choices preserve identity order capacity and unused remainders` | preview allocation | a NAMED grant gives ALL freed time to that row, any role (60′ 25/20/15: both removals to the 25′ row → 60, 0 unused); spread / regenerate keep the 25′ ceiling and the warm-up/cool-down shares; cancel, repeat, order, identity, prior remainder unchanged; a grant moves no class-coverage key | `reuseFreedMinutes`, `freedRoom` (spread only), SessionPlan Give to one (every row offered), FreedTime focus; routine preview unchanged (companion cases) |
+| ac-2 `session plan reordering preserves segment identity allocation and execution order` | plan execution, attribution, elapsed | only Begin tags a block (`PlanBlockOrigin`: run `startedAt` + row key); `ownedPlanSegment` is the one owner test for close, skip-unsaved, discard, Begin-again (resume), skip (refused for the open row) and reorder (the open row never moves or is passed); controls name rows by key (`planSegmentIndex`); spent = Σ measured `elapsedSeconds` + the live owned block, remaining = open row's rest + pending targets (2′ done, 3′ of 5′, 4′ pending → 5 / 6; 7′ of 5′ → 9 / 4); edited minutes, off-plan blocks and an ended run's block never count; an older untagged run keys its rows once (`withPlanKeys`), credits nothing, labels its total partial | `beginPlanSegment`, `closeSession`, `cancelSession`, `skipPlanBlockUnsaved`, `skipPlanSegment`, `movePlanRunSegment`, `endPlan`, persist `merge` / `validateUnfinishedRun`, ActiveBlock (skip-unsaved offered only for the owned block), PlanRunner, Today (counts only) |
+| ac-3 `routine controls distinguish skipped time from partial practice across run transitions` | routine order, clock, record identity | a reorder swaps the frozen authored entry AND its effective seconds (`moveRunSegment`), only rows after the clock; boundaries already passed, the clock and the time figures do not move at the move; keys (`r<i>`, `withRunKeys`) survive pause and reload; the next cue follows the new order; after the timeline ends remaining is 0 and spent stops at its end; Finish aggregates per item; routine and review rows untouched | `moveRoutineSegment`, RoutineRunner (preview `moveInPreview`, live list), `routineSessionTime`, `segmentBoundaries`, `aggregateItemMinutes` |
+| ac-4 `live practice tools preserve clocks notes records and mobile controls` | rendered run controls | reorder by tap and keyboard, focus kept on the moved control or its twin (`keepMoveFocus`); one quiet `SessionTime` line in PlanRunner, ActiveBlock (owned blocks only) and RoutineRunner; Pause freezes it, Resume moves it | SessionPlan, ActiveBlock, RoutineRunner |
+
+Session time in a routine is the run's own clock (`runElapsedSeconds`); in a
+plan it is the sum of each row's measured seconds — no second ticking clock.
+A row discarded or skipped after time passed keeps its seconds once with zero
+recorded; `planRunTime` (planned / remaining / unused / recorded) is
+unchanged and still labels recorded practice separately.
+
+Limits: reorder is proved in Node through the real store and in both engines
+through the screens; a long pause across midnight is not re-proved here (the
+existing day-rollover journeys own it).

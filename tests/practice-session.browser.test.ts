@@ -1060,11 +1060,13 @@ describe('notes without a Done dependency', () => {
               expect(await importOutcome(app), engine).toContain('Imported');
             };
           };
-          // Opened on, never typed in, while the replacement lands.
+          // Opened on, never typed in. An install reports only once it has
+          // LANDED (one transaction with its files), so the hold now covers
+          // the writes that follow it, never the install itself.
           await refuseAndLeave(`old${n}`);
           let install = await importing(`unseen${n}`);
-          await holdStorage(page);
           await install();
+          await holdStorage(page);
           box = await owner.open();
           expect(await box.inputValue(), engine).toBe(`unseen${n}`);
           await releaseStorage(page);
@@ -1094,10 +1096,10 @@ describe('notes without a Done dependency', () => {
             await leave();
             await owner.landed(`remote${n} ${exit} — edited`);
 
-            // Still being written when the editor opened on it; no older copy.
+            // Opened while this device's writes are held; no older copy.
             install = await importing(`pending${n} ${exit}`);
-            await holdStorage(page);
             await install();
+            await holdStorage(page);
             box = await owner.open();
             expect(await box.inputValue(), engine).toBe(`pending${n} ${exit}`);
             await box.fill(`pending${n} ${exit} — edited`);

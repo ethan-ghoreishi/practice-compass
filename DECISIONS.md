@@ -2,6 +2,51 @@
 
 Durable record of non-obvious choices. Newest first.
 
+## Shape a session as you play; one commit boundary for a whole install (2026-11-29)
+
+Lane `20261129-shape-a-practice-session-as-you-play-wit-bd19` (issue #64).
+
+- **A named grant overrides the shares.** Spread, regeneration and automatic
+  selection keep their ceilings (25′, warm-up/cool-down shares). Naming one row
+  in Give to one is the owner's own decision, so that row takes all freed time
+  whatever its role — 60′ as 25/20/15 can end as one 60′ row. Class omission
+  consent is unchanged: a grant seats nothing and moves no coverage key.
+- **Only Begin binds a block to a plan row.** `closeSession` used to credit the
+  current row by item id, so an ordinary start of the same piece marked the row
+  done. A Begin now tags the block with the run's `startedAt` and the row's key;
+  every control names rows by key, so a late tap never acts on whatever now
+  sits at an old position. An older untagged block is ordinary practice: saved,
+  never credited, the row left pending.
+- **Session time is measured clock time.** Rows keep `elapsedSeconds` apart
+  from the (editable) saved minutes; a discarded or skipped-after-start block
+  counts once as spent, recorded zero. Older done rows without it label the
+  total partial. No independent ticking clock.
+- **One transaction installs a database and its files.** `replaceAllBlobs` ran
+  before the late refusal, so a refused import left records naming bytes it had
+  already deleted (reproduced on main). `installSnapshot` now writes the blobs,
+  a durable generation and the persisted envelope together, after the last
+  check, and memory changes only after the commit. A durable generation, checked
+  inside every write's own transaction, refuses a window opened before another's
+  replacement — a module mutex or an in-memory `rev` cannot establish that
+  across windows. Blob deletion follows the landing of the record that drops it.
+- **An attachment's identity is its bytes.** Sync reused a remote blob by
+  attachment id and judged "in sync" by the database hash alone, so a backup
+  carrying different bytes under the same id was published stale and reported
+  in sync. Reuse is now by the bytes' own Git blob id; equal records with
+  different bytes are an explicit conflict. `hashState` is unchanged, so no
+  upgraded device sees a spurious conflict.
+- **Choosing one class file pins a reference, never membership.** The item's
+  Material entry exists even when empty. A chosen file is an ordinary direct
+  reference (same base and resolver); which class it came from is derived from
+  the class still holding the path. New links carrying a sign-in, a non-web
+  scheme or a path outside the base are refused at the store, on items and
+  lessons alike; older records are kept untouched and never printed with it.
+- **The Mac operator is an adapter, not a second writer.** One musical
+  decision maps to exactly one existing maintenance action, applied by its
+  preview id, data on stdin; `register` is never consent to a roster; a request
+  id answers a duplicate from its record; publication is reported from the
+  writer's journal (filed / unconfirmed → retry only / confirmed at digest).
+
 ## Setar maintenance stops and asks rather than recover on a guess (2026-10-31)
 
 Same lane, third sealed rejection; this supersedes the recovery and lock

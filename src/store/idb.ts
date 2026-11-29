@@ -121,6 +121,16 @@ async function readGeneration(): Promise<number> {
 }
 
 /**
+ * The checked write: the generation read and the write itself are BOTH issued
+ * now, in one transaction — the write is queued exactly when the app made it,
+ * never later — and a moved generation rejects the read, which aborts the
+ * transaction and rolls the write back.
+ */
+function checkedWrite(tables: Parameters<typeof idb.transaction>[1][], captured: number | null, write: () => Promise<unknown>): Promise<void> {
+  return idb.transaction('rw', tables, () => Promise.all([assertCurrent(captured), write()])).then(() => undefined);
+}
+
+/**
  * Inside a write transaction: refuse when storage moved past `captured`. A
  * write this window serialised BEFORE its own install committed is merely
  * superseded (the install replaced that state in memory too); only a newer
@@ -168,12 +178,7 @@ export const idbStorage: StateStorage = {
     // The generation is captured NOW, synchronously, with the state being
     // written: whatever lands later is judged against the copy it came from.
     const captured = name === PERSIST_KEY ? generation : null;
-    const write = idb
-      .transaction('rw', idb.kv, async () => {
-        await assertCurrent(captured);
-        await idb.kv.put({ key: name, value });
-      })
-      .then(() => undefined);
+    const write = checkedWrite([idb.kv], captured, () => idb.kv.put({ key: name, value }));
     pendingWrite = write;
     // Zustand's persist middleware calls this and ignores the result
     // (`void setItem()`), so a rejection reaching the outer promise would
@@ -193,11 +198,7 @@ export const idbStorage: StateStorage = {
 
 /** A blob write or deletion, refused once another window has replaced storage under this one. */
 function blobWrite(work: () => Promise<unknown>): Promise<void> {
-  const captured = generation;
-  return idb.transaction('rw', idb.kv, idb.attachments, async () => {
-    await assertCurrent(captured);
-    await work();
-  });
+  return checkedWrite([idb.kv, idb.attachments], generation, work);
 }
 
 export async function putBlob(id: string, ownerId: string, blob: Blob): Promise<void> {
