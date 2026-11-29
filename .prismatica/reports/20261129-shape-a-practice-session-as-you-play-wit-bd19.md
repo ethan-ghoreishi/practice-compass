@@ -1,6 +1,6 @@
 ---
 contractId: 20261129-shape-a-practice-session-as-you-play-wit-bd19
-at: 2026-11-29T15:33:41.453Z
+at: 2026-11-29T21:10:57.324Z
 by: agent
 none: false
 entries:
@@ -138,10 +138,12 @@ entries:
     truthHash: 42cd58fd38634a08a6c2d111247fee85e986e3336ed840b9582a88c16a8a679c
   - flowId: back-up-and-restore
     status: truth-proposed
-    reason: "Mapped implementation touched, and step 4 is proposed in this lane:
-      files and data install in ONE transaction after the last check, memory
-      only after commit, so a refused or interrupted install changes nothing
-      (ac-12)."
+    reason: "Mapped implementation touched, and two truth changes are proposed in
+      this lane: step 4 (files and data install in ONE transaction after the
+      last check, memory only after commit; bytes contradicting their record's
+      size are refused) and a new 'Incomplete copy' variation (an export or
+      pre-sync archive lacking a file says so and is never offered as
+      restorable) — ac-12."
     steps: []
     reverify: []
     truthHash: 0ec576d7c25b79efb580481021a0d46b3870781626f4bf4bcae0a10eaeca4e59
@@ -201,5 +203,5 @@ Mapped implementation touched, and the one stale step (the form's ending) is pro
 
 ## back-up-and-restore — truth-proposed
 
-Mapped implementation touched, and step 4 is proposed in this lane: files and data install in ONE transaction after the last check, memory only after commit, so a refused or interrupted install changes nothing (ac-12).
+Mapped implementation touched, and two truth changes are proposed in this lane: step 4 (files and data install in ONE transaction after the last check, memory only after commit; bytes contradicting their record's size are refused) and a new 'Incomplete copy' variation (an export or pre-sync archive lacking a file says so and is never offered as restorable) — ac-12.
 

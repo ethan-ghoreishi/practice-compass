@@ -2,7 +2,8 @@
 id: back-up-and-restore
 proposalType: update
 reason: Files and data now install in ONE transaction after the last check,
-  memory only after commit (lane bd19, ac-12).
+  memory only after commit; bytes that contradict their record's size are not
+  that file, and an incomplete copy says so (lane bd19, ac-12).
 proposedBy: agent
 createdAt: 2026-11-29T09:55:04.670Z
 status: works
@@ -48,8 +49,8 @@ truth:
         commit: 56755a11b1e9a30d9e427d5a0a924025a6737d84
     - actor: Practice Compass
       action: Decodes every attachment before touching anything.
-      shows: A corrupt file aborts the whole import with a clear message and nothing
-        changed.
+      shows: A corrupt file, or one whose bytes contradict its record's size,
+        aborts the whole import with a clear message and nothing changed.
       changes: Only once everything decodes, and practice and edits are checked again,
         are the files AND the data installed together in one transaction — the
         app changes only after it commits, so attachment records can never end
@@ -86,6 +87,12 @@ truth:
       differs: "'Reset demo data' and 'Clear all data' both replace everything and
         both ask first."
       status: works
+    - name: Incomplete copy
+      differs: When a file the data describes has no matching contents on this
+        device, the export still downloads but says INCOMPLETE and names it; a
+        copy archived before sync that lacks a file is kept but never offered
+        as restorable.
+      status: works
   rules:
     - The NAS backup is the user's own independent copy — sync history is never
       treated as the only backup.
@@ -118,7 +125,7 @@ mechanics:
 
 _Proposed by agent · Works now_
 
-**Reason:** Files and data now install in ONE transaction after the last check, memory only after commit (lane bd19, ac-12).
+**Reason:** Files and data now install in ONE transaction after the last check, memory only after commit; bytes that contradict their record's size are not that file, and an incomplete copy says so (lane bd19, ac-12).
 
 ## Goal
 
@@ -145,7 +152,7 @@ _nothing extra required_
    - Shows: A confirmation naming the device the backup came from — and an explicit warning if the backup is older than what is on this device.
 
 4. **Practice Compass** Decodes every attachment before touching anything.
-   - Shows: A corrupt file aborts the whole import with a clear message and nothing changed.
+   - Shows: A corrupt file, or one whose bytes contradict its record's size, aborts the whole import with a clear message and nothing changed.
    - Changes: Only once everything decodes, and practice and edits are checked again, are the files AND the data installed together in one transaction — the app changes only after it commits, so attachment records can never end up pointing at missing or different files, and a refused or interrupted install changes nothing.
 
 5. **Practice Compass** Leaves existing files alone when the file has no attachments section at all.
@@ -160,6 +167,7 @@ There is an independent full copy of everything, and restoring it is a single, c
 - **Older backup** — Importing a backup older than the local data requires confirming a spelled-out warning that shows both dates. _(Works now)_
 - **Legacy backups** — Older exports import unchanged; legacy attachment records are normalised to the current shape on the way in. _(Works now)_
 - **Start over** — 'Reset demo data' and 'Clear all data' both replace everything and both ask first. _(Works now)_
+- **Incomplete copy** — When a file the data describes has no matching contents on this device, the export still downloads but says INCOMPLETE and names it; a copy archived before sync that lacks a file is kept but never offered as restorable. _(Works now)_
 
 ## Rules
 
