@@ -103,7 +103,7 @@ export default function Settings() {
       flash(
         missing.length === 0
           ? 'Backup exported (data + files).'
-          : `Backup exported, but INCOMPLETE: ${missing.length} file${missing.length === 1 ? '' : 's'} it describes ${missing.length === 1 ? 'has' : 'have'} no contents on this device (${missing.join(', ')}).`,
+          : `Backup exported, but INCOMPLETE: ${missing.length} file${missing.length === 1 ? '' : 's'} it describes ${missing.length === 1 ? 'has' : 'have'} no matching contents on this device (${missing.join(', ')}).`,
       );
     } catch (err) {
       flash(`Export failed: ${(err as Error).message}`);
@@ -553,16 +553,19 @@ function SyncSection() {
 
             {status.archiveAvailable && (
               <div className="row between tiny dim" style={{ gap: 8 }}>
+                {/* An archive missing a file it describes is kept, but import refuses it: never offered as restorable. */}
                 <span>
                   Archived copy from {fmt(status.archiveMeta?.savedAt)} ({status.archiveMeta?.reason ?? 'pre-sync'}) is
                   kept on this device.
                   {status.archiveMeta?.missing?.length
-                    ? ` It is INCOMPLETE: ${status.archiveMeta.missing.length} file${status.archiveMeta.missing.length === 1 ? '' : 's'} it describes had no contents on this device (${status.archiveMeta.missing.join(', ')}).`
+                    ? ` It is INCOMPLETE — ${status.archiveMeta.missing.length} file${status.archiveMeta.missing.length === 1 ? '' : 's'} it describes had no contents on this device (${status.archiveMeta.missing.join(', ')}) — so it cannot be restored here: importing refuses a copy without its files.`
                     : ''}
                 </span>
-                <button className="btn btn-ghost btn-sm" disabled={busy} onClick={restoreArchive} style={{ flex: 'none' }}>
-                  Restore it
-                </button>
+                {!status.archiveMeta?.missing?.length && (
+                  <button className="btn btn-ghost btn-sm" disabled={busy} onClick={restoreArchive} style={{ flex: 'none' }}>
+                    Restore it
+                  </button>
+                )}
               </div>
             )}
 

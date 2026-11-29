@@ -179,7 +179,9 @@ export async function buildFullBackupWithRev(now: Date = new Date()): Promise<{ 
   // bytes it describes; the state-only check below refuses metadata this device
   // does not hold), and `addAttachment` writes the blob BEFORE the metadata, so
   // no in-app path produces it.
-  const held = new Map(blobs.map((b) => [b.id, b]));
+  // Held means bytes of the record's own size: bytes of another size under its id are not its file.
+  const recordedSize = new Map(db.attachments.map((a) => [a.id, a.size]));
+  const held = new Map(blobs.filter((b) => typeof recordedSize.get(b.id) !== 'number' || recordedSize.get(b.id) === b.blob.size).map((b) => [b.id, b]));
   const files: BackupFile[] = await Promise.all(
     db.attachments
       .filter((a) => held.has(a.id))
@@ -207,7 +209,7 @@ export async function buildFullBackupWithRev(now: Date = new Date()): Promise<{ 
       files,
     }),
     rev,
-    // Described files this device holds no bytes for: the backup is NOT complete, and says so.
+    // Described files this device holds no matching bytes for: the backup is NOT complete, and says so.
     missing: db.attachments.filter((a) => !held.has(a.id)).map((a) => a.name || a.id),
   };
 }
@@ -418,7 +420,7 @@ export async function eraseAllData(to: 'demo' | 'empty'): Promise<{ ok: true } |
  */
 function decodeBackupFiles(
   files: unknown,
-  attachments: { id: string; ownerType: string; ownerId: string }[],
+  attachments: { id: string; ownerType: string; ownerId: string; size?: number }[],
 ):
   | { ok: true; isFullBackup: boolean; rows: AttachmentBlob[] }
   | { ok: false; error: string } {
@@ -476,6 +478,10 @@ function decodeBackupFiles(
       blob = base64ToBlob(f.data, f.mime || 'application/octet-stream');
     } catch {
       return { ok: false, error: `File "${f.name ?? f.id}" in the backup is corrupt — nothing was changed.` };
+    }
+    // An id names a record, never its bytes: bytes of another size are not this record's file.
+    if (typeof meta.size === 'number' && blob.size !== meta.size) {
+      return { ok: false, error: `File "${f.name ?? f.id}" in the backup holds ${blob.size} byte${blob.size === 1 ? '' : 's'} where its record says ${meta.size} — it is not that file; nothing was changed.` };
     }
     rows.push({ id: f.id, ownerId: owner, blob });
   }

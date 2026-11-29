@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Page } from 'playwright';
+import { readFile } from 'node:fs/promises';
 import {
+  connectSync,
   exportBackup,
   goTo,
+  installFakeGitHub,
+  newFakeRemote,
   importBackup,
   importOutcome,
   openPracticeApp,
@@ -146,6 +150,70 @@ const bytes = (page: Page) =>
         };
       }),
   );
+/** Pre-existing damage, made at the storage boundary: other bytes under an id this device already holds. */
+const damage = (page: Page, id: string, text: string) =>
+  page.evaluate(
+    ([id, text]) =>
+      new Promise<void>((resolve, reject) => {
+        const req = indexedDB.open('practice-compass');
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result;
+          const store = db.transaction('attachments', 'readwrite').objectStore('attachments');
+          const row = store.get(id);
+          row.onsuccess = () => {
+            store.put({ ...(row.result as object), blob: new Blob([text], { type: 'application/pdf' }) });
+            store.transaction.oncomplete = () => (db.close(), resolve());
+          };
+          row.onerror = () => reject(row.error);
+        };
+      }),
+    [id, text] as const,
+  );
+/** The pre-sync archive slot, written as sync's own archive writes it. */
+const keepArchive = (page: Page, value: string) =>
+  page.evaluate(
+    (value) =>
+      new Promise<void>((resolve, reject) => {
+        const req = indexedDB.open('practice-compass');
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction('kv', 'readwrite');
+          tx.objectStore('kv').put({ key: 'pc-pre-sync-archive', value });
+          tx.oncomplete = () => (db.close(), resolve());
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+    value,
+  );
+/** A persisted envelope as the app writes it, holding one item. */
+const envelope = (id: string, title: string) =>
+  JSON.stringify({ state: { db: { ...emptyDB(), instruments: [{ id: SETAR, name: 'Setar', family: 'Persian', active: true, createdAt: T, updatedAt: T }], items: [item(id, title)] }, rev: 3 }, version: SCHEMA_VERSION });
+/**
+ * A FIRST LOAD FROM THE OLD localStorage STORE racing another window: this
+ * window has read an empty IndexedDB and holds the old envelope; the instant
+ * its migration write is made, another window's save — its envelope and its
+ * writer marker — is queued ahead of it at the storage boundary, so it commits
+ * first, exactly as a second window saving in between would.
+ */
+const LEGACY_RACE = (legacy: string, other: string) => `(() => {
+  if (sessionStorage.getItem('pc-legacy-raced')) return;
+  sessionStorage.setItem('pc-legacy-raced', '1');
+  localStorage.setItem('practice-compass', ${JSON.stringify(legacy)});
+  const open = IDBDatabase.prototype.transaction;
+  let armed = true;
+  IDBDatabase.prototype.transaction = function (stores, mode, options) {
+    const names = typeof stores === 'string' ? [stores] : [...stores];
+    if (armed && mode === 'readwrite' && names.length === 1 && names[0] === 'kv') {
+      armed = false;
+      const kv = open.call(this, ['kv'], 'readwrite').objectStore('kv');
+      kv.put({ key: 'practice-compass', value: ${JSON.stringify(other)} });
+      kv.put({ key: 'practice-compass:writer', value: 'window-b:1' });
+    }
+    return open.call(this, stores, mode, options);
+  };
+})();`;
 type Persisted = { db: { items: { id: string }[]; attachments: { id: string; name: string; ownerId: string }[]; blocks: unknown[] }; active: { itemId: string } | null };
 const stored = async (app: PracticeApp) => {
   const s = (await readPersistedState(app)).state as Persisted;
@@ -397,11 +465,55 @@ describe('snapshot installs', () => {
       expect(await bytes(page)).toEqual({});
       expect(await stored(app)).toEqual({ items: [], attachments: [], blocks: 0, active: null });
 
+      // 12. A FULL BACKUP WHOSE BYTES CONTRADICT ITS RECORD — one byte for a
+      //     five-byte score — is not that score: refused whole, nothing moves.
+      const SHORT = backup([item(I1, I1_TITLE)], [meta('S', 'short.pdf', 'FIVE!')], [file('S', 'short.pdf', 'F')]);
+      await importBackup(app, 'short.json', SHORT);
+      expect(await importOutcome(app)).toBe('Import failed: File "short.pdf" in the backup holds 1 byte where its record says 5 — it is not that file; nothing was changed.');
+      expect([await bytes(page), await stored(app)]).toEqual([{}, { items: [], attachments: [], blocks: 0, active: null }]);
+
+      // 13. AN ARCHIVED COPY THAT LACKS A FILE it describes is kept, and never
+      //     offered as restorable: importing refuses such a copy.
+      await installFakeGitHub(page, newFakeRemote());
+      await connectSync(app);
+      await keepArchive(page, JSON.stringify({ meta: { savedAt: T, reason: 'before taking the GitHub copy', missing: ['lost.pdf'] }, backupText: LOCAL }));
+      await reload(app);
+      await openSettings(app);
+      await said(page, 'It is INCOMPLETE — 1 file it describes had no contents on this device (lost.pdf) — so it cannot be restored here: importing refuses a copy without its files.');
+
+      // 14. DAMAGED BYTES HERE — another size under a record's id — are never
+      //     exported as that file: the export names it missing and is INCOMPLETE.
+      await importBackup(app, 'renamed.json', RENAMED);
+      expect(await importOutcome(app)).toBe('Imported (1 file).');
+      await damage(page, 'Y', 'abc');
+      await openSettings(app);
+      const damagedDownload = page.waitForEvent('download');
+      await page.getByRole('button', { name: /Export backup/ }).click();
+      await said(page, 'Backup exported, but INCOMPLETE: 1 file it describes has no matching contents on this device (renamed.pdf).');
+      expect(exported(await readFile((await (await damagedDownload).path())!, 'utf8'))).toEqual({ described: ['Y'], files: {} });
+
       expect(app.pageErrors.map((e) => e.message)).toEqual([]);
       expect(second.errors.map((e) => e.message)).toEqual([]);
     } finally {
       await second.page?.close();
       await app.close();
+    }
+
+    // 15. THE FIRST LOAD FROM THE OLD localStorage STORE is a write like any
+    //     other: another window's save that landed after this one read an
+    //     empty store is ADOPTED, never overwritten with the old envelope —
+    //     and this window's own next save lands beside it.
+    const first = await openPracticeApp({ now: CLOCK, initScript: LEGACY_RACE(envelope('item-old', 'Old localStorage item'), envelope('item-b', 'Saved by window B')) });
+    try {
+      await goTo(first, '/items/item-b', { arrival: 'Saved by window B' });
+      expect((await stored(first)).items).toEqual(['item-b']);
+      await first.page.getByRole('button', { name: 'Start a block' }).click();
+      await persistedUntil(first, (s) => (s.state as Persisted).active?.itemId ?? '', (id) => id === 'item-b');
+      await reload(first);
+      expect(await stored(first)).toEqual({ items: ['item-b'], attachments: [], blocks: 0, active: 'item-b' });
+      expect(first.pageErrors.map((e) => e.message)).toEqual([]);
+    } finally {
+      await first.close();
     }
   }, 300_000);
 });

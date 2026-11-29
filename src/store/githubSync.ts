@@ -6,6 +6,7 @@ import { makeGitHubRemote } from './gitRemote';
 import {
   resolveSyncConflict,
   runSync,
+  type ComparedSides,
   type LocalSnapshot,
   type RemoteSideMeta,
   type SnapshotFile,
@@ -247,6 +248,9 @@ let running = false;
  */
 let rerunWanted = false;
 
+/** The two copies the conflict on screen was shown against — resolving it acts only on exactly those. */
+let shownConflict: ComparedSides | null = null;
+
 function conflictSideOfLocal(local: LocalSnapshot): ConflictSide {
   return { deviceName: local.deviceName || 'this device', rev: local.rev, hash: local.hash };
 }
@@ -278,6 +282,7 @@ async function applyOutcome(outcome: Awaited<ReturnType<typeof runSync>>): Promi
       });
       break;
     case 'conflict':
+      shownConflict = outcome.compared;
       setStatus({
         phase: 'conflict',
         message: outcome.reason,
@@ -343,13 +348,15 @@ export async function syncNow(): Promise<void> {
 
 export async function resolveConflict(keep: 'local' | 'remote'): Promise<void> {
   const cfg = getSyncConfig();
-  if (!cfg || running) return;
+  if (!cfg || running || !shownConflict) return;
+  const compared = shownConflict;
   running = true;
   // Keep-remote is DELIBERATE: it never defers, it refuses out loud.
   pendingDeferral = null;
   setStatus({ phase: 'syncing', message: keep === 'local' ? 'Keeping this device’s copy…' : 'Archiving this copy, then taking GitHub’s…' });
   try {
-    await applyOutcome(await resolveSyncConflict(makePorts(cfg, 'deliberate'), keep));
+    shownConflict = null;
+    await applyOutcome(await resolveSyncConflict(makePorts(cfg, 'deliberate'), keep, compared));
   } finally {
     running = false;
   }

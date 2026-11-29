@@ -8,6 +8,7 @@ import {
   type RemotePort,
   type SnapshotFile,
   type SyncBook,
+  type SyncOutcome,
   type SyncPorts,
 } from './syncEngine';
 
@@ -189,6 +190,12 @@ function portsFor(device: Device, git: FakeGit): SyncPorts {
   };
 }
 
+/** The two copies a conflict was shown against — what a resolution is bound to. */
+function shown(out: SyncOutcome) {
+  if (out.kind !== 'conflict') throw new Error(`expected a conflict, got ${out.kind}`);
+  return out.compared;
+}
+
 function mutate(device: Device, patch: Record<string, unknown>) {
   device.db = { ...device.db, ...patch };
   device.rev += 1;
@@ -363,7 +370,7 @@ describe('sync engine protocol', () => {
     const remoteHeadBefore = await git.getHead();
     mutate(phone, { items: [{ id: 'i1', title: 'phone edit' }] });
 
-    const out = await resolveSyncConflict(portsFor(phone, git), 'local');
+    const out = await resolveSyncConflict(portsFor(phone, git), 'local', shown(await runSync(portsFor(phone, git))));
     expect(out.kind).toBe('pushed');
     const head = await git.getHead();
     expect(git.commits.get(head!)!.parents).toContain(remoteHeadBefore);
@@ -379,7 +386,7 @@ describe('sync engine protocol', () => {
     await runSync(portsFor(mac, git));
     mutate(phone, { items: [{ id: 'i1', title: 'phone edit' }] });
 
-    const out = await resolveSyncConflict(portsFor(phone, git), 'remote');
+    const out = await resolveSyncConflict(portsFor(phone, git), 'remote', shown(await runSync(portsFor(phone, git))));
     expect(out.kind).toBe('pulled');
     expect((phone.db.items as { title: string }[])[0].title).toBe('mac edit');
     expect(phone.archived).toHaveLength(1); // in-app restore slot
@@ -452,7 +459,7 @@ describe('sync engine protocol', () => {
     fresh.db = {}; // hash differs → conflict (first sync, remote exists)
     const conflictOut = await runSync(portsFor(fresh, git));
     expect(conflictOut.kind).toBe('conflict');
-    const resolved = await resolveSyncConflict(portsFor(fresh, git), 'remote');
+    const resolved = await resolveSyncConflict(portsFor(fresh, git), 'remote', shown(conflictOut));
     expect(resolved.kind).toBe('pulled');
     expect((fresh.db.items as { title: string }[])[0].title).toBe('legacy item');
     expect(decodeB64(fresh.files[0].data)).toBe('PNG');
@@ -504,7 +511,7 @@ describe('attachment content across devices', () => {
     //    Keep this device: the NEW bytes are UPLOADED, never the OLD blob reused by id;
     //    the Mac's copy stays the parent, in history.
     const uploadsBefore = git.uploads;
-    expect((await resolveSyncConflict(portsFor(phone, git), 'local')).kind).toBe('pushed');
+    expect((await resolveSyncConflict(portsFor(phone, git), 'local', shown(asked))).kind).toBe('pushed');
     const headPhone = (await git.getHead())!;
     expect([await fetched(headPhone), git.commits.get(headPhone)!.parents]).toEqual(['SCORE-NEW', [headMacNote]]);
     expect(git.uploads).toBeGreaterThan(uploadsBefore + 2);
@@ -523,11 +530,12 @@ describe('attachment content across devices', () => {
     expect(await fetched(headNewer)).toBe('SCORE-NEWER');
     mutate(mac, { items: [{ id: 'i1', title: 'second Mac note' }] });
     const macBook = { ...mac.book };
-    expect((await runSync(portsFor(mac, git))).kind).toBe('conflict');
+    const macAsked = await runSync(portsFor(mac, git));
+    expect(macAsked.kind).toBe('conflict');
     expect([await git.getHead(), mac.book, decodeB64(mac.files[0].data)]).toEqual([headNewer, macBook, 'SCORE-NEW']);
     //    Taking GitHub's copy archives the Mac's own note and bytes on the
     //    archive branch BEFORE replacing them.
-    expect((await resolveSyncConflict(portsFor(mac, git), 'remote')).kind).toBe('pulled');
+    expect((await resolveSyncConflict(portsFor(mac, git), 'remote', shown(macAsked))).kind).toBe('pulled');
     const archive = [...git.refs.keys()].find((r) => r.startsWith('archive/'))!;
     expect([await fetched(git.refs.get(archive)!), decodeB64(mac.files[0].data), mac.archived.at(-1)]).toEqual(['SCORE-NEW', 'SCORE-NEWER', 'before taking the GitHub copy']);
     await inStep();
@@ -583,11 +591,72 @@ describe('attachment content across devices', () => {
       'This device describes 1 file it holds no contents for (lost.pdf) — nothing was published. Import a backup that carries it, or remove it.',
       headV5,
     ]);
-    expect((await resolveSyncConflict(macPorts, 'local')).kind).toBe('error');
-    //    Taken over by GitHub's copy, its losing archive says what it lacked.
-    expect((await resolveSyncConflict(macPorts, 'remote')).kind).toBe('pulled');
+    //    The phone publishes meanwhile, so the Mac is asked — and keeping its
+    //    incomplete copy is refused; taken over by GitHub's copy, its losing
+    //    archive says what it lacked.
+    mutate(phone, { items: [{ id: 'i1', title: 'phone, while the Mac is incomplete' }] });
+    expect((await runSync(portsFor(phone, git))).kind).toBe('pushed');
+    const incompleteAsked = await runSync(macPorts);
+    expect((await resolveSyncConflict(macPorts, 'local', shown(incompleteAsked))).kind).toBe('error');
+    expect((await resolveSyncConflict(macPorts, 'remote', shown(incompleteAsked))).kind).toBe('pulled');
     const lastArchive = [...git.refs.keys()].filter((r) => r.startsWith('archive/')).sort().at(-1)!;
     const archived = JSON.parse((await git.readText('manifest.json', git.refs.get(lastArchive)!))!) as { missing?: string[] };
     expect(archived.missing).toEqual(['lost.pdf']);
+    //    Two copies lacking the SAME described file agree — and neither is
+    //    complete: never "in sync", and the book does not advance.
+    const bookAgreed = { ...mac.book };
+    const bothLack = await runSync(macPorts);
+    expect([bothLack.kind, mac.book]).toEqual(['error', bookAgreed]);
+    await inStep();
+
+    // 5. TWO WINDOWS OF ONE DEVICE share its book and storage. Window A
+    //    captures OLD; window B saves NEW, publishes it and advances the shared
+    //    book; only then does A compare. A's decision is bound to the book it
+    //    read before its copy: nothing of OLD is pushed over NEW, nothing saved.
+    const windowA = portsFor(mac, git);
+    const buildA = windowA.local.buildSnapshot;
+    windowA.local.buildSnapshot = async () => {
+      const old = await buildA();
+      mutate(mac, { items: [{ id: 'i1', title: 'NEW, from window B' }] });
+      expect((await runSync(portsFor(mac, git))).kind).toBe('pushed');
+      return old;
+    };
+    const stale = await runSync(windowA);
+    const headB = (await git.getHead())!;
+    const bookB = { ...mac.book };
+    expect([stale.kind, JSON.parse((await git.readText('state.json', headB))!).data.items[0].title, mac.book]).toEqual(['error', 'NEW, from window B', bookB]);
+    //    A conflict is resolved only against the copies it was SHOWN: the
+    //    phone is asked, the Mac publishes again before the phone chooses, and
+    //    "keep this device" then writes nothing — it is asked afresh.
+    mutate(phone, { items: [{ id: 'i1', title: 'phone, asked' }] });
+    const askedEarlier = await runSync(portsFor(phone, git));
+    mutate(mac, { items: [{ id: 'i1', title: 'Mac, after the phone was asked' }] });
+    expect((await runSync(portsFor(mac, git))).kind).toBe('pushed');
+    const headAfter = (await git.getHead())!;
+    const again = await resolveSyncConflict(portsFor(phone, git), 'local', shown(askedEarlier));
+    expect([again.kind, await git.getHead(), shown(again).remoteHead]).toEqual(['conflict', headAfter, headAfter]);
+    expect((await resolveSyncConflict(portsFor(phone, git), 'remote', shown(again))).kind).toBe('pulled');
+    await inStep();
+
+    // 6. TWO FIRST PUSHES: X reads an empty repository, Y initialises it and
+    //    publishes before X initialises. X's first push was decided against an
+    //    EMPTY remote — Y's snapshot at the head is a race, never X's parent.
+    const empty = new FakeGit();
+    const x = makeDevice('MacBook X');
+    mutate(x, { items: [{ id: 'iX', title: 'X alone' }] });
+    const y = makeDevice('iPhone Y');
+    const xRemote = Object.create(empty) as FakeGit;
+    let yPublishes = true;
+    xRemote.getHead = async () => {
+      const h = await empty.getHead();
+      if (yPublishes) {
+        yPublishes = false;
+        expect((await runSync(portsFor(y, empty))).kind).toBe('pushed');
+      }
+      return h;
+    };
+    const headY = async () => (await empty.getHead())!;
+    const xOut = await runSync({ ...portsFor(x, empty), remote: xRemote });
+    expect([xOut.kind, JSON.parse((await empty.readText('state.json', await headY()))!).deviceName, x.book.lastSyncedHash]).toEqual(['conflict', 'iPhone Y', null]);
   });
 });

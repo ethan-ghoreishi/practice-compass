@@ -137,11 +137,17 @@ export interface RemoteSideMeta {
   legacy: boolean;
 }
 
+/** What a conflict was shown against: resolving it acts only while both sides are still exactly these. */
+export interface ComparedSides {
+  localKey: string;
+  remoteHead: string | null;
+}
+
 export type SyncOutcome =
   | { kind: 'in-sync' }
   | { kind: 'pushed'; direction: SyncDirection; commit: string }
   | { kind: 'pulled'; remote: RemoteSideMeta }
-  | { kind: 'conflict'; reason: string; local: LocalSnapshot; remote: RemoteSideMeta | null }
+  | { kind: 'conflict'; reason: string; local: LocalSnapshot; remote: RemoteSideMeta | null; compared: ComparedSides }
   | { kind: 'error'; message: string };
 
 // ---- Remote snapshot reading ------------------------------------------------
@@ -278,8 +284,10 @@ async function publish(
   // there. Bootstrap it through the Contents API first; the returned commit
   // becomes the parent, so the snapshot still lands as one atomic commit on a
   // real history (nothing partial: if bootstrap fails, we throw before writing
-  // any blob).
+  // any blob). A first push was decided against an EMPTY remote: a head that
+  // already holds another device's snapshot is a race, never a parent to build on.
   const base = parent ?? (await remote.initialize());
+  if (parent === null && (await readRemoteMeta(remote, base))) return 'race';
 
   const attachments = await attachmentEntries(remote, snapshot.files, base);
 
@@ -306,12 +314,27 @@ async function publish(
 
 // ---- Orchestration ----------------------------------------------------------
 
+/**
+ * The book this decision was made against, read BEFORE the local copy: the
+ * agreed base may never be newer than the copy compared with it (another
+ * window of this device syncing in between would otherwise make a stale copy
+ * look like the only side that changed). Every write of the decision checks
+ * the book is still that one; if another window moved it, nothing is saved.
+ */
+function bookGuard(ports: SyncPorts): { book: SyncBook; moved: () => boolean } {
+  const book = ports.book.load();
+  const seen = JSON.stringify(book);
+  return { book, moved: () => JSON.stringify(ports.book.load()) !== seen };
+}
+
+const MOVED: SyncOutcome = { kind: 'error', message: 'Another window of this app synced while this one was comparing — nothing was changed here. Sync again.' };
+
 export async function runSync(ports: SyncPorts): Promise<SyncOutcome> {
   try {
+    const { book, moved } = bookGuard(ports);
     const local = await ports.local.buildSnapshot();
     const head = await ports.remote.getHead();
     const remoteMeta = head ? await readRemoteMeta(ports.remote, head) : null;
-    const book = ports.book.load();
     // Both sides — and the copy they last agreed on — are compared as WHOLE
     // snapshots: records and every attachment's bytes. A bytes-only change on
     // one side flows like any change; on both sides (or beside a records
@@ -326,6 +349,10 @@ export async function runSync(ports: SyncPorts): Promise<SyncOutcome> {
 
     switch (decision.direction) {
       case 'in-sync': {
+        // Two copies lacking the same file agree, but neither is complete: never "in sync", never booked.
+        const refused = incomplete(local);
+        if (refused) return refused;
+        if (moved()) return MOVED;
         ports.book.save({ lastSyncedHash: localKey, lastSyncedKey: localKey, lastRemoteCommit: head, lastSyncAt: ports.now().toISOString() });
         return { kind: 'in-sync' };
       }
@@ -333,17 +360,17 @@ export async function runSync(ports: SyncPorts): Promise<SyncOutcome> {
       case 'push': {
         const refused = incomplete(local);
         if (refused) return refused;
+        if (moved()) return MOVED;
         const message = `sync r${local.rev} from ${local.deviceName || 'unnamed device'}`;
         const result = await publish(ports, local, head, message);
-        if (result === 'race') {
-          return { kind: 'conflict', reason: 'The GitHub copy changed while syncing — check and choose again.', local, remote: remoteMeta };
-        }
+        if (result === 'race') return raced(ports, local, localKey, 'The GitHub copy changed while syncing — check and choose again.');
         ports.book.save({ lastSyncedHash: localKey, lastSyncedKey: localKey, lastRemoteCommit: result, lastSyncAt: ports.now().toISOString() });
         return { kind: 'pushed', direction: decision.direction, commit: result };
       }
       case 'pull': {
         const files = await readRemoteFiles(ports.remote, head!, remoteMeta!);
         const stateText = (await ports.remote.readText('state.json', head!))!;
+        if (moved()) return MOVED;
         // Everything fetched and valid — preserve the current copy, THEN replace.
         await ports.local.archivePreSync('before pulling the GitHub copy');
         await ports.local.applySnapshot(stateText, files);
@@ -351,7 +378,7 @@ export async function runSync(ports: SyncPorts): Promise<SyncOutcome> {
         return { kind: 'pulled', remote: remoteMeta! };
       }
       case 'conflict': {
-        return { kind: 'conflict', reason: decision.reason, local, remote: remoteMeta };
+        return { kind: 'conflict', reason: decision.reason, local, remote: remoteMeta, compared: { localKey, remoteHead: head } };
       }
     }
   } catch (e) {
@@ -365,22 +392,29 @@ export async function runSync(ports: SyncPorts): Promise<SyncOutcome> {
  *   stays recoverable in git history.
  * - keep 'remote' → the local copy is archived to an in-app restore slot AND
  *   pushed to an `archive/…` branch on GitHub before anything is replaced.
+ *
+ * The choice was made between two copies the owner was SHOWN (`compared`): if
+ * either has moved since — practice saved here, another device or window
+ * published — nothing is written and the conflict is shown again as it is now.
  */
-export async function resolveSyncConflict(ports: SyncPorts, keep: 'local' | 'remote'): Promise<SyncOutcome> {
+export async function resolveSyncConflict(ports: SyncPorts, keep: 'local' | 'remote', compared: ComparedSides): Promise<SyncOutcome> {
   try {
+    const { moved } = bookGuard(ports);
     const local = await ports.local.buildSnapshot();
     const head = await ports.remote.getHead();
+    const localKey = await snapshotKey(local.hash, await blobIds(local.files));
+    if (localKey !== compared.localKey || head !== compared.remoteHead) {
+      return raced(ports, local, localKey, 'A copy changed after you chose — check them again and choose.');
+    }
+    if (moved()) return MOVED;
 
     if (keep === 'local') {
       const refused = incomplete(local);
       if (refused) return refused;
       const message = `sync r${local.rev} from ${local.deviceName || 'unnamed device'} (conflict: kept this device)`;
       const result = await publish(ports, local, head, message);
-      if (result === 'race') {
-        return { kind: 'conflict', reason: 'The GitHub copy changed again while resolving — check and choose again.', local, remote: head ? await readRemoteMeta(ports.remote, head) : null };
-      }
-      const kept = await snapshotKey(local.hash, await blobIds(local.files));
-      ports.book.save({ lastSyncedHash: kept, lastSyncedKey: kept, lastRemoteCommit: result, lastSyncAt: ports.now().toISOString() });
+      if (result === 'race') return raced(ports, local, localKey, 'The GitHub copy changed again while resolving — check and choose again.');
+      ports.book.save({ lastSyncedHash: localKey, lastSyncedKey: localKey, lastRemoteCommit: result, lastSyncAt: ports.now().toISOString() });
       return { kind: 'pushed', direction: 'push', commit: result };
     }
 
@@ -395,12 +429,10 @@ export async function resolveSyncConflict(ports: SyncPorts, keep: 'local' | 'rem
     const stamp = ports.now().toISOString().replace(/[:.]/g, '-').slice(0, 19);
     const device = (local.deviceName || 'device').toLowerCase().replace(/[^a-z0-9-]+/g, '-');
     const archiveMessage = `archive r${local.rev} from ${local.deviceName || 'unnamed device'} (conflict: took GitHub copy)`;
-    const archTree = await (async () => {
-      // Build the archive commit with main's head as parent so history stays connected.
-      const result = await publishToArchive(ports, local, head, archiveMessage, `archive/${device}-${stamp}`);
-      return result;
-    })();
-    if (archTree !== 'ok') return { kind: 'error', message: 'Could not archive the local copy — nothing was replaced.' };
+    // Built with main's head as parent so history stays connected.
+    if ((await publishToArchive(ports, local, head, archiveMessage, `archive/${device}-${stamp}`)) !== 'ok') {
+      return { kind: 'error', message: 'Could not archive the local copy — nothing was replaced.' };
+    }
 
     await ports.local.archivePreSync('before taking the GitHub copy');
     const files = await readRemoteFiles(ports.remote, head, remoteMeta);
@@ -411,6 +443,12 @@ export async function resolveSyncConflict(ports: SyncPorts, keep: 'local' | 'rem
   } catch (e) {
     return { kind: 'error', message: e instanceof Error ? e.message : 'Sync failed.' };
   }
+}
+
+/** A conflict shown again against the two copies as they are NOW. */
+async function raced(ports: SyncPorts, local: LocalSnapshot, localKey: string, reason: string): Promise<SyncOutcome> {
+  const head = await ports.remote.getHead();
+  return { kind: 'conflict', reason, local, remote: head ? await readRemoteMeta(ports.remote, head) : null, compared: { localKey, remoteHead: head } };
 }
 
 async function publishToArchive(

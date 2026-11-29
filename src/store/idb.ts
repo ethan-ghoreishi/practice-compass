@@ -197,16 +197,31 @@ export const idbStorage: StateStorage = {
     }
     if (rec) return rec.value;
 
-    // One-time migration from the old localStorage-backed store.
+    // One-time migration from the old localStorage-backed store — a WRITE
+    // like any other: in one transaction it adopts whatever another window
+    // saved since the read above, and only into a still-empty store copies the
+    // old envelope, stamping this window's writer marker beside it.
+    let ls: string | null = null;
     try {
-      const ls = typeof localStorage !== 'undefined' ? localStorage.getItem(name) : null;
-      if (ls != null) {
-        await idb.kv.put({ key: name, value: ls });
-        if (name === PERSIST_KEY) landed = ls;
-        return ls;
-      }
+      ls = typeof localStorage !== 'undefined' ? localStorage.getItem(name) : null;
     } catch {
       /* ignore access errors */
+    }
+    if (ls != null) {
+      const legacy = ls;
+      const marker = name === PERSIST_KEY ? nextWriter() : null;
+      return idb.transaction('rw', idb.kv, async () => {
+        const [now, gen, writer] = [await idb.kv.get(name), await readGeneration(), await idb.kv.get(WRITER_KEY)];
+        if (name === PERSIST_KEY) {
+          generation = gen;
+          seenWriter = now ? (writer?.value ?? null) : marker;
+          landed = now?.value ?? legacy;
+        }
+        if (now) return now.value;
+        await idb.kv.put({ key: name, value: legacy });
+        if (marker) await idb.kv.put({ key: WRITER_KEY, value: marker });
+        return legacy;
+      });
     }
     if (name === PERSIST_KEY) storageWasEmpty = true;
     return null;
@@ -249,9 +264,8 @@ export const idbStorage: StateStorage = {
     // cannot raise one either.
     await write.catch(() => undefined);
   },
-  removeItem: async (name) => {
-    await idb.kv.delete(name);
-  },
+  // Unreached today (nothing calls `persist.clearStorage`), and checked like every other write if it ever is.
+  removeItem: (name) => checkedWrite([idb.kv], name === PERSIST_KEY ? generation : null, () => idb.kv.delete(name)),
 };
 
 // --- Attachment blob helpers -----------------------------------------------
