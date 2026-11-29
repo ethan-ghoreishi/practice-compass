@@ -324,3 +324,42 @@ unchanged and still labels recorded practice separately.
 Limits: reorder is proved in Node through the real store and in both engines
 through the screens; a long pause across midnight is not re-proved here (the
 existing day-rollover journeys own it).
+
+### Whole-app audit dispositions (2026-11-29)
+
+- **Fixed at the shared cause:** the plan misattribution (`ownedPlanSegment`);
+  the refused import that left records naming deleted bytes (`installSnapshot`);
+  blob deletion before its record landed (item, lesson and attachment removal,
+  reset and clear-all now delete after landing); stale-window writes (durable
+  generation); sync reusing a blob by id (`gitBlobSha`); a Material section
+  that vanished for an empty item; unnamed link inputs, a reference editor that
+  cleared its input before the write landed and accepted duplicates and
+  credential-bearing links; a practice-screen Material toggle with no expanded
+  state; an export that could pair records with bytes from another moment
+  (re-read while `rev` moves) and called an incomplete backup complete; the
+  practice screens recomposing an item's files every second (`itemFiles` is now
+  memoised per database identity — every mutation replaces `db`).
+- **Dependencies:** `npm audit --omit=dev` found one production chain,
+  `react-router`/`react-router-dom` 7.18.0 (GHSA-qwww-vcr4-c8h2, RSC action
+  CSRF). This app mounts a static `HashRouter` with no RSC or actions, so it
+  was not reachable; the compatible lock-only fix (7.18.7) was taken anyway.
+  The remaining advisories are dev/build-time only and never ship.
+- **Checked clean, unchanged:** More, Music terms, Routine edit, Pathway and
+  Stage detail, Insights, the teacher report, Settings (apart from the export
+  wording), the update banner and cold-start recovery (they route through
+  `importFullBackup`, so the new install covers them).
+- **Measured, not changed:** whole-state subscription re-renders on the practice
+  screens (one-second ticks; the only per-tick composition removed above);
+  base64 memory during export and snapshot publishing (bounded by the 40 MB
+  attachment ceiling; no reachable failure found).
+
+### Sound (ac-15), bounded investigation
+
+Reviewed `practiceCue.ts`, `metronome.ts`, SoundNote, hide/resume and Test →
+Start: Test readies a fresh shared context, `onContextReplaced` stops
+outstanding beats, the metronome reuses a running context and starts only
+from a tap. No demonstrated cause of long-idle silence and no misleading
+recovery action was found, so nothing changed; `metronome scheduling and cue
+priority survive sound lifecycle changes` remains the portable baseline. A
+simulated clock cannot establish physical audibility after a long idle — that
+stays the owner's optional observation (ac-16).
