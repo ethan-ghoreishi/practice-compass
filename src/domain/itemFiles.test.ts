@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import SETAR_INDEX_TEXT from '../../tests/fixtures/setar-archive.json?raw';
-import { lessonFiles, type ItemFileReference } from './itemFiles';
+import { classFileChoices, hasMaterialReference, lessonFiles, type ItemFileReference } from './itemFiles';
 import { decodeSourceIndex } from './sourceArchive';
 import { applyArchiveImport, planArchiveImport } from './sourceReconcile';
 import { emptyDB } from './seed';
@@ -267,6 +267,12 @@ describe('archive material for a piece', () => {
     expect(mahur[0]!.archive!.role).toBe('تصحیح');
     expect(mahur.filter((f) => f.path.includes('تصحیح-پیش-درامد-ماهور-هرمزی'))).toHaveLength(2);
     expect(mahur.some((f) => f.archive!.role === 'نمونه')).toBe(true);
+
+    // A composed correction is already present, even on an item without a pin.
+    const pieceId = idFor(db, 'پیش-درامد-ماهور-هرمزی');
+    const choices = classFileChoices(db, pieceId).flatMap(group => group.files);
+    expect(choices.find(file => file.path === mahur[0]!.path)?.pinned).toBe(true);
+    expect(hasMaterialReference(db, pieceId, mahur[0]!.path)).toBe(true);
 
     // No piece in the real corpus currently carries BOTH a correction and a
     // clean score of its own, so the retention rule is exercised against a

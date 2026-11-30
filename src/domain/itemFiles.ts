@@ -468,19 +468,21 @@ function classFileOrigins(db: PracticeDB, instrumentId: ID): Map<string, ClassFi
 export function classFileChoices(db: PracticeDB, itemId: ID): ClassFileGroup[] {
   const item = db.items.find((i) => i.id === itemId);
   if (!item) return [];
-  const pinned = new Set((item.references ?? []).map((r) => referenceKey(r.path)));
+  const pinned = materialReferenceKeys(db, itemId);
   return classFilesByLesson(db, item.instrumentId)
     .filter(({ files }) => files.length > 0)
     .map(({ lesson, files }) => ({
       lessonId: lesson.id,
       label: lessonLabel(lesson),
       date: lesson.date,
-      files: files.map((f) => ({ ...f, pinned: pinned.has(f.key) })),
+      files: files.map((f) => ({ ...f, pinned: pinned.has(fileKey('archive', f.path)) })),
     }));
 }
 
-/** Is `path` already one of this item's direct references (by the same normalised identity)? */
-export function hasDirectReference(item: { references?: { path: string }[] }, path: string): boolean {
-  const key = referenceKey(path);
-  return (item.references ?? []).some((r) => referenceKey(r.path) === key);
+function materialReferenceKeys(db: PracticeDB, itemId: ID): Set<string> {
+  return new Set(itemFiles(db, itemId).flatMap((file) => file.source === 'reference' ? [fileKey(file.root, file.path)] : []));
+}
+
+export function hasMaterialReference(db: PracticeDB, itemId: ID, path: string): boolean {
+  return materialReferenceKeys(db, itemId).has(fileKey('archive', path));
 }

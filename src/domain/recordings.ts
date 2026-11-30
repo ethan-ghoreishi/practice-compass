@@ -163,7 +163,7 @@ export function newReferenceRefusal(path: string): string | null {
  * never rewritten.
  */
 export function displayReferencePath(text: string): string {
-  return text.trim().replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/?#]*@/gi, '$1');
+  return text.trim().replace(/([a-z][a-z0-9+.-]*:\/\/)[^/?#]*@/gi, '$1');
 }
 
 /** Openable URL, or null. Thin wrapper over {@link resolveRecording}. */

@@ -543,7 +543,7 @@ function LessonRecordings({ lesson }: { lesson: Lesson }) {
     // A URL pasted from the NAS listing is stored RELATIVE to the configured
     // base, so the reference is not pinned to this device's route to the NAS.
     const stored = relativizeReference(baseUrl, path);
-    const typed = { ...draft.current };
+    const typed = draft.current;
     const added = addLessonRecording(lesson.id, {
       title: title.trim() || cleanFileTitle(stored) || 'Class file',
       path: stored,
@@ -562,7 +562,7 @@ function LessonRecordings({ lesson }: { lesson: Lesson }) {
       () => {
         setSaving(false);
         const d = draft.current;
-        if (d.title !== typed.title || d.path !== typed.path || d.notes !== typed.notes) return;
+        if (d !== typed) return;
         edit('title', '');
         edit('path', '');
         edit('notes', '');
@@ -602,7 +602,7 @@ function LessonRecordings({ lesson }: { lesson: Lesson }) {
     <div className="stack-sm">
       <div className="row between">
         <div className="section-label">Class recording &amp; scores</div>
-        <button className="btn btn-ghost btn-sm" onClick={() => setAdding((v) => !v)}>
+        <button className="btn btn-ghost btn-sm" onClick={() => { draft.current = { ...draft.current }; setAdding((v) => !v); }}>
           {adding ? 'Cancel' : <><PlusIcon /> Add link</>}
         </button>
       </div>

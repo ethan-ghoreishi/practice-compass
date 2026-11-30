@@ -346,6 +346,8 @@ describe('one class, one record', () => {
     expect(JSON.parse(storage.get()!).state.db.lessons.some((l: Lesson) => l.id === TWIN)).toBe(false);
     // Repeat Refresh: nothing left, nothing written, no revision churn.
     const quiet = s().rev;
+    expect(s().addLessonRecording(TWIN, { title: 'Late upload', path: 'score.pdf' })).toEqual({ refusal: 'That class is gone.' });
+    expect(s().rev).toBe(quiet);
     expect(s().previewArchiveImport({ index, instrumentId: SETAR, now: NOW }).plan.summary.unchanged).toBe(true);
     expect(await commit([merge])).toMatchObject({ ok: true, status: 'unchanged' });
     expect(s().rev).toBe(quiet);

@@ -11,6 +11,7 @@ import {
   archiveValueDecision,
   canonicalStringify,
   diagnosticAction,
+  displayReferencePath,
   PLANNED_CLASS_WHY,
   type AnsweredQuestion,
   type DiagnosticAction,
@@ -489,7 +490,7 @@ function AttentionDetails({ plan }: { plan: ImportPlan }) {
         {plan.attention.map((d, i) => (
           <li key={`${d.path}-${i}`} style={{ textAlign: 'start' }}>
             <span dir="ltr">
-              <span dir="auto">{d.path}</span> — {d.reason}
+              <span dir="auto">{displayReferencePath(d.path)}</span> — {displayReferencePath(d.reason)}
             </span>
           </li>
         ))}
@@ -555,7 +556,7 @@ function Recovery({ source, onRestored }: { source: ArchiveSource; onRestored: (
     const owner = x.itemId ? items.find((i) => i.id === x.itemId)?.title : undefined;
     return {
       lead: 'File ',
-      name: x.ref,
+      name: displayReferencePath(x.ref),
       tail: x.itemId ? (owner ? ' — hidden on ' : ' — hidden on an item that no longer exists') : ' — hidden everywhere',
       // The item's title is the owner's text: its own isolate, never fused.
       ...(x.itemId && owner ? { owner } : {}),

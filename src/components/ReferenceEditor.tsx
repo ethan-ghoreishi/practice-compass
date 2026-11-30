@@ -35,7 +35,7 @@ import { Field } from './ui';
 const KINDS: LessonFileKind[] = ['video', 'pdf', 'doc', 'audio'];
 
 /** The one durable operation a status line speaks for — the item and the very reference it made or removed, never "whatever is in memory now". */
-type Op = { kind: 'add' | 'remove'; itemId: ID; refId: ID; title: string; typed?: { title: string; path: string } };
+type Op = { kind: 'add' | 'remove'; itemId: ID; refId: ID; title: string; editorRevision?: number; panel?: 'link' | 'class' };
 type Save = { state: 'saving' | 'saved' | 'failed' | 'gone'; op: Op };
 
 export default function ReferenceEditor({ itemId }: { itemId: string }) {
@@ -52,7 +52,7 @@ export default function ReferenceEditor({ itemId }: { itemId: string }) {
   const [refusal, setRefusal] = useState<string | null>(null);
   const [save, setSave] = useState<Save | null>(null);
   // The words on screen NOW, read when a write lands — never a closure's copy.
-  const draft = useRef({ title: '', path: '' });
+  const editorRevision = useRef(0);
   const saveSeq = useRef(0);
   const linkOpener = useRef<HTMLButtonElement>(null);
   const classOpener = useRef<HTMLButtonElement>(null);
@@ -70,13 +70,20 @@ export default function ReferenceEditor({ itemId }: { itemId: string }) {
   const group = groups.find((g) => g.lessonId === lessonId) ?? groups[0];
 
   const setDraft = (next: { title?: string; path?: string }) => {
-    draft.current = { ...draft.current, ...next };
+    editorRevision.current++;
     if (next.title !== undefined) setTitle(next.title);
     if (next.path !== undefined) setPath(next.path);
   };
 
+  function show(panel: 'link' | 'class') {
+    editorRevision.current++;
+    setOpen(panel);
+    setRefusal(null);
+  }
+
   /** Close one panel — and only if it is still the one open: a later choice is never undone by an earlier landing. */
   function close(to: 'link' | 'class') {
+    editorRevision.current++;
     setOpen((o) => (o === to ? null : o));
     setRefusal(null);
     requestAnimationFrame(() => (to === 'link' ? linkOpener : classOpener).current?.focus());
@@ -94,12 +101,10 @@ export default function ReferenceEditor({ itemId }: { itemId: string }) {
       () => {
         if (mine !== saveSeq.current) return;
         setSave(op.kind === 'remove' ? null : { state: 'saved', op });
-        if (op.kind === 'add' && op.typed) {
-          if (draft.current.title === op.typed.title && draft.current.path === op.typed.path) {
-            setDraft({ title: '', path: '' });
-            close('link');
-          }
-        } else if (op.kind === 'add') close('class');
+        if (op.kind === 'add' && op.panel && op.editorRevision === editorRevision.current) {
+          if (op.panel === 'link') setDraft({ title: '', path: '' });
+          close(op.panel);
+        }
       },
       () => {
         if (mine === saveSeq.current) setSave({ state: 'failed', op });
@@ -117,11 +122,10 @@ export default function ReferenceEditor({ itemId }: { itemId: string }) {
   }
 
   function addLink() {
-    const typed = { ...draft.current };
     const out = addItemReference(itemId, { title, path: stored, kind });
     if ('refusal' in out) return setRefusal(out.refusal);
     setRefusal(null);
-    acknowledge({ kind: 'add', itemId, refId: out.id, title: displayReferencePath(title.trim() || stored), typed });
+    acknowledge({ kind: 'add', itemId, refId: out.id, title: displayReferencePath(title.trim() || stored), panel: 'link', editorRevision: editorRevision.current });
   }
 
   /** A file chosen from ONE class: the reference records that class, so it is never read as another holding the same file. */
@@ -129,7 +133,7 @@ export default function ReferenceEditor({ itemId }: { itemId: string }) {
     const out = addItemReference(itemId, { title: file.title, path: file.path, kind: file.kind, date: lesson.date, lessonId: lesson.lessonId });
     if ('refusal' in out) return setRefusal(out.refusal);
     setRefusal(null);
-    acknowledge({ kind: 'add', itemId, refId: out.id, title: file.title });
+    acknowledge({ kind: 'add', itemId, refId: out.id, title: file.title, panel: 'class', editorRevision: editorRevision.current });
   }
 
   return (
@@ -166,7 +170,7 @@ export default function ReferenceEditor({ itemId }: { itemId: string }) {
           className="btn btn-sm"
           style={{ minHeight: 44 }}
           aria-expanded={open === 'link'}
-          onClick={() => (open === 'link' ? close('link') : (setOpen('link'), setRefusal(null)))}
+          onClick={() => (open === 'link' ? close('link') : show('link'))}
         >
           {open === 'link' ? 'Close' : 'Add a link'}
         </button>
@@ -176,7 +180,7 @@ export default function ReferenceEditor({ itemId }: { itemId: string }) {
           className="btn btn-sm"
           style={{ minHeight: 44 }}
           aria-expanded={open === 'class'}
-          onClick={() => (open === 'class' ? close('class') : (setOpen('class'), setRefusal(null)))}
+          onClick={() => (open === 'class' ? close('class') : show('class'))}
         >
           {open === 'class' ? 'Close' : 'Choose a class file'}
         </button>
@@ -236,7 +240,7 @@ export default function ReferenceEditor({ itemId }: { itemId: string }) {
           </Field>
           <label className="tiny" style={{ textAlign: 'start' }}>
             <span dir="ltr">Kind</span>
-            <select className="input" value={kind} onChange={(e) => setKind(e.target.value as LessonFileKind)}>
+            <select className="input" value={kind} onChange={(e) => { editorRevision.current++; setKind(e.target.value as LessonFileKind); }}>
               {KINDS.map((k) => (
                 <option key={k} value={k}>
                   {k}
@@ -279,7 +283,7 @@ export default function ReferenceEditor({ itemId }: { itemId: string }) {
           <div className="stack-sm">
             <label className="tiny" style={{ textAlign: 'start' }}>
               <span dir="ltr">Class</span>
-              <select className="input" autoFocus value={group?.lessonId ?? ''} onChange={(e) => setLessonId(e.target.value)}>
+              <select className="input" autoFocus value={group?.lessonId ?? ''} onChange={(e) => { editorRevision.current++; setLessonId(e.target.value); }}>
                 {groups.map((g) => (
                   <option key={g.lessonId} value={g.lessonId}>
                     {g.label}
