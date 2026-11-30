@@ -149,7 +149,7 @@ interface BackupShape {
 }
 
 async function buildLocalSnapshot(): Promise<LocalSnapshot> {
-  const { text, rev, missing } = await buildFullBackupWithRev();
+  const { text, rev, missing } = await buildFullBackupWithRev(new Date(), 'sync');
   const backup = JSON.parse(text) as BackupShape;
   const files = backup.files;
   backup.files = [];
@@ -224,18 +224,7 @@ function makePorts(cfg: SyncConfig, intent: 'automatic' | 'deliberate'): SyncPor
 
 let running = false;
 
-/**
- * A sync request that arrives while one is already running is REMEMBERED, not
- * dropped. `running` used to make such a request a silent no-op, which turned
- * the ONE quiet-period retry a mid-sync revision bump schedules into nothing at
- * all: a run lasting past those 30 seconds swallowed the retry and then deferred
- * for that very revision, leaving sync waiting for a condition nothing was
- * watching. Remembering the request closes it at the root, for every trigger
- * (open, quiet period, back online, deferral cleared) rather than for the one
- * counterexample. It cannot spin: the flag is cleared at the top of each
- * iteration, so another lap needs a genuinely new request that arrived during
- * the previous one.
- */
+// A request arriving during sync or conflict resolution earns a fresh comparison.
 let rerunWanted = false;
 
 /** The two copies the conflict on screen was shown against — resolving it acts only on exactly those. */
@@ -280,15 +269,9 @@ async function applyOutcome(outcome: Awaited<ReturnType<typeof runSync>>): Promi
       });
       break;
     case 'error':
-      // Another window moved the agreed copy mid-run: not a failure — the same request runs again.
-      if (outcome.rerun) {
-        rerunWanted = true;
-        setStatus({ phase: 'syncing', message: outcome.message, conflict: undefined });
-        break;
-      }
       // A run stopped by unfinished practice is WAITING, not broken.
       if (pendingDeferral) setStatus({ phase: 'deferred', message: pendingDeferral, conflict: undefined });
-      else setStatus({ phase: 'error', message: outcome.message });
+      else setStatus({ phase: 'error', message: outcome.rerun ? 'The copies kept changing. Sync again when ready.' : outcome.message, conflict: undefined });
       break;
   }
   const local = useStore.getState();
@@ -310,10 +293,12 @@ export async function syncNow(): Promise<void> {
     return;
   }
   running = true;
+  let compareAgain = false;
   try {
     do {
       // Cleared BEFORE the run, so only a request that arrives during this lap
       // earns another one.
+      if (rerunWanted) compareAgain = false;
       rerunWanted = false;
       // Defer QUIETLY while practice is unfinished — running or paused, fresh or
       // stale, ordinary or routine. A pull would replace this device's database
@@ -335,8 +320,10 @@ export async function syncNow(): Promise<void> {
       }
       pendingDeferral = null;
       setStatus({ phase: 'syncing', message: 'Syncing…', conflict: undefined });
-      await applyOutcome(await runSync(makePorts(cfg, 'automatic')));
-    } while (rerunWanted);
+      const outcome = await runSync(makePorts(cfg, 'automatic'));
+      compareAgain = outcome.kind === 'error' && !!outcome.rerun && !compareAgain;
+      if (!compareAgain) await applyOutcome(outcome);
+    } while (rerunWanted || compareAgain);
   } finally {
     running = false;
   }
@@ -352,7 +339,9 @@ export async function resolveConflict(keep: 'local' | 'remote'): Promise<void> {
   setStatus({ phase: 'syncing', message: keep === 'local' ? 'Keeping this device’s copy…' : 'Archiving this copy, then taking GitHub’s…' });
   try {
     shownConflict = null;
-    await applyOutcome(await resolveSyncConflict(makePorts(cfg, 'deliberate'), keep, compared));
+    const outcome = await resolveSyncConflict(makePorts(cfg, 'deliberate'), keep, compared);
+    if (outcome.kind === 'error' && outcome.rerun) rerunWanted = true;
+    else await applyOutcome(outcome);
   } finally {
     running = false;
   }

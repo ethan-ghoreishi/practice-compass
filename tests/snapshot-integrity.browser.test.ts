@@ -7,6 +7,10 @@ import {
   goTo,
   installFakeGitHub,
   newFakeRemote,
+  publishRemote,
+  remoteStateText,
+  syncNow,
+  syncMessage,
   importBackup,
   importOutcome,
   openPracticeApp,
@@ -16,7 +20,7 @@ import {
   reload,
   type PracticeApp,
 } from './practiceBrowser';
-import { createItem, emptyDB, SCHEMA_VERSION } from '../src/domain';
+import { createItem, emptyDB, hashState, SCHEMA_VERSION } from '../src/domain';
 
 // ---------------------------------------------------------------------------
 // ac-12 — one commit boundary for a whole-database install. Real Chromium
@@ -82,6 +86,9 @@ const FIXTURE = `(() => {
     return tx;
   };
   IDBObjectStore.prototype.put = function (value, key) {
+    if (pc.failSave && this.name === 'deviceState' && value?.key === 'practice-compass') {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    }
     if (pc.failEnvelope && this.name === 'deviceState' && value && value.key === 'practice-compass' && this.transaction.objectStoreNames.length === 2) {
       pc.failEnvelope = false;
       throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
@@ -235,6 +242,72 @@ async function chooseBackup(page: Page, name: string, json: string) {
 }
 
 describe('snapshot installs', () => {
+  it('sync stops on a failed save, bounds moving copies and honours the next request', async () => {
+    const app = await openPracticeApp({ now: CLOCK, initScript: FIXTURE });
+    const { page } = app;
+    const remote = newFakeRemote();
+    try {
+      await installFakeGitHub(page, remote);
+      await importBackup(app, 'item.json', backup([item(I1, I1_TITLE)], [], []));
+      expect(await importOutcome(app)).toContain('Imported');
+      await goTo(app, `/items/${I1}`);
+      await page.evaluate('window.__pc.failSave = true');
+      await page.getByRole('button', { name: 'Edit Working notes' }).click();
+      await page.getByRole('textbox', { name: 'Working notes', exact: true }).fill('Keep this edit');
+      await page.getByRole('button', { name: 'Done editing Working notes' }).click();
+      await page.getByRole('button', { name: 'Try again' }).waitFor();
+      await connectSync(app);
+      expect(await syncMessage(page)).toContain('Save it before syncing');
+      expect(remote.calls).toEqual([]);
+      const durable = JSON.parse(await exportBackup(app)).data;
+      expect(durable.items[0].notes).not.toBe('Keep this edit');
+
+      await page.evaluate('window.__pc.failSave = false');
+      await goTo(app, `/items/${I1}`);
+      await page.getByRole('button', { name: 'Edit Working notes' }).click();
+      await page.getByRole('textbox', { name: 'Working notes', exact: true }).fill('Recovered edit');
+      await page.getByRole('button', { name: 'Done editing Working notes' }).click();
+      const saved = JSON.parse(await exportBackup(app)).data;
+      expect(saved.items[0].notes).toBe('Recovered edit');
+      publishRemote(remote, remoteStateText(saved), await hashState(saved), 5);
+      let reads = 0;
+      let moving = true;
+      await page.route('**/git/ref/heads/main', async route => {
+        if (route.request().method() === 'GET') {
+          reads++;
+          if (moving) remote.mainHead = `moving-${reads}`;
+        }
+        await route.fallback();
+      });
+      await syncNow(app);
+      expect(await syncMessage(page)).toContain('The copies kept changing');
+      expect(reads).toBe(4);
+      // One further comparison succeeds if the remote settles.
+      await page.route('**/git/ref/heads/main', async route => {
+        if (reads === 6) moving = false;
+        await route.fallback();
+      });
+      await syncNow(app);
+      expect(await syncMessage(page)).toContain('Already in sync');
+      expect(reads).toBe(8);
+
+      // The online event arrives during the final automatic comparison.
+      moving = true;
+      await page.route('**/git/ref/heads/main', async route => {
+        if (route.request().method() === 'GET' && reads === 11) {
+          await page.evaluate(() => window.dispatchEvent(new Event('online')));
+        }
+        if (reads === 12) moving = false;
+        await route.fallback();
+      });
+      await syncNow(app);
+      expect(await syncMessage(page)).toContain('Already in sync');
+      expect(reads).toBe(14);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('a refused or interrupted snapshot install preserves the matching database and attachment bytes', async () => {
     const app = await openPracticeApp({ now: CLOCK, initScript: FIXTURE });
     const { page } = app;

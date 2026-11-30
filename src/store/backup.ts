@@ -147,8 +147,11 @@ export function lastModifiedOf(db: ReturnType<typeof useStore.getState>['db']): 
  * own last write is awaited first; a window another one has moved past is
  * refused, never exported.
  */
-export async function buildFullBackupWithRev(now: Date = new Date()): Promise<{ text: string; rev: number; missing: string[] }> {
-  await storageSettled().catch(() => undefined);
+export async function buildFullBackupWithRev(now: Date = new Date(), purpose: 'export' | 'sync' = 'export'): Promise<{ text: string; rev: number; missing: string[] }> {
+  // An export can rescue the last durable copy. Sync must include the latest save.
+  await storageSettled().catch((error: Error) => {
+    if (purpose === 'sync') throw new Error(`The latest change could not be saved on this device. Save it before syncing. ${error.message}`);
+  });
   const copy = await readDurableCopy();
   const durable = copy.envelope ? (JSON.parse(copy.envelope) as { state: { db: PracticeDB; rev: number } }).state : null;
   // Nothing persisted yet (a first run): the store's own initial state is the whole database.
