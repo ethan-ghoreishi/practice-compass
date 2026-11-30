@@ -2,9 +2,32 @@
 id: 20261129-shape-a-practice-session-as-you-play-wit-bd19
 contractId: 20261129-shape-a-practice-session-as-you-play-wit-bd19
 patchId: be6e6d3ccbdccdf424224090898e9ddc9c3f426c
-reviewer: supervisor
-state: draft
-createdAt: 2026-11-30T17:10:01.138Z
+reviewer: claude
+state: sealed
+verdict: request_changes
+findings:
+  - family: operator-compatible-release
+    summary: The pending-request recovery route through `setar-operator.sh install`
+      is now coded, but nothing proves it. No portable test runs any
+      pending-note branch of the shell, and the named native test is a procedure
+      with no recorded run, yet the rework table says it exercises the installed
+      shell over SSH.
+    counterexample: "tests/setar-operator.test.ts 'the Mac launcher' runs only
+      check/no-release/no-publisher. The new refusals in install (sh:148-153:
+      GUI lock held via lockf, note destination ≠ configured destination,
+      missing installed release.json) and rollback's pending-note refusal
+      (sh:218-219) all happen before any ssh call with $HOME overridable, and
+      none is exercised. The AC8 addition only re-hashes .mjs modules in place.
+      docs/nas-topology.md:499 'Named native test: a pending receipt survives a
+      failed release handshake' lists steps with 'must' but no date, 'measured'
+      or observed result, unlike every other rehearsal section.
+      docs/practice-session-model.md:511 claims it 'exercises the installed
+      shell, the receipt and the pair switch over SSH'. The same installer's
+      earlier 'first reinstall returned an error' remains unexplained
+      (nas-topology.md:495). At heavy tier the one recovery route for an
+      outstanding request therefore rests on an unverified builder claim."
+createdAt: 2026-11-30T17:27:54.224Z
+sealedAt: 2026-11-30T18:23:52.446Z
 ---
 
 # Review: Shape a practice session as you play, with simpler feedback and class material
@@ -1012,4 +1035,3 @@ If your verdict is `DO NOT SEAL`, make the hand-off self-contained: save your fi
 with each entry shaped exactly `{ "family": "...", "summary": "...", "counterexample": "..." }`. Then report two things verbatim: the exact temporary file path, and the exact command, using this change's own contract id (shown above as **Contract**): `prismatica seal <id> --request-changes --findings <that path>`. The owner should never have to reconstruct that JSON from your prose by hand.
 
 Current policy: acceptance evidence is the exact NAMED test, never a whole test file. After a rejection, rework is judged by the invariant FAMILY a finding named, not by matching its exact wording. A Check already bound to the reviewed head is proof — it is not to be rerun wholesale. Use the stored rejection findings from the sealed review record, verbatim, rather than re-deriving them from memory. A finding names an invariant: sweep the repository for every instance of it and list each one found plus the consumers checked clean, in one round — not one counterexample at a time.
-
