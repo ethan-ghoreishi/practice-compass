@@ -27,8 +27,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-01T19:46:06.224Z
-        commit: 5142d0e44e22de7b644da84d604593e7b30c14d0
+        at: 2026-11-30T23:39:54.642Z
+        commit: b8b931776b3c4fcca1a6fcbe9d1861af7c371b40
     - actor: The musician
       action: Taps 'Test link' to open a known recording and confirm the address works.
       shows: The file opens in a new tab, or the app says the base URL isn’t valid and
@@ -38,8 +38,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-01T19:46:06.224Z
-        commit: 5142d0e44e22de7b644da84d604593e7b30c14d0
+        at: 2026-11-30T23:39:54.642Z
+        commit: b8b931776b3c4fcca1a6fcbe9d1861af7c371b40
     - actor: Practice Compass
       action: Resolves every relative recording and score path in every lesson against
         this address from then on.
@@ -50,8 +50,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-01T19:46:06.224Z
-        commit: 5142d0e44e22de7b644da84d604593e7b30c14d0
+        at: 2026-11-30T23:39:54.642Z
+        commit: b8b931776b3c4fcca1a6fcbe9d1861af7c371b40
   endsWith: This device can open class videos and scores on demand, while the app
     itself still holds nothing but links.
   variations:
