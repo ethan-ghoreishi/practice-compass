@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -698,8 +699,9 @@ export async function readPersistedState(app: PracticeApp): Promise<{ state: unk
         req.onerror = () => reject(req.error);
         req.onsuccess = () => {
           const db = req.result;
-          const tx = db.transaction('kv', 'readonly');
-          const get = tx.objectStore('kv').get(key);
+          const store = db.objectStoreNames.contains('deviceState') ? 'deviceState' : 'kv';
+          const tx = db.transaction(store, 'readonly');
+          const get = tx.objectStore(store).get(key);
           get.onsuccess = () => {
             db.close();
             resolve(JSON.parse((get.result as { value: string }).value));
@@ -729,8 +731,9 @@ export async function writePersistedState(app: PracticeApp, state: unknown, vers
         req.onsuccess = () => {
           const db = req.result;
           const open = IDBDatabase.prototype.transaction as IDBDatabase['transaction'] & { unslowed?: IDBDatabase['transaction'] };
-          const tx = (open.unslowed ?? open).call(db, 'kv', 'readwrite');
-          tx.objectStore('kv').put({ key, value: JSON.stringify({ state, version }) });
+          const store = db.objectStoreNames.contains('deviceState') ? 'deviceState' : 'kv';
+          const tx = (open.unslowed ?? open).call(db, store, 'readwrite');
+          tx.objectStore(store).put({ key, value: JSON.stringify({ state, version }) });
           tx.oncomplete = () => {
             db.close();
             resolve();
@@ -806,7 +809,8 @@ export async function blobProjection(app: PracticeApp): Promise<Record<string, s
         req.onerror = () => reject(req.error);
         req.onsuccess = () => {
           const db = req.result;
-          const all = db.transaction('attachments', 'readonly').objectStore('attachments').getAll();
+          const store = db.objectStoreNames.contains('deviceFiles') ? 'deviceFiles' : 'attachments';
+          const all = db.transaction(store, 'readonly').objectStore(store).getAll();
           all.onsuccess = () => {
             db.close();
             const out: Record<string, string> = {};
@@ -848,6 +852,7 @@ export interface FakeRemote {
   snapshot: { stateText: string; hash: string; rev: number; deviceName?: string; savedAt: string } | null;
   /** Every ref this repo has, so an archive branch is observable. */
   refs: string[];
+  mainHead: string | null;
   /** How many times each endpoint was called, so "it really went there" is checkable. */
   calls: string[];
   /**
@@ -859,11 +864,12 @@ export interface FakeRemote {
 }
 
 export function newFakeRemote(): FakeRemote {
-  return { snapshot: null, refs: [], calls: [], sourceIndex: null };
+  return { snapshot: null, refs: [], mainHead: null, calls: [], sourceIndex: null };
 }
 
 /** Put a snapshot in the repo as if another device had pushed it. */
 export function publishRemote(remote: FakeRemote, stateText: string, hash: string, rev: number, deviceName = 'the other device'): void {
+  remote.mainHead = `published-${rev}-${hash}`;
   remote.snapshot = { stateText, hash, rev, deviceName, savedAt: new Date().toISOString() };
   if (!remote.refs.includes('main')) remote.refs.push('main');
 }
@@ -930,7 +936,7 @@ export async function installFakeGitHub(page: Page, remote: FakeRemote): Promise
     const json = (body: unknown, status = 200) =>
       route.fulfill({ status, contentType: 'application/json', headers: CORS, body: JSON.stringify(body) });
     const raw = (body: string) => route.fulfill({ status: 200, contentType: 'text/plain', headers: CORS, body });
-    const head = () => `head-${headCounter}`;
+    const newCommit = () => `head-${++headCounter}`;
 
     // The source index: a branch ref, then the file AT THAT COMMIT. Reading
     // the file "on the branch" instead would be a second, later state.
@@ -967,7 +973,7 @@ export async function installFakeGitHub(page: Page, remote: FakeRemote): Promise
     // that decision, which is why it is deliberately not done here.
     if (method === 'GET' && rest === 'git/ref/heads/main') {
       if (!remote.refs.includes('main')) return json({}, 404);
-      return json({ object: { sha: head() } });
+      return json({ object: { sha: remote.mainHead } });
     }
     if (method === 'GET' && rest.startsWith('contents/manifest.json')) {
       if (!remote.snapshot) return json({}, 404);
@@ -991,27 +997,32 @@ export async function installFakeGitHub(page: Page, remote: FakeRemote): Promise
       return json({ content: blobs.get(rest.slice('git/blobs/'.length)) ?? '' });
     }
     if (method === 'PUT' && rest.startsWith('contents/README.md')) {
-      headCounter += 1;
+      remote.mainHead = newCommit();
       if (!remote.refs.includes('main')) remote.refs.push('main');
-      return json({ commit: { sha: head() } });
+      return json({ commit: { sha: remote.mainHead } });
     }
     if (method === 'POST' && rest === 'git/blobs') {
       const body = req.postDataJSON() as { content: string };
-      const sha = `blob-${blobs.size}`;
+      // Content-addressed, as GitHub is: the id IS the bytes' Git blob id.
+      const bytes = Buffer.from(body.content, 'base64');
+      const sha = createHash('sha1').update(Buffer.concat([Buffer.from(`blob ${bytes.length}\0`), bytes])).digest('hex');
       blobs.set(sha, body.content);
       return json({ sha });
     }
     if (method === 'POST' && rest === 'git/trees') return json({ sha: 'tree-1' });
     if (method === 'POST' && rest === 'git/commits') {
-      headCounter += 1;
-      return json({ sha: head() });
+      return json({ sha: newCommit() });
     }
     if (method === 'POST' && rest === 'git/refs') {
-      const body = req.postDataJSON() as { ref: string };
+      const body = req.postDataJSON() as { ref: string; sha: string };
+      if (body.ref === 'refs/heads/main') remote.mainHead = body.sha;
       remote.refs.push(body.ref.replace('refs/heads/', ''));
       return json({});
     }
-    if (method === 'PATCH' && rest === 'git/refs/heads/main') return json({});
+    if (method === 'PATCH' && rest === 'git/refs/heads/main') {
+      remote.mainHead = req.postDataJSON().sha;
+      return json({});
+    }
     return json({ message: 'not routed' }, 404);
   });
 }

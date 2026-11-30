@@ -1,0 +1,151 @@
+{
+  "contractId": "20261129-shape-a-practice-session-as-you-play-wit-bd19",
+  "event": "check_run",
+  "at": "2026-11-29T19:06:07.507Z",
+  "pass": true,
+  "outcomes": [
+    {
+      "name": "typecheck",
+      "status": "pass",
+      "detail": "npx tsc --noEmit"
+    },
+    {
+      "name": "lint",
+      "status": "pass",
+      "detail": "npm run lint"
+    },
+    {
+      "name": "unit",
+      "status": "pass",
+      "detail": "npx vitest run --reporter=json"
+    },
+    {
+      "name": "build",
+      "status": "pass",
+      "detail": "npm run build"
+    },
+    {
+      "name": "journeys",
+      "status": "skipped",
+      "detail": "no separate journey command is configured — browser tests may be included in another configured runner, which is not inferred here"
+    },
+    {
+      "name": "secrets",
+      "status": "pass",
+      "detail": "regex fallback: clean"
+    },
+    {
+      "name": "scope",
+      "status": "pass",
+      "detail": "60 changed file(s), all in scope"
+    },
+    {
+      "name": "traceability",
+      "status": "pass",
+      "detail": "15 acceptance check(s) trace to passing tests"
+    },
+    {
+      "name": "docs-delta",
+      "status": "pass",
+      "detail": "all required docs were updated"
+    },
+    {
+      "name": "contract-state",
+      "status": "pass",
+      "detail": "contract collections are internally consistent"
+    },
+    {
+      "name": "instruction-budget",
+      "status": "pass",
+      "detail": "prismatica-instructions/2: claude 29177 of 32768 bytes (CLAUDE.md 865 B, AGENTS.md 28312 B); codex 28312 of 32768 bytes (AGENTS.md 28312 B)"
+    },
+    {
+      "name": "atlas-uncommitted-main",
+      "status": "pass",
+      "detail": "no uncommitted Atlas records on main"
+    },
+    {
+      "name": "truth-integrity",
+      "status": "pass",
+      "detail": "14 flow(s) + rules verified"
+    },
+    {
+      "name": "flow-proposals",
+      "status": "pass",
+      "detail": "2 Flow proposal(s) can be approved as filed"
+    },
+    {
+      "name": "atlas-impact",
+      "status": "pass",
+      "detail": "flow report covers what this change touches"
+    },
+    {
+      "name": "implementation",
+      "status": "pass",
+      "detail": "attribution, not proof: prismatica 0.13.0 · build sha256:20755b1b381377fd · installed package, not registry-verified"
+    }
+  ],
+  "changedFiles": [
+    "AGENTS.md",
+    "DECISIONS.md",
+    "docs/nas-topology.md",
+    "docs/practice-session-model.md",
+    "docs/scheduling-evidence.md",
+    "docs/setar-archive.md",
+    "docs/setar-lesson-lifecycle.md",
+    "package-lock.json",
+    "scripts/scan-setar-classes.mjs",
+    "scripts/setar-operator.mjs",
+    "scripts/setar-operator.sh",
+    "scripts/setar-operator.swift",
+    "src/components/ArchiveRefresh.tsx",
+    "src/components/Attachments.tsx",
+    "src/components/ItemForm.tsx",
+    "src/components/ItemMaterial.tsx",
+    "src/components/Layout.tsx",
+    "src/components/ReferenceEditor.tsx",
+    "src/components/SessionTime.tsx",
+    "src/components/direction.test.ts",
+    "src/components/ui.tsx",
+    "src/domain/courseSeed.test.ts",
+    "src/domain/itemFiles.test.ts",
+    "src/domain/itemFiles.ts",
+    "src/domain/plan.test.ts",
+    "src/domain/plan.ts",
+    "src/domain/practiceSessionModel.ts",
+    "src/domain/recordings.ts",
+    "src/domain/routines.ts",
+    "src/pages/ActiveBlock.tsx",
+    "src/pages/CloseBlock.tsx",
+    "src/pages/ItemDetail.tsx",
+    "src/pages/Lessons.tsx",
+    "src/pages/RoutineRunner.tsx",
+    "src/pages/SessionPlan.tsx",
+    "src/pages/Settings.tsx",
+    "src/store/attachments.ts",
+    "src/store/backup.ts",
+    "src/store/githubSync.ts",
+    "src/store/idb.ts",
+    "src/store/sessionHelpers.ts",
+    "src/store/syncEngine.test.ts",
+    "src/store/syncEngine.ts",
+    "src/store/useStore.ts",
+    "tests/agent-context.test.ts",
+    "tests/fixtures/live-practice-expectations.json",
+    "tests/live-practice-families.test.ts",
+    "tests/live-practice.browser.test.ts",
+    "tests/practice-information.browser.test.ts",
+    "tests/practice-session-families.test.ts",
+    "tests/practice-session-inbound.browser.test.ts",
+    "tests/practice-session.browser.test.ts",
+    "tests/practiceBrowser.ts",
+    "tests/review-ownership.browser.test.ts",
+    "tests/setar-lifecycle.browser.test.ts",
+    "tests/setar-operator.test.ts",
+    "tests/setar-practice.browser.test.ts",
+    "tests/setar-review-ui.browser.test.ts",
+    "tests/setarArchive.browser.test.ts",
+    "tests/snapshot-integrity.browser.test.ts"
+  ],
+  "prismaticaVersion": "0.13.0"
+}

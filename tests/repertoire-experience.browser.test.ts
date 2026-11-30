@@ -85,8 +85,8 @@ async function holdStorage(page: Page): Promise<void> {
         open.onerror = () => reject(open.error);
         open.onsuccess = () => {
           const conn = open.result;
-          const tx = conn.transaction('kv', 'readwrite');
-          const store = tx.objectStore('kv');
+          const tx = conn.transaction('deviceState', 'readwrite');
+          const store = tx.objectStore('deviceState');
           const spin = () => {
             if (w.__holdStorage) store.get('__hold__').onsuccess = spin;
           };

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { BLOCK_MODE_LABELS, FOCUS_LABELS, itemFiles, lastNextAction, nextSignal } from '../domain';
+import { BLOCK_MODE_LABELS, FOCUS_LABELS, itemFiles, lastNextAction, nextSignal, ownedPlanSegment } from '../domain';
 import { sessionElapsedSeconds, useStore } from '../store/useStore';
 import { getItem, instrumentName, itemBlocks } from '../store/lookups';
 import { formatClock } from '../components/format';
@@ -25,6 +25,8 @@ import {
 } from '../components/metronome';
 import { OptionPills } from '../components/ui';
 import TeacherQuestionCapture from '../components/TeacherQuestionCapture';
+import { SessionTime } from '../components/SessionTime';
+import { livePlanTime } from '../store/sessionHelpers';
 
 export default function ActiveBlock() {
   const db = useStore((s) => s.db);
@@ -106,6 +108,10 @@ export default function ActiveBlock() {
   const targetSeconds = active.targetMinutes * 60;
   const reached = elapsed >= targetSeconds; // durable for the rest of the block — practising past target is ordinary, never un-happens
   const deg = Math.min(elapsed / targetSeconds, 1) * 360;
+  // The plan row this block was BEGUN for — never matched by item, so an
+  // ordinary start of the same piece is ordinary practice here too.
+  const planOwned = activePlan ? ownedPlanSegment(activePlan, active) >= 0 : false;
+  const planTime = planOwned && activePlan ? livePlanTime(activePlan, active) : null;
 
   return (
     <div className="stack-lg" style={{ paddingTop: 'var(--space-4)', textAlign: 'center' }}>
@@ -194,6 +200,7 @@ export default function ActiveBlock() {
           )}
         </div>
       </div>
+      {planTime && <SessionTime spentSeconds={planTime.spentSeconds} remainingSeconds={planTime.remainingSeconds} partial={planTime.partial} />}
 
       <div className="row" style={{ justifyContent: 'center' }}>
         {active.running ? (
@@ -260,7 +267,7 @@ export default function ActiveBlock() {
       {/* Inside a running plan: Finish is "move on and keep what I practised"
           (it saves through Close, then the plan advances); this is the other
           choice — skip this segment and save NOTHING from this block. */}
-      {activePlan && activePlan.segments[activePlan.pointer]?.itemId === active.itemId && (
+      {planOwned && (
         <div className="stack-sm" style={{ alignItems: 'center' }}>
           <button
             className="btn btn-ghost btn-sm"
@@ -299,13 +306,14 @@ export default function ActiveBlock() {
  * it is opened, and nothing here touches the clock, the wake lock or the
  * boundary signal: a photo renders inline, everything else opens in a tab.
  */
-function MaterialDuringPractice({ itemId }: { itemId: string }) {
+export function MaterialDuringPractice({ itemId }: { itemId: string }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="card card-quiet stack-sm" style={{ textAlign: 'left' }}>
       <button
         className="row between"
-        style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', padding: 0, width: '100%' }}
+        style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', padding: 0, width: '100%', minHeight: 44 }}
+        aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
         <span className="section-label">Material</span>

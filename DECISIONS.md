@@ -2,6 +2,135 @@
 
 Durable record of non-obvious choices. Newest first.
 
+## After the second sealed review: decisions bound to what they compared (2026-11-29)
+
+Eleven families came back (`.prismatica/reviews/…`); the method changed for
+each, recorded with its round-one blind spot in `docs/practice-session-model.md`
+§13 "Second rework". The decisions behind them:
+
+- **A sync decision is bound to its three inputs.** The book is read BEFORE the
+  local copy and re-checked before every write; a conflict carries the two
+  copies it was shown (`compared`) and its resolution writes only while both
+  are unchanged; a first push decided against an empty repository never builds
+  on a snapshot another device published meanwhile. Chosen over a cross-window
+  lock: the engine owns the comparison, and a lock would not cover the second
+  device.
+- **The first load from the old localStorage store is a checked write**, adopting
+  another window's save rather than overwriting it.
+- **Bytes are a record's file only at its recorded size**, at the full decoder
+  and the export alike; an incomplete copy is never "in sync" and an archive
+  lacking a file is not offered for restore.
+- **A chosen class file records its lesson.** Schema v18 validates the optional
+  `lessonId` and maintains it through Combine and archive renames. The upgrade
+  preserves v17 data. Older clients refuse v18 and cannot overwrite its stores.
+- **A plan row is owned only by its own occurrence** (run, key AND item), and a
+  run keyed at hydration drops the open block's tag (`hydratePlanRun`).
+- **Completion screens report what was saved**, at the tap's instant, beside the
+  clock time — never a re-derivation from the last render.
+- **The Mac operator answers per request**, through the writer's own journal
+  reading (`normalizeJournal`): a duplicate or a resume reports and retries only
+  its own change. **No change without a usable publisher**: `PC_REMOTE_PUBLISH` is
+  required (a release folder carries no runner) and preflighted by sudo's
+  non-executing policy query; the new-state override binds only a folder with
+  no journal. The Mac app reads `outstanding` again after each change and never
+  sends a second change while one is unanswered.
+- **Residual:** an ad-hoc signed build makes macOS ask Local Network permission
+  once per update when launched from Finder — the owner's OS authorisation.
+
+## After the sealed review: every window's work, whole snapshots, the occurrence shown, one release (2026-11-29)
+
+Thirteen sealed families (`.prismatica/reviews/…`), reworked by family; the
+proof map is `docs/practice-session-model.md` §13 "Rework after the sealed
+review". The decisions behind them:
+
+- **Another window's acknowledged work is never written over.** The
+  generation fenced only replacements; B's ordinary write of an unfinished
+  block was invisible to an idle A, whose install — or ordinary save — then
+  erased it. Every envelope write now stamps a writer marker in its own
+  transaction and every checked write, install and export proceeds only while
+  storage holds the marker the window read or one it wrote. A refusal, not a
+  merge: the stale window says so (at once, by a broadcast) and reloads;
+  writes that change nothing are skipped, so opening a second window stales
+  nothing. Reset and clear are the same one-transaction install.
+- **A snapshot is its records AND its bytes.** Sync's three-way decision
+  compares `snapshotKey` (records hash plus each attachment's Git blob id) for
+  both sides and the agreed base (the key the book records; an older book reads
+  its agreed commit once); a bytes-only change flows alone and is
+  a conflict beside the other side's change. With no attachments the key is the
+  records' hash, so older books and remotes read as before; an older book on
+  a device with attachments takes its base from the commit it agreed on, so a
+  one-sided change still flows.
+  Exports read storage in one transaction; an incomplete snapshot is never
+  published; a losing archive records what it lacked.
+- **A control acts on the occurrence on screen**, by its key, and a stale tap
+  changes nothing; an unsaved release of the open block keeps its clock time
+  once; a plan run from before keys existed is labelled partial.
+- **A chosen class file's class is the one holding it on the class date stored
+  when it was chosen** — no schema change, a typed path claims nothing, a
+  same-date tie claims nothing. One file is one path under one root.
+- **The Mac operator is one release, Mac and NAS together**, checked by digest
+  before every change, with one established state folder per archive; a lost
+  reply is unknown until the reopen inspects it, and an index that already
+  landed is recognised by the publication-only retry (unchanged, no commit) —
+  no new read access to the private data repo was added for it.
+- **No optimisation without a measurement**: the `itemFiles` memo was removed
+  (0.15 ms per composition on the real-size synthetic archive).
+- **Native rehearsal run by the builder** (2026‑11‑29, disposable folder,
+  substitute publisher; `docs/nas-topology.md`): a duplicate request now
+  reports the publication as it is now, not as recorded; in the release probe
+  before a change or a rollback only ssh's own failure reads as an
+  unreachable NAS, any other non-answer as a release mismatch.
+
+## Shape a session as you play; one commit boundary for a whole install (2026-11-29)
+
+Lane `20261129-shape-a-practice-session-as-you-play-wit-bd19` (issue #64).
+
+- **A named grant overrides the shares.** Spread, regeneration and automatic
+  selection keep their ceilings (25′, warm-up/cool-down shares). Naming one row
+  in Give to one is the owner's own decision, so that row takes all freed time
+  whatever its role — 60′ as 25/20/15 can end as one 60′ row. Class omission
+  consent is unchanged: a grant seats nothing and moves no coverage key.
+- **Only Begin binds a block to a plan row.** `closeSession` used to credit the
+  current row by item id, so an ordinary start of the same piece marked the row
+  done. A Begin now tags the block with the run's `startedAt` and the row's key;
+  every control names rows by key, so a late tap never acts on whatever now
+  sits at an old position. An older untagged block is ordinary practice: saved,
+  never credited, the row left pending.
+- **Session time is measured clock time.** Rows keep `elapsedSeconds` apart
+  from the (editable) saved minutes; a discarded or skipped-after-start block
+  counts once as spent, recorded zero. Older done rows without it label the
+  total partial. No independent ticking clock.
+- **One transaction installs a database and its files.** `replaceAllBlobs` ran
+  before the late refusal, so a refused import left records naming bytes it had
+  already deleted (reproduced on main). `installSnapshot` now writes the blobs,
+  a durable generation and the persisted envelope together, after the last
+  check, and memory changes only after the commit. A durable generation, checked
+  inside every write's own transaction, refuses a window opened before another's
+  replacement — a module mutex or an in-memory `rev` cannot establish that
+  across windows. Blob deletion follows the landing of the record that drops it.
+- **An attachment's identity is its bytes.** Sync reused a remote blob by
+  attachment id and judged "in sync" by the database hash alone, so a backup
+  carrying different bytes under the same id was published stale and reported
+  in sync. Reuse is now by the bytes' own Git blob id; equal records with
+  different bytes are an explicit conflict. `hashState` is unchanged, so no
+  upgraded device sees a spurious conflict.
+- **Choosing one class file pins a reference, never membership.** The item's
+  Material entry exists even when empty. A chosen file is an ordinary direct
+  reference (same base and resolver); which class it came from is derived from
+  the class still holding the path. New links carrying a sign-in, a non-web
+  scheme or a path outside the base are refused at the store, on items and
+  lessons alike; older records are kept untouched and never printed with it.
+- **The Mac operator is an adapter, not a second writer.** One musical
+  decision maps to exactly one existing maintenance action, applied by its
+  preview id, data on stdin; `register` is never consent to a roster; a request
+  id answers a duplicate from its record; publication is reported from the
+  writer's journal (filed / unconfirmed → retry only / confirmed at digest).
+- **Rolling back the web app requires a separate browser profile** and a full
+  pre-upgrade backup. The previous build refuses an upgraded origin. Follow
+  the v18 route in `docs/product-spec.md`. The current Mac operator package
+  restores a predecessor only when its recorded app fingerprint and NAS release
+  still match. Rollback leaves the shared configuration unchanged.
+
 ## Setar maintenance stops and asks rather than recover on a guess (2026-10-31)
 
 Same lane, third sealed rejection; this supersedes the recovery and lock
@@ -2525,3 +2654,7 @@ recommendation engine's `scoreItems` — no second ranking — and is pure and d
 - Sleep consolidation → cool-down / end-on-stability (Simmons & Duke 2006).
 
 No claim of an optimal minute ratio is made; the shares are defaults the user can adjust.
+
+## 2026-11-30 · Chosen class references use schema v18
+
+The owner approved v18 because Combine and archive renames depend on the recorded class. The upgrade preserves v17 records verbatim and sets the version. It infers no class from dates, names or paths. A v17 client refuses the newer snapshot.

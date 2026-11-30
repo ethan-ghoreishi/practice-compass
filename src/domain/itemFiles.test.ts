@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import SETAR_INDEX_TEXT from '../../tests/fixtures/setar-archive.json?raw';
-import { lessonFiles, type ItemFileReference } from './itemFiles';
+import { classFileChoices, lessonFiles, type ItemFileReference } from './itemFiles';
 import { decodeSourceIndex } from './sourceArchive';
 import { applyArchiveImport, planArchiveImport } from './sourceReconcile';
 import { emptyDB } from './seed';
@@ -242,6 +242,21 @@ describe('archive material for a piece', () => {
 
   const idFor = (db: PracticeDB, key: string) => db.items.find((i) => i.source?.pieceKey === key)!.id;
 
+  // The audit's representative measurement (docs/practice-session-model.md
+  // §13): every item of the 39-class, 94-piece synthetic archive, each with a
+  // pinned reference (the path that walks every class), composed afresh. A
+  // practice screen composes ONE item per one-second tick; measured ~0.15 ms,
+  // so no cache is kept. The bound is a frame, two orders of magnitude above.
+  it('item material composes well inside a practice tick on a real-size archive', () => {
+    const base = imported();
+    const db = { ...base, items: base.items.map((i, n) => ({ ...i, references: [{ id: `r${n}`, title: 'Pinned', path: `session-${n}/x.pdf`, kind: 'pdf' as const, createdAt: '2026-01-01T00:00:00.000Z' }] })) };
+    expect([db.lessons.length, db.items.length]).toEqual([39, 94]);
+    const runs = 20;
+    const t0 = performance.now();
+    for (let n = 0; n < runs; n++) for (const i of db.items) itemFiles({ ...db }, i.id);
+    expect((performance.now() - t0) / (runs * db.items.length)).toBeLessThan(16);
+  });
+
   it('practice material shows only useful correctly scoped archive resources', () => {
     const db = imported();
 
@@ -252,6 +267,11 @@ describe('archive material for a piece', () => {
     expect(mahur[0]!.archive!.role).toBe('تصحیح');
     expect(mahur.filter((f) => f.path.includes('تصحیح-پیش-درامد-ماهور-هرمزی'))).toHaveLength(2);
     expect(mahur.some((f) => f.archive!.role === 'نمونه')).toBe(true);
+
+    // A composed correction is already present, even on an item without a pin.
+    const pieceId = idFor(db, 'پیش-درامد-ماهور-هرمزی');
+    const choices = classFileChoices(db, pieceId).flatMap(group => group.files);
+    expect(choices.find(file => file.path === mahur[0]!.path)?.pinned).toBe(true);
 
     // No piece in the real corpus currently carries BOTH a correction and a
     // clean score of its own, so the retention rule is exercised against a

@@ -629,12 +629,12 @@ describe('the archive, from the NAS folder to the practice item', () => {
         const v0 = scanText(root);
         expect((await publishTool.publishIndex({ transport: fakeTransport(remote), indexText: v0 })).status).toBe('created');
         await refreshArchive(app);
+        // What was fetched is named by its own hash and the commit it was pinned to — in Technical details.
+        await page.locator('summary', { hasText: 'Technical details' }).click();
         let text = await pageText();
-        // What was fetched is named by its own hash and the commit it was pinned to.
         expect(text).toContain(`Index ${JSON.parse(v0).contentHash.slice(0, 12)}`);
         expect(text).toContain(`published commit ${remote.sourceIndex!.commit.slice(0, 7)}`);
         // Unresolved keys and rosters say so, with the way to the safe step.
-        await page.getByRole('button', { name: /^Show \d+ needing attention$/ }).click();
         text = await pageText();
         expect(text).toContain(`Piece "${FRUTON}" is not in the registry`);
         expect(text).toContain('Unnamed demonstration not attributed');
@@ -801,6 +801,7 @@ describe('the archive, from the NAS folder to the practice item', () => {
         // An intentionally STALE publication: named by its hash, loses nothing.
         publishSourceIndex(remote, v0, 'commit-stale');
         await refreshArchive(app);
+        await page.locator('summary', { hasText: 'Technical details' }).click();
         expect(await pageText()).toContain(`Index ${JSON.parse(v0).contentHash.slice(0, 12)}`);
         await page.getByRole('button', { name: 'Apply' }).click();
         await page.getByText('Archive updated.').waitFor({ timeout: 30_000 });
@@ -1018,7 +1019,7 @@ describe('Review Setar setup, interrupted', () => {
               const w = window as unknown as { __held?: boolean };
               const open = indexedDB.open('practice-compass');
               open.onsuccess = () => {
-                const store = open.result.transaction('kv', 'readwrite').objectStore('kv');
+                const store = open.result.transaction('deviceState', 'readwrite').objectStore('deviceState');
                 w.__held = true;
                 const ping = () => {
                   if (w.__held) store.get('__hold').onsuccess = ping;
@@ -1258,6 +1259,9 @@ describe('archive metadata choices, from the screen', () => {
     const base: Db = {
       ...seed,
       attachments: [],
+      lessons: seed.lessons.map(l => l.source?.sessionN === 7 ? { ...l, recordings: [...l.recordings ?? [], {
+        id: 'retained-url', path: 'https://old:p w@nas.example/retained.pdf', title: 'My older score', kind: 'pdf', createdAt: T,
+      }] } : l),
       items: seed.items.map((i) => (i.id === itemId ? { ...i, persian: { ...i.persian, composer: 'علی‌نقی وزیری' } } : i)),
     };
     const graph = base.archiveSources[0]!;
@@ -1276,6 +1280,10 @@ describe('archive metadata choices, from the screen', () => {
         await connectSync(app);
         publishSourceIndex(remote, corrected, 'idx-corrected');
         await refreshArchive(app);
+        await page.locator('summary', { hasText: 'Technical details' }).click();
+        await page.getByText('https://nas.example/retained.pdf', { exact: true }).waitFor();
+        expect(await page.locator('main').innerText()).not.toContain('old:p w');
+        expect((await db(app)).lessons.flatMap(l => l.recordings ?? []).find(r => r.id === 'retained-url')?.path).toBe('https://old:p w@nas.example/retained.pdf');
         await row().getByRole('button', { name: 'Use archive value' }).click();
         expect(await row().getByRole('button', { name: 'Use archive value' }).getAttribute('aria-pressed'), where).toBe('true');
 
@@ -1514,4 +1522,378 @@ describe('recovery and difference controls, on a phone', () => {
       }
     }
   }, 600_000);
+});
+
+// ---------------------------------------------------------------------------
+// ac-11 — material for an item that has none: one direct link, or ONE file
+// chosen from a class of this instrument, pinned as an ordinary reference.
+// ---------------------------------------------------------------------------
+
+/**
+ * Arms ONE refused write of the persisted state, at the browser's own storage;
+ * HOLD queues every later write behind one open transaction until released.
+ */
+const FAIL_NEXT_SAVE = `(() => {
+  const put = IDBObjectStore.prototype.put;
+  window.__failNextSave = false;
+  window.__holdSaves = () => new Promise((resolve, reject) => {
+    window.__release = false;
+    const req = indexedDB.open('practice-compass');
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      const tx = db.transaction(['deviceFiles', 'deviceState'], 'readwrite');
+      const store = tx.objectStore('deviceState');
+      const spin = () => { if (!window.__release) store.count().onsuccess = spin; };
+      spin();
+      tx.oncomplete = () => db.close();
+      resolve(true);
+    };
+  });
+  IDBObjectStore.prototype.put = function (value, key) {
+    if (window.__failNextSave && this.name === 'deviceState' && value && value.key === 'practice-compass') {
+      window.__failNextSave = false;
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    }
+    return key === undefined ? put.call(this, value) : put.call(this, value, key);
+  };
+})();`;
+
+describe('material for an empty item', () => {
+  it('an empty practice item can use a direct link or one chosen class file', async () => {
+    const base = validateDB(OWNER_V16);
+    const ref = (id: string, title: string, path: string, kind: 'video' | 'pdf') => ({ id, title, path, kind, createdAt: T });
+    const empty = { ...base.items.find((i) => i.id === 'it-riz')!, id: 'it-empty', title: 'Fresh study piece', references: undefined, notes: undefined };
+    const sibling = { ...empty, id: 'it-sibling', title: 'Its sibling' };
+    // An OLDER record whose link carries a sign-in: kept exactly, never printed.
+    // …and one whose descriptive title carries a link with a sign-in.
+    const legacy = {
+      ...empty,
+      id: 'it-legacy',
+      title: 'Older linked piece',
+      references: [
+        ref('r-old', 'https://old:pw@nas.example/legacy.pdf', 'https://old:pw@nas.example/legacy.pdf', 'pdf'),
+        ref('r-old2', 'Old scan https://old:pw@nas.example/old-scan.pdf', 'https://old:pw@nas.example/old-scan.pdf', 'pdf'),
+      ],
+    };
+    const LEGACY_PATHS = ['https://old:pw@nas.example/legacy.pdf', 'https://old:pw@nas.example/old-scan.pdf'];
+    const data: Db = {
+      ...base,
+      items: [...base.items, empty, sibling, legacy],
+      lessons: [
+        ...base.lessons,
+        // A class of this instrument holding two links the owner added to it…
+        {
+          id: 'L-41', instrumentId: 'inst-setar', number: 41, date: '2026-10-01', itemIds: ['it-sibling'], createdAt: T, updatedAt: T,
+          recordings: [ref('rec-demo', 'Teacher demo of the new gusheh', 'manual/demo-gusheh.mp4', 'video'), ref('rec-score', 'Score from class', 'manual/score.pdf', 'pdf')],
+        },
+        // …an OLDER class holding the very same score path, and an older
+        // link whose title carries a sign-in…
+        {
+          id: 'L-40', instrumentId: 'inst-setar', number: 40, date: '2026-09-20', itemIds: [], createdAt: T, updatedAt: T,
+          recordings: [ref('rec-score-40', 'Score from class', 'manual/score.pdf', 'pdf'), ref('rec-signin', 'https://old:pw@nas.example/class-legacy.mp4', 'https://old:pw@nas.example/class-legacy.mp4', 'video')],
+        },
+        // …ANOTHER class on that very date holding the same score, beside a
+        // link whose descriptive title carries a sign-in…
+        {
+          id: 'L-40b', instrumentId: 'inst-setar', number: 39, date: '2026-09-20', itemIds: [], createdAt: T, updatedAt: T,
+          recordings: [ref('rec-score-39', 'Score from class', 'manual/score.pdf', 'pdf'), ref('rec-titled', 'Score scan https://old:p w@nas.example/scan.pdf', 'manual/scan.pdf', 'pdf')],
+        },
+        // …and one of ANOTHER instrument, never offered here.
+        { id: 'L-tar', instrumentId: 'inst-tar', number: 5, date: '2026-10-02', itemIds: [], createdAt: T, updatedAt: T, recordings: [ref('rec-tar', 'Tar class video', 'tar/class.mp4', 'video')] },
+      ] as Db['lessons'],
+      pathwayRoutines: [...base.pathwayRoutines, { id: 'rt-mat', instrumentId: 'inst-setar', name: 'Material check', segments: [{ label: 'Study', minutes: 2, itemId: 'it-empty' }], order: 9, createdAt: T, updatedAt: T }],
+    };
+    const app = await openPracticeApp({ now: CLOCK, initScript: FAIL_NEXT_SAVE });
+    const { page } = app;
+    const material = () => page.getByRole('region', { name: /^Material/ });
+    const refsOf = (id: string) =>
+      persistedUntil(app, (s) => ((s.state as { db: Db }).db.items.find((i) => i.id === id)?.references ?? []).map((r) => r.path), () => true);
+    const refsBecome = (id: string, paths: string[]) =>
+      persistedUntil(app, (s) => ((s.state as { db: Db }).db.items.find((i) => i.id === id)?.references ?? []).map((r) => r.path).join('|'), (v) => v === paths.join('|'));
+    try {
+      await importBackup(app, 'owner.json', wrap(data, OWNER_V16.files));
+      expect(await importOutcome(app)).toContain('Imported');
+      await reload(app);
+      await goTo(app, '/items/it-empty', { arrival: 'Fresh study piece' });
+      // EMPTY: the one Material entry is there, with every way to add.
+      await material().getByText('Nothing yet — add a link, choose a file from one of your classes, or add a small file.').waitFor();
+      await material().getByRole('button', { name: 'Add file' }).waitFor();
+
+      // A NEW LINK that carries a sign-in, is malformed or leaves the base gets
+      // no success: the reason is shown and Add stays unavailable.
+      await material().getByRole('button', { name: 'Add a link' }).click();
+      const pathBox = material().getByRole('textbox', { name: 'Path or link' });
+      const addLink = material().getByRole('button', { name: 'Add link', exact: true });
+      for (const [bad, why] of [
+        ['https://owner:secret@nas.example/scan.pdf', 'That link carries a sign-in (a user name or password).'],
+        ['https://', 'That link is not a usable web address.'],
+        ['../outside/scan.pdf', 'That path points outside your media base, so it cannot be added.'],
+        ['ftp://nas.example/scan.pdf', 'Only an https link, or a path under your media base, can be added.'],
+      ]) {
+        await pathBox.fill(bad);
+        await material().getByText(why, { exact: false }).waitFor();
+        await addLink.and(page.locator(':disabled')).waitFor();
+      }
+      // A plain path: saved — said only once it landed — and counted after a reload.
+      await material().getByRole('textbox', { name: 'What is it?' }).fill('My own scan');
+      await pathBox.fill('scores/my-scan.pdf');
+      await addLink.click();
+      await material().getByText('Saved.', { exact: true }).waitFor();
+      await refsBecome('it-empty', ['scores/my-scan.pdf']);
+      await reload(app);
+      await page.getByText('Material (1)', { exact: true }).waitFor();
+      // REMOVE THE LAST: empty again, and the entry still offers everything.
+      await material().getByRole('button', { name: 'Remove the link My own scan' }).click();
+      await material().getByText('Nothing yet — add a link, choose a file from one of your classes, or add a small file.').waitFor();
+      await refsBecome('it-empty', []);
+      // ADD AGAIN — through a refused write first: the entry stays typed, the
+      // screen says it is not saved, and Try again saves it.
+      await material().getByRole('button', { name: 'Add a link' }).click();
+      await material().getByRole('textbox', { name: 'What is it?' }).fill('My own scan');
+      await material().getByRole('textbox', { name: 'Path or link' }).fill('scores/my-scan.pdf');
+      await page.evaluate(() => void ((window as unknown as { __failNextSave: boolean }).__failNextSave = true));
+      await material().getByRole('button', { name: 'Add link', exact: true }).click();
+      await material().getByText('Not saved on this device yet', { exact: false }).waitFor();
+      expect(await material().getByRole('textbox', { name: 'Path or link' }).inputValue()).toBe('scores/my-scan.pdf');
+      await material().getByRole('button', { name: 'Try again' }).click();
+      await material().getByText('Saved.', { exact: true }).waitFor();
+      await refsBecome('it-empty', ['scores/my-scan.pdf']);
+
+      // ONE CLASS FILE: this instrument's classes only, newest first, each file
+      // with its role and provenance; a whole-class recording says so.
+      await material().getByRole('button', { name: 'Choose a class file' }).click();
+      const classBox = material().getByRole('combobox', { name: 'Class' });
+      expect(await classBox.locator('option').allInnerTexts()).toEqual([
+        'Class 41 · 2026-10-01',
+        'Class 40 · 2026-09-20',
+        'Class 39 · 2026-09-20',
+        'Class 25 · 2025-01-26',
+        'Class 24 · 2025-01-25',
+        'Class 15 · 2025-01-16',
+        'Class 10 · 2025-01-11',
+        'Class 9 · 2025-01-10',
+        'Class 35 · 2025-01-09',
+        'Class 34 · 2025-01-08',
+        'Class 7 · 2025-01-08',
+        'Class 33 · 2025-01-07',
+        'Class 4 · 2025-01-05',
+        'Class 3 · 2025-01-04',
+        'Class 2 · 2025-01-03',
+      ]);
+      await material().getByText('video · your link on this class · whole class', { exact: true }).waitFor();
+      await material().getByRole('button', { name: 'Use Teacher demo of the new gusheh from Class 41 · 2026-10-01' }).click();
+      await material().getByText('Saved.', { exact: true }).waitFor();
+      // The indexed class recording of Class 7, from the archive's own session.
+      await material().getByRole('button', { name: 'Choose a class file' }).click();
+      await material().getByRole('combobox', { name: 'Class' }).selectOption({ label: 'Class 7 · 2025-01-08' });
+      await material().getByRole('button', { name: /^Use ضبط کلاس from Class 7/ }).click();
+      await material().getByText('Saved.', { exact: true }).waitFor();
+      // A descriptive title holding a link with a sign-in: shown without it, in
+      // its row and in its Use button's name.
+      await material().getByRole('button', { name: 'Choose a class file' }).click();
+      await material().getByRole('combobox', { name: 'Class' }).selectOption({ label: 'Class 39 · 2026-09-20' });
+      await material().getByRole('button', { name: 'Use Score scan https://nas.example/scan.pdf from Class 39 · 2026-09-20' }).waitFor();
+      const named39 = await page.locator('main button').evaluateAll((bs) => bs.map((b) => `${b.getAttribute('aria-label') ?? ''} ${b.textContent ?? ''}`));
+      expect([named39.filter((n) => n.includes('old:pw')), (await page.locator('main').innerText()).includes('old:pw')]).toEqual([[], false]);
+      await material().getByRole('button', { name: 'Close' }).click();
+      // The OLDER of two classes holding one path — and one of TWO classes of
+      // that same date holding it: the choice keeps ITS class. An older link's
+      // sign-in is never printed — not in its row, not in its Use button's name.
+      await material().getByRole('button', { name: 'Choose a class file' }).click();
+      await material().getByRole('combobox', { name: 'Class' }).selectOption({ label: 'Class 40 · 2026-09-20' });
+      await material().getByRole('button', { name: 'Use https://nas.example/class-legacy.mp4 from Class 40 · 2026-09-20' }).waitFor();
+      const names = await page.locator('main button').evaluateAll((bs) => bs.map((b) => `${b.getAttribute('aria-label') ?? ''} ${b.textContent ?? ''}`));
+      expect([names.filter((n) => n.includes('old:pw')), (await page.locator('main').innerText()).includes('old:pw')]).toEqual([[], false]);
+      await page.evaluate(() => (window as unknown as { __holdSaves(): Promise<boolean> }).__holdSaves());
+      await material().getByRole('button', { name: 'Use Score from class from Class 40 · 2026-09-20' }).click();
+      await material().getByRole('combobox', { name: 'Class' }).selectOption({ label: 'Class 39 · 2026-09-20' });
+      await page.evaluate(() => void ((window as unknown as { __release: boolean }).__release = true));
+      await material().getByText('Saved.', { exact: true }).waitFor();
+      expect(await material().getByRole('combobox', { name: 'Class' }).inputValue()).toBe('L-40b');
+      await material().getByRole('button', { name: 'Close' }).click();
+      const pinned = await refsBecome('it-empty', ['scores/my-scan.pdf', 'manual/demo-gusheh.mp4', 'session-7-08-01-2025/ضبط-کلاس.mp4', 'manual/score.pdf']);
+      expect(pinned).toBe('scores/my-scan.pdf|manual/demo-gusheh.mp4|session-7-08-01-2025/ضبط-کلاس.mp4|manual/score.pdf');
+      // The SAME file again is offered as already there, and cannot be added twice.
+      await material().getByRole('button', { name: 'Choose a class file' }).click();
+      await material().getByRole('combobox', { name: 'Class' }).selectOption({ label: 'Class 41 · 2026-10-01' });
+      await material().getByText('video · your link on this class · whole class · already in this item’s material', { exact: true }).waitFor();
+      await material().getByRole('button', { name: 'Use Teacher demo of the new gusheh from Class 41 · 2026-10-01' }).and(page.locator(':disabled')).waitFor();
+      await material().getByRole('button', { name: 'Close' }).click();
+
+      // PROVENANCE after a reload, and no media copied: three references, no attachment.
+      await reload(app);
+      await page.getByText('Material (4)', { exact: true }).waitFor();
+      await material().getByText('chosen from Class 41 · 2026-10-01 · your link on this class · whole class', { exact: false }).waitFor();
+      await material().getByText('chosen from Class 7 · 2025-01-08 · class recording · whole class', { exact: false }).waitFor();
+      await material().getByText('chosen from Class 40 · 2026-09-20 · your link on this class · whole class', { exact: false }).waitFor();
+      const chosenFrom = material().getByText('chosen from', { exact: false });
+      await chosenFrom.nth(2).waitFor();
+      expect(await chosenFrom.allInnerTexts()).toHaveLength(3);
+      // No NAS base on this device yet: named, not opened, and practice is unaffected.
+      const unopenable = material().getByText('set a NAS base URL in Settings to open it', { exact: false });
+      await unopenable.nth(3).waitFor();
+      expect(await unopenable.allInnerTexts()).toHaveLength(4);
+      let d = await db(app);
+      expect([d.attachments.filter((a) => a.ownerId === 'it-empty').length, d.lessons.find((l) => l.id === 'L-41')!.itemIds]).toEqual([0, ['it-sibling']]);
+      // SIBLING ISOLATION: nothing was added to any other item.
+      expect(await refsOf('it-sibling')).toEqual([]);
+      await goTo(app, '/items/it-sibling', { arrival: 'Its sibling' });
+      await page.getByText('Material (2)', { exact: true }).waitFor(); // its own class's two links, as before
+      // LEGACY: the older link survives untouched and its sign-in is never shown.
+      await goTo(app, '/items/it-legacy', { arrival: 'Older linked piece' });
+      await material().getByText('https://nas.example/legacy.pdf', { exact: true }).first().waitFor();
+      await material().getByText('Old scan https://nas.example/old-scan.pdf', { exact: true }).first().waitFor();
+      const legacyNames = await page.locator('main button').evaluateAll((bs) => bs.map((b) => `${b.getAttribute('aria-label') ?? ''} ${b.textContent ?? ''}`));
+      expect([legacyNames.filter((n) => n.includes('old:pw')), (await page.locator('main').innerText()).includes('old:pw')]).toEqual([[], false]);
+      expect(await refsOf('it-legacy')).toEqual(LEGACY_PATHS);
+
+      // With a base the files open; the practice screen and the routine show them.
+      await openSettings(app);
+      await page.getByRole('textbox', { name: 'Setar archive base URL' }).fill('https://nas.example/setar-classes');
+      await page.getByRole('textbox', { name: 'Setar archive base URL' }).blur();
+      await goTo(app, '/items/it-empty', { arrival: 'Fresh study piece' });
+      const openable = material().getByRole('button', { name: 'Open', exact: true }).and(page.locator(':enabled'));
+      await openable.nth(3).waitFor();
+      expect(await openable.allInnerTexts()).toHaveLength(4);
+      await page.getByRole('button', { name: 'Start a block' }).click();
+      await page.getByRole('button', { name: 'Finish' }).waitFor();
+      await page.getByRole('button', { name: /^Material/, expanded: false }).click();
+      await page.getByText('Teacher demo of the new gusheh', { exact: true }).waitFor();
+      await page.getByText('ضبط کلاس', { exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Discard block' }).click();
+      await page.getByRole('navigation', { name: 'Primary' }).waitFor();
+      await goTo(app, '/routine/rt-mat');
+      await page.getByRole('button', { name: 'Start', exact: true }).click();
+      await page.getByRole('button', { name: 'Pause' }).waitFor();
+      await page.getByRole('button', { name: /^Material/, expanded: false }).click();
+      await page.getByText('My own scan', { exact: true }).waitFor();
+      d = await db(app);
+      expect(d.items.find((i) => i.id === 'it-empty')!.references!.map((r) => [r.title, r.path, r.kind, r.date])).toEqual([
+        ['My own scan', 'scores/my-scan.pdf', 'pdf', undefined],
+        ['Teacher demo of the new gusheh', 'manual/demo-gusheh.mp4', 'video', '2026-10-01'],
+        ['ضبط کلاس', 'session-7-08-01-2025/ضبط-کلاس.mp4', 'video', '2025-01-08'],
+        ['Score from class', 'manual/score.pdf', 'pdf', '2026-09-20'],
+      ]);
+
+      // A TYPED path that a class also holds claims no class: only a choice does.
+      await goTo(app, '/items/it-legacy', { arrival: 'Older linked piece' });
+      await material().getByRole('button', { name: 'Add a link' }).click();
+      await material().getByRole('textbox', { name: 'What is it?' }).fill('Typed demo');
+      await material().getByRole('textbox', { name: 'Path or link' }).fill('manual/demo-gusheh.mp4');
+      await material().getByRole('button', { name: 'Add link', exact: true }).click();
+      await material().getByText('Saved.', { exact: true }).waitFor();
+      await reload(app);
+      await material().getByText('Typed demo', { exact: true }).first().waitFor();
+      expect(await material().getByText('chosen from', { exact: false }).count()).toBe(0);
+
+      // AN EARLIER ACKNOWLEDGEMENT NEVER CLEARS A LATER DRAFT: the first link's
+      // write waits while the next one is typed; when it lands, the new words stay.
+      await material().getByRole('button', { name: 'Add a link' }).click();
+      await material().getByRole('textbox', { name: 'What is it?' }).fill('First link');
+      await material().getByRole('textbox', { name: 'Path or link' }).fill('scores/first.pdf');
+      await page.evaluate(() => (window as unknown as { __holdSaves(): Promise<boolean> }).__holdSaves());
+      await material().getByRole('button', { name: 'Add link', exact: true }).click();
+      await material().getByText('Saving…', { exact: true }).waitFor();
+      await material().getByRole('textbox', { name: 'What is it?' }).fill('Second link');
+      await material().getByRole('textbox', { name: 'Path or link' }).fill('scores/second.pdf');
+      await page.evaluate(() => void ((window as unknown as { __release: boolean }).__release = true));
+      await material().getByText('Saved.', { exact: true }).waitFor();
+      expect([
+        await material().getByRole('textbox', { name: 'What is it?' }).inputValue(),
+        await material().getByRole('textbox', { name: 'Path or link' }).inputValue(),
+      ]).toEqual(['Second link', 'scores/second.pdf']);
+      await refsBecome('it-legacy', [...LEGACY_PATHS, 'manual/demo-gusheh.mp4', 'scores/first.pdf']);
+      await page.evaluate(() => (window as unknown as { __holdSaves(): Promise<boolean> }).__holdSaves());
+      await material().getByRole('button', { name: 'Add link', exact: true }).click();
+      await material().getByRole('combobox', { name: 'Kind' }).selectOption('audio');
+      await page.evaluate(() => void ((window as unknown as { __release: boolean }).__release = true));
+      await material().getByText('Saved.', { exact: true }).waitFor();
+      expect(await material().getByRole('textbox', { name: 'What is it?' }).inputValue()).toBe('Second link');
+      await material().getByRole('button', { name: 'Remove the link Second link' }).click();
+      //   A REFUSED REMOVAL keeps its link on screen; Try again removes exactly it.
+      await page.evaluate(() => void ((window as unknown as { __failNextSave: boolean }).__failNextSave = true));
+      await material().getByRole('button', { name: 'Remove the link First link' }).click();
+      await material().getByText('Not saved on this device yet', { exact: false }).waitFor();
+      await material().getByRole('button', { name: 'Try again' }).click();
+      await refsBecome('it-legacy', [...LEGACY_PATHS, 'manual/demo-gusheh.mp4']);
+
+      // A FILE WHOSE RECORD THE DEVICE REFUSES is never said added: the bytes
+      // landed, the record did not — the picker says so, keeps the file for
+      // Try again, and reopening shows only what storage holds.
+      const pdf = { name: 'handout.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 synthetic handout', 'utf8') };
+      const owned = async () => (await db(app)).attachments.filter((a) => a.ownerId === 'it-legacy').map((a) => a.name);
+      await page.evaluate(() => void ((window as unknown as { __failNextSave: boolean }).__failNextSave = true));
+      await page.locator('main input[type="file"]').first().setInputFiles(pdf);
+      await page.getByText('“handout.pdf” was not added: The quota has been exceeded.', { exact: false }).waitFor();
+      expect(await owned()).toEqual([]);
+      //   What waits belongs to the item it was picked FOR: another item's page
+      //   (the same screen, another item) neither shows it nor retries it there.
+      await goTo(app, '/items/it-sibling', { arrival: 'Its sibling' });
+      await page.getByText('Material (2)', { exact: true }).waitFor();
+      expect(await page.locator('main').innerText()).not.toContain('was not added');
+      await goTo(app, '/items/it-legacy', { arrival: 'Older linked piece' });
+      await page.getByRole('button', { name: 'Try again' }).click();
+      await persistedUntil(app, (st) => (st.state as { db: Db }).db.attachments.filter((a) => a.ownerId === 'it-legacy').length, (n) => n === 1);
+      await reload(app);
+      expect([await owned(), (await db(app)).attachments.filter((a) => a.ownerId === 'it-sibling').length]).toEqual([['handout.pdf'], 0]);
+
+      // A CLASS LINK the device refuses is never half-added and keeps its words;
+      // the same link added again lands and only then clears.
+      await goTo(app, '/lessons');
+      const class40 = page.locator('article').filter({ hasText: 'Class 40 · 2026-09-20' }).first();
+      await class40.getByRole('button', { name: 'Add link' }).click();
+      await class40.getByRole('textbox', { name: 'Path or link' }).fill('manual/handout-40.pdf');
+      const lessonPaths = async () => (await db(app)).lessons.find((l) => l.id === 'L-40')!.recordings!.map((r) => r.path);
+      await page.evaluate(() => void ((window as unknown as { __failNextSave: boolean }).__failNextSave = true));
+      await class40.getByRole('button', { name: 'Add link' }).click();
+      await class40.getByText('Not saved on this device — nothing was added, and your words are kept.', { exact: false }).waitFor();
+      expect(await class40.getByRole('textbox', { name: 'Path or link' }).inputValue()).toBe('manual/handout-40.pdf');
+      expect(await lessonPaths()).toEqual(['manual/score.pdf', 'https://old:pw@nas.example/class-legacy.mp4']);
+      await class40.getByRole('button', { name: 'Add link' }).click();
+      // The form closes only once the link LANDED: the header's own Add link is back (it reads Cancel while the form is open).
+      await class40.locator('button:not(.btn-primary)', { hasText: 'Add link' }).waitFor();
+      expect(await lessonPaths()).toEqual(['manual/score.pdf', 'https://old:pw@nas.example/class-legacy.mp4', 'manual/handout-40.pdf']);
+      //   The class's own rows and their Remove names never print an older sign-in.
+      await class40.getByRole('button', { name: 'Remove https://nas.example/class-legacy.mp4 (the NAS file is kept)' }).waitFor();
+      const lessonNames = await page.locator('main button').evaluateAll((bs) => bs.map((b) => `${b.getAttribute('aria-label') ?? ''} ${b.textContent ?? ''}`));
+      expect([lessonNames.filter((n) => n.includes('old:pw')), (await page.locator('main').innerText()).includes('old:pw')]).toEqual([[], false]);
+      //   A REFUSED LINK REMOVAL says so and Try again removes exactly it.
+      await page.evaluate(() => void ((window as unknown as { __failNextSave: boolean }).__failNextSave = true));
+      await class40.getByRole('button', { name: 'Remove https://nas.example/class-legacy.mp4 (the NAS file is kept)' }).click();
+      await class40.getByText('Not removed on this device yet', { exact: false }).waitFor();
+      expect(await lessonPaths()).toEqual(['manual/score.pdf', 'https://old:pw@nas.example/class-legacy.mp4', 'manual/handout-40.pdf']);
+      await class40.getByRole('button', { name: 'Try again' }).click();
+      await persistedUntil(app, (st) => (st.state as { db: Db }).db.lessons.find((l) => l.id === 'L-40')!.recordings!.length, (n) => n === 2);
+      expect(await lessonPaths()).toEqual(['manual/score.pdf', 'manual/handout-40.pdf']);
+
+      // THE CHOSEN CLASS IS REMEMBERED ACROSS LATER CLASS CHANGES: with Class
+      // 40 deleted, the score it gave is still material — and Class 39, the
+      // other class of that date holding the same file, is never shown as
+      // where it was chosen from.
+      await class40.getByRole('button', { name: 'Delete lesson' }).click();
+      await persistedUntil(app, (st) => (st.state as { db: Db }).db.lessons.some((l) => l.id === 'L-40'), (held) => !held);
+      await goTo(app, '/items/it-empty', { arrival: 'Fresh study piece' });
+      await page.getByText('Material (4)', { exact: true }).waitFor();
+      const stillChosen = material().getByText('chosen from', { exact: false });
+      await stillChosen.nth(1).waitFor();
+      expect([await stillChosen.allInnerTexts(), (await material().innerText()).includes('Class 39')]).toEqual([
+        [expect.stringContaining('chosen from Class 41'), expect.stringContaining('chosen from Class 7')],
+        false,
+      ]);
+
+      // THE OWNER DELETED WHILE ITS FILE IS BEING WRITTEN: the bytes land, but
+      // no record is ever attached to an item that is gone.
+      await page.evaluate(() => (window as unknown as { __holdSaves(): Promise<boolean> }).__holdSaves());
+      await page.locator('main input[type="file"]').first().setInputFiles({ ...pdf, name: 'late.pdf' });
+      await page.getByRole('button', { name: 'Delete item' }).click();
+      await page.evaluate(() => void ((window as unknown as { __release: boolean }).__release = true));
+      await persistedUntil(app, (st) => (st.state as { db: Db }).db.items.some((i) => i.id === 'it-empty'), (held) => !held);
+      await reload(app);
+      expect((await db(app)).attachments.filter((a) => a.ownerId === 'it-empty' || a.name === 'late.pdf')).toEqual([]);
+      expect(app.pageErrors.map((e) => e.message)).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  }, 300_000);
 });

@@ -99,6 +99,12 @@ export function consolidateLesson(db: PracticeDB, merge: LessonMerge, now: Date)
         : e,
     ),
     attachments: db.attachments.map((a) => (a.ownerType === 'lesson' && a.ownerId === twin.id ? { ...a, ownerId: survivor.id } : a)),
+    // A file chosen from the twin was chosen from this one class: the item's record of it follows (provenance only).
+    items: db.items.map((i) =>
+      (i.references ?? []).some((r) => r.lessonId === twin.id)
+        ? { ...i, references: i.references!.map((r) => (r.lessonId === twin.id ? { ...r, lessonId: survivor.id } : r)) }
+        : i,
+    ),
   };
 }
 

@@ -129,6 +129,43 @@ export function resolveRecording(
   return { status: 'ok', url: `${base}/${rel}` };
 }
 
+/**
+ * Why a NEWLY ENTERED reference — on an item or on a lesson — may not be saved,
+ * or null. Checked before the durable write, at the store, so no screen can
+ * skip it: an https link must parse and carry no sign-in (this app never
+ * stores a credential, and a stored one would be printed and synced), a
+ * non-web scheme is not a reference at all, and a relative path must stay
+ * beneath the media base. Records already saved are never re-judged here.
+ */
+export function newReferenceRefusal(path: string): string | null {
+  const p = path.trim();
+  if (!p) return 'Type a path or paste a link first.';
+  if (HTTP_RE.test(p)) {
+    let url: URL;
+    try {
+      url = new URL(p);
+    } catch {
+      return 'That link is not a usable web address.';
+    }
+    if (url.username || url.password) return 'That link carries a sign-in (a user name or password). Add it without one — this app never stores credentials.';
+    if (!url.hostname) return 'That link is not a usable web address.';
+    return null;
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(p)) return 'Only an https link, or a path under your media base, can be added.';
+  if (!isSafeRelativeReference(p)) return 'That path points outside your media base, so it cannot be added.';
+  return null;
+}
+
+/**
+ * A stored path or title as it may be SHOWN, visibly or to a screen reader:
+ * the sign-in of EVERY link written in it — the whole text, or a link inside a
+ * descriptive title — is never printed on a new screen. The stored record is
+ * never rewritten.
+ */
+export function displayReferencePath(text: string): string {
+  return text.trim().replace(/([a-z][a-z0-9+.-]*:\/\/)[^/?#]*@/gi, '$1');
+}
+
 /** Openable URL, or null. Thin wrapper over {@link resolveRecording}. */
 export function resolveRecordingUrl(baseUrl: string | undefined, ref: Pick<LessonRecording, 'path'>): string | null {
   const r = resolveRecording(baseUrl, ref);

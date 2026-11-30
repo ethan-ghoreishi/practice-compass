@@ -191,6 +191,20 @@ export function reuseFreedRoutineMinutes(preview: RoutinePreview, to: 'spread' |
   return { ...preview, segments, freedMinutes: 0 };
 }
 
+/**
+ * Move one entry one place earlier (-1) or later (+1) in THIS run's preview:
+ * the whole entry moves — label, minutes, binding, essential flag, whether it
+ * was removed — and the freed minutes and the saved routine never change.
+ */
+export function moveInPreview(preview: RoutinePreview, index: number, dir: -1 | 1): RoutinePreview {
+  const to = index + dir;
+  if (!preview.segments[index] || to < 0 || to >= preview.segments.length) return preview;
+  const segments = [...preview.segments];
+  [segments[index], segments[to]] = [segments[to], segments[index]];
+  const removed = preview.removed.map((i) => (i === index ? to : i === to ? index : i)).sort((a, b) => a - b);
+  return { ...preview, segments, removed };
+}
+
 /** Exactly what Start runs: the kept entries, with the minutes the preview shows. */
 export function previewRunSegments(preview: RoutinePreview): RoutineSegment[] {
   return preview.segments.filter((_, i) => !preview.removed.includes(i));
@@ -225,10 +239,68 @@ export interface RunSegment {
    * its elapsed time — never reinterpreted.
    */
   skipped?: boolean;
+  /**
+   * This occurrence's identity within its run, so a reorder or a late tap
+   * acts on the row it named. Absent on a run persisted before keys existed
+   * (`withRunKeys`).
+   */
+  key?: string;
 }
 
 export function toRunSegments(segments: RoutineSegment[]): RunSegment[] {
-  return segments.map((s) => ({ itemId: s.itemId, seconds: Math.max(0, Math.round(s.minutes * 60)) }));
+  return segments.map((s, i) => ({ itemId: s.itemId, seconds: Math.max(0, Math.round(s.minutes * 60)), key: `r${i}` }));
+}
+
+/** Key an older persisted run's occurrences once, as Start keys a new one. */
+export function withRunKeys(segs: RunSegment[]): RunSegment[] {
+  if (segs.every((s) => typeof s.key === 'string')) return segs;
+  const taken = new Set(segs.map((s) => s.key).filter((k): k is string => typeof k === 'string'));
+  let n = 0;
+  return segs.map((s) => {
+    if (typeof s.key === 'string') return s;
+    while (taken.has(`r${n}`)) n++;
+    taken.add(`r${n}`);
+    return { ...s, key: `r${n}` };
+  });
+}
+
+/**
+ * Move one occurrence the clock has NOT reached one place earlier (-1) or
+ * later (+1), the frozen authored entry and its effective seconds TOGETHER so
+ * the pairing that labels, binds and credits it never splits. Only future
+ * rows trade places, so every boundary already passed — the clock, the
+ * current segment, what has been announced — is exactly where it was; the
+ * routine itself is never touched. Null when the move is refused.
+ */
+export function moveRunSegment(
+  authored: RoutineSegment[],
+  segs: RunSegment[],
+  index: number,
+  dir: -1 | 1,
+  elapsedSeconds: number,
+): { authored: RoutineSegment[]; segs: RunSegment[] } | null {
+  const to = index + dir;
+  const clock = locateClock(segs, elapsedSeconds);
+  if (clock.finished || authored.length !== segs.length) return null;
+  if (Math.min(index, to) <= clock.segIndex || Math.max(index, to) >= segs.length) return null;
+  const a = [...authored];
+  const s = [...segs];
+  [a[index], a[to]] = [a[to], a[index]];
+  [s[index], s[to]] = [s[to], s[index]];
+  return { authored: a, segs: s };
+}
+
+/**
+ * The routine's session line, in clock seconds: `spent` is run time so far
+ * (pauses excluded, time later skipped included), `remaining` what the
+ * effective timeline still holds. Once the timeline ends, remaining is zero
+ * and `ended` says the clock is only waiting for Finish — time past the end
+ * is never spent practice and credits nothing.
+ */
+export function routineSessionTime(segs: RunSegment[], elapsedSeconds: number): { spentSeconds: number; remainingSeconds: number; ended: boolean } {
+  const total = segs.reduce((n, s) => n + s.seconds, 0);
+  const e = Math.max(0, elapsedSeconds);
+  return { spentSeconds: Math.min(e, total), remainingSeconds: Math.max(0, total - e), ended: e >= total };
 }
 
 /** Cumulative seconds at the START of each segment — length segments.length + 1. */

@@ -461,13 +461,14 @@ describe('a running plan keeps its progress and refuses stale work', () => {
     };
 
     // Close the first segment: done, pointer advances, nothing else touched.
-    const afterFirst = completePlanSegment(run, run.segments[0].itemId);
+    const afterFirst = completePlanSegment(run, 0);
     expect(afterFirst.segments[0].status).toBe('done');
     expect(afterFirst.pointer).toBe(1);
     expect(afterFirst.segments.slice(1).every((s) => s.status === 'pending')).toBe(true);
 
-    // Closing a block for something OFF the plan changes nothing.
-    expect(completePlanSegment(afterFirst, 'not-in-plan')).toBe(afterFirst);
+    // A row that is not pending (or not there) is never completed twice.
+    expect(completePlanSegment(afterFirst, 0)).toBe(afterFirst);
+    expect(completePlanSegment(afterFirst, 9)).toBe(afterFirst);
 
     // Skip the second: recorded as skipped, never as practice.
     const afterSkip = skipPlanSegment(afterFirst);

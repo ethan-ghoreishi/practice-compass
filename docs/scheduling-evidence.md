@@ -357,7 +357,12 @@ closing a second block cannot buy a second expansion.
 
 **Provenance.** `nextReviewSource` says whether the engine or the owner chose
 the current date. Absent means legacy-unknown, which the v12 migration never
-guesses and the engine protects exactly as carefully as the owner's own.
+guesses and the engine protects exactly as carefully as the owner's own. The
+item page says so in those words — "Who set this date is not recorded, so it
+is kept and protected until it comes due" — never "You chose" and never "the
+app manages", and a close that keeps the date leaves the source absent. Review
+scheduling says WHO owns the date and never repeats it: Next practice is the
+one answer to when (2026‑11‑29).
 
 ## 7. Ownership of a date — who manages it, and what that does NOT mean
 
@@ -381,6 +386,14 @@ Only later ELIGIBLE real practice — a `stable_alone` / `stable_in_context` /
 `performable` result, at or after the due date, not already advanced today —
 supplies retention evidence, exactly as it does for an item that was always
 automatic. The UI must never describe the retained date as a new calculation.
+
+**Who owns a date is said by one helper, everywhere.** `reviewDateOwner`
+(`scheduling.ts`) answers "your date" (manual mode, or a date the owner typed),
+"fixed cadence", "set by the app", or — when no source was recorded — "an older
+date". `decideReview`'s keep reasons on a protected date (Working, and Keep
+fresh beside a future date) and `nextPractice`'s kept-date note both read it, so
+a date of unknown provenance is never called the owner's own at close. No date
+or number moved.
 
 **It refuses rather than guesses.** Open review rows that disagree with the item
 or with each other, or rows pending with no item date at all, are an ambiguity
@@ -422,3 +435,23 @@ Numbers: `docs/scheduling-evidence.md`. One pure decision, `decideReview` (`sche
 ### The Session Plan is a view over real blocks
 
 `plan.ts` reuses the same `scoreItems` priorities, never a second ranking: no scores, no "optimal" claims, its evidence never dressed up as an optimum. Minutes never exceed the budget; a whole work (`isWork`) gets at least 10 beside other work; warm-up and cool-down never exceed their shares or take overflow (`allocateMinutes`); a budget outside 5-120 is rejected, never clamped (`validateBudgetMinutes`); one `isProactiveCandidate` policy and one `candidatePool` serve build and swap; resting material never surfaces, even by fallback; warm-up is for familiar easy items, never a due review or class commitment; diversity stays subordinate to real needs; a study item (`reading_theory`) gets a bounded middle-pick turn, never a work's floor, a warm-up or a cool-down. the nearest class's preparations are seated first at their floors, or named as omitted, and a partial or edited plan starts only through a choice bound to that coverage; Remove leaves the freed minutes unused until the owner spreads or gives them before Start, Regenerate or a new length; Move earlier/later reorders whole segments only, and Start runs the owner's order. A plan is stale when `rev` or the local day moves; Start rechecks the day and refuses visibly. It runs real blocks, each segment's item revalidated at start; skipping logs nothing. The running plan (`activePlan`, `planMinutesByInstrument`) is store state, never in `PracticeDB`, sync or a backup.
+
+## 8. The 2026-11-29 changes (issue #64) — where the numbers did NOT move
+
+No coefficient, default, ceiling for automatic allocation, history rule or
+schema changed. Three presentations and one explicit allocation did:
+
+- **Give to one is the owner naming a row**, so it takes all the freed time,
+  warm-up and cool-down included (§5's shares and the 25′ ceiling still govern
+  spread, regeneration and the build). Proved by ac-1.
+- **The close screen never shows a chosen-looking date or type before a
+  result.** With no result there is no plan, so the adjustments say "pick how
+  it went first"; the review type is shown selected only beside a date that
+  will be saved. A type-only change still never takes ownership of the date
+  (`closeOverrideDate`); proved after reopen by ac-7.
+- **One next-practice answer on the item page.** The stats tile repeating the
+  stored review date is gone; `nextPractice` alone answers, with a kept date
+  shown only when it differs (a class opportunity beside a protected review).
+- **Readiness and return are named apart** at close: "How ready it is now
+  (status)" and "How soon it comes back" — the enum keys and their effects are
+  unchanged (ac-5 pins the weights and decisions).

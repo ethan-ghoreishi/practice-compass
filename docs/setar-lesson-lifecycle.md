@@ -142,7 +142,8 @@ without a change): `nextLessonFor`, `upcomingLessons` (`selectors.ts`);
 badges and open state; Teacher report's default class.
 
 Lesson-id holders a combine could orphan: agenda `lessonId` and
-`detachedFromLessonId` and lesson attachments (rebound); notes recovery copies
+`detachedFromLessonId`, lesson attachments and an item reference's chosen-class
+`lessonId` (rebound); notes recovery copies
 and the live question capture on the twin (the combine is refused, words kept);
 a close-screen question naming the twin is saved visibly unassigned exactly as
 after a delete — and the twin, created by the import, is history, so it is never
@@ -190,3 +191,32 @@ overlapping-writer matrix (both declarations, both log-presence branches,
 both media directions, every entry point, two `--state` folders), paused
 publishers in both H1/H2 schedules, the real transport over a fake `fetch`,
 and the real runner.
+
+## From the Mac, and in Refresh (2026-11-29, issue #64)
+
+- **A genuine decision goes through the operator** (`scripts/setar-operator.mjs`,
+  `docs/setar-archive.md` §7): one decision → one maintenance action, applied by
+  its preview id, its publication read back from the writer's journal — and,
+  after a lost reply, inspected on reopen and recognised through a
+  publication-only retry, never applied again. A new name is a candidate,
+  never identity: register, correct each file to a chosen registered piece
+  (role and part kept), or leave it — never adopted by spelling, alias or
+  date. A roster-only class and an unnamed demonstration are asked too. Proved by ac-8 `the operator submits only the confirmed archive decision
+  and reports its publication state` on a synthetic archive with an isolated
+  publisher (a labelled substitute for the NAS job and GitHub).
+- **Refresh shows what the owner is deciding**, one line per class naming its
+  decisions and the Setar classes action that answers them; answered questions stay
+  editable until Apply and are counted as answers, never as "0 to decide";
+  technical detail waits behind one disclosure; Apply names what it leaves
+  undecided. Proved by ac-9 `answered archive questions stay visible and apply
+  only the final answer`.
+- **A planned class stays one lesson** from "Add a class" (no files yet)
+  through a later Refresh that brings its media — ac-10 `setar future class
+  preparation and later media use one lesson across every visible consumer`.
+- **One class file for one piece is a pinned reference**, chosen on the item's
+  Material entry from any class of its instrument (authored links or the
+  archive's session files): no piece membership, no sibling assignment, the
+  class it was chosen from recorded with it (`lessonId`, provenance only, shown
+  only while that class holds the path; a Combine rebinds it to the class that
+  survives; a typed path claims none) — ac-11
+  `an empty practice item can use a direct link or one chosen class file`.

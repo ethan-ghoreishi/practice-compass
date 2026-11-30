@@ -202,6 +202,21 @@ function fixture(): string {
         createdAt: T,
         updatedAt: T,
       },
+      {
+        // Two rows sharing one title: a control finds its row by identity, never by name.
+        id: 'rt-twice',
+        instrumentId: SETAR,
+        name: 'Two breaths',
+        segments: [
+          { label: 'Open strings', minutes: 1, itemId: A },
+          { label: 'Breathe', minutes: 1 },
+          { label: 'Breathe', minutes: 2 },
+          { label: 'Mahur phrases', minutes: 1, itemId: B },
+        ],
+        order: 2,
+        createdAt: T,
+        updatedAt: T,
+      },
     ],
     attachments: [],
     lessons: [lesson(L0, '2026-10-28', 39), lesson('L-40', '2026-10-30', 40), lesson('L-tar', '2026-10-29', 7, 'inst-tar')],
@@ -231,7 +246,7 @@ const persisted = async (app: PracticeApp) =>
   (await readPersistedState(app)).state as {
     active: { startedAt: string; running: boolean; signalledThrough?: number; itemId: string; accumulatedSeconds: number; segmentStartedAt?: string } | null;
     activeRoutine: { startedAt: string; running: boolean; signalledThrough?: number; accumulatedSeconds: number; runningSince?: string } | null;
-    activePlan: { pointer: number; segments: { itemId: string; minutes: number }[] } | null;
+    activePlan: { pointer: number; segments: { itemId: string; minutes: number; key: string; title: string; status: string }[] } | null;
   };
 /** Wait until a question with exactly this text has landed, and return it. */
 const questionLanded = (app: PracticeApp, text: string) =>
@@ -640,12 +655,13 @@ describe('asking the teacher while practising', () => {
         await holdWrites(page);
         await askBox(page).fill('Typed as the run ends');
         await page.clock.fastForward(61_000);
-        await page.getByText('Routine complete').waitFor();
+        await page.getByText('Finishing routine').waitFor();
         expect(await askBox(page).inputValue(), engine).toBe('Typed as the run ends');
         await ask(page).getByText(`About: ${B_TITLE}`).waitFor();
         await askStatus(page, 'Saving…').waitFor();
         await answerWrites(page, true);
         await askStatus(page, SAVED_L0).waitFor();
+        await page.getByText('Routine complete').waitFor();
         await page.getByText('Saved on this device — no feedback needed.').waitFor();
         expect((await questionLanded(app, 'Typed as the run ends')).itemId, engine).toBe(B);
         await ask(page).getByRole('button', { name: 'Done' }).click();
@@ -654,7 +670,7 @@ describe('asking the teacher while practising', () => {
 
         // A MANUAL Finish & save before the pause: flushed, and the field is on
         // Routine complete with its words and owner.
-        await goTo(app, '/routine/rt-live', { arrival: 'Evening warm-up' });
+        await goTo(app, '/routine/rt-live');
         await page.getByRole('button', { name: 'Start', exact: true }).click();
         await page.getByRole('button', { name: 'Pause' }).waitFor();
         await page.getByRole('button', { name: '+ Ask teacher' }).click();
@@ -1011,23 +1027,142 @@ describe('live practice tools', () => {
         await page.getByRole('button', { name: 'Give to one…' }).click();
         await page.getByRole('group', { name: 'Freed time' }).getByRole('button', { name: 'Cancel' }).click();
         expect(await minutes(), engine).toEqual(afterRemove);
-        await page.getByRole('button', { name: 'Spread over the rest' }).click();
+        // KEYBOARD ONLY: Cancel returned focus to "Give to one…"; Enter opens the
+        // choice on its first row, Enter gives it ALL the freed time — and focus
+        // lands on the total that changed, never on the control that went away.
+        await page.getByRole('button', { name: 'Give to one…' }).and(page.locator(':focus')).waitFor();
+        await page.keyboard.press('Enter');
+        await page.getByRole('group', { name: /^Give \d+ min to$/ }).getByRole('button').first().and(page.locator(':focus')).waitFor();
+        await page.keyboard.press('Enter');
+        const plannedRow = page.locator('.list-row').filter({ hasText: 'Planned' });
+        await plannedRow.and(page.locator(':focus')).waitFor();
         // So the planned total returns to what it was before the removal.
         const total = (list: string[]) => list.reduce((n, m) => n + Number.parseInt(m, 10), 0);
-        await page.locator('.list-row').filter({ hasText: 'Planned' }).getByText(`${total(rowsBefore)} min`, { exact: true }).waitFor();
+        await plannedRow.getByText(`${total(rowsBefore)} min`, { exact: true }).waitFor();
         const shown = await minutes();
         expect(total(shown), engine).toBe(total(rowsBefore));
         await page.getByRole('button', { name: /^Start plan|^Start without/ }).click();
         await page.getByRole('button', { name: 'End the plan' }).waitFor();
         const run = (await persisted(app)).activePlan!;
         expect(run.segments.map((s) => `${s.minutes} min`), engine).toEqual(shown);
+
+        // RUNNING: one quiet session line; unstarted rows reorder by a tap and
+        // by the keyboard, and focus stays on the control that moved the row.
+        const planned = total(shown);
+        const sessionLine = (spent: number, left: number) => page.getByText(`${spent} min spent · ${left} min left`, { exact: true });
+        await sessionLine(0, planned).waitFor();
+        expect(run.segments.length, engine).toBeGreaterThanOrEqual(2);
+        const [first, second] = run.segments;
+        const headIs = (key: string) =>
+          persistedUntil(app, (st) => (st.state as Awaited<ReturnType<typeof persisted>>).activePlan!.segments[0].key, (k) => k === key);
+        await page.getByRole('button', { name: `Move ${second.title} earlier` }).click();
+        await headIs(second.key);
+        const later = page.getByRole('button', { name: `Move ${second.title} later` });
+        await later.focus();
+        await page.keyboard.press('Enter');
+        await headIs(first.key);
+        const twin = run.segments.length === 2 ? `Move ${second.title} earlier` : `Move ${second.title} later`;
+        await page.locator(':focus').and(page.getByRole('button', { name: twin })).waitFor();
+        expect((await persisted(app)).activePlan!.segments[0].key, engine).toBe(first.key);
+        // The block begun for the first row: the same line beside its timer,
+        // frozen by Pause, moving again on Resume — this run's clock, no other.
+        await page.getByRole('button', { name: `Start ${first.title}` }).click();
+        await page.getByRole('button', { name: 'Pause' }).waitFor();
+        await sessionLine(0, planned).waitFor();
+        await page.clock.runFor(60_000);
+        await sessionLine(1, planned - 1).waitFor();
+        await page.getByRole('button', { name: 'Pause' }).click();
+        await page.clock.runFor(60_000);
+        await sessionLine(1, planned - 1).waitFor();
+        await page.getByRole('button', { name: 'Resume' }).click();
+        await page.clock.runFor(60_000);
+        await sessionLine(2, planned - 2).waitFor();
+        await page.getByRole('button', { name: 'Finish' }).click();
+        await page.getByRole('button', { name: 'Save without a result' }).waitFor();
+        await holdWrites(page);
+        await page.getByRole('button', { name: 'Save without a result' }).click();
+        await page.getByRole('heading', { name: 'Closing practice' }).waitFor();
+        await answerWrites(page, false);
+        await page.getByRole('button', { name: 'Try again' }).click();
+        await page.getByRole('button', { name: 'End the plan' }).waitFor();
+        // Back between blocks: the saved row is done and its clock time counted once.
+        await sessionLine(2, planned - first.minutes).waitFor();
+        expect((await persisted(app)).activePlan!.segments.map((s) => [s.key, s.status]), engine).toEqual(
+          run.segments.map((s, i) => [s.key, i === 0 ? 'done' : 'pending']),
+        );
         await page.getByRole('button', { name: 'End the plan' }).click();
         await page.getByRole('navigation', { name: 'Primary' }).waitFor();
 
-        // --- ROUTINE: the beat keeps going across a boundary; Finish stops it.
-        await goTo(app, '/routine/rt-live');
+        // --- PLAN COMPLETE WITH CLOCK TIME AND NOTHING RECORDED: a block
+        // begun, played a minute and discarded, every row then skipped. The
+        // screen says where the time went — never that nothing was practised.
+        // The ended plan's preview is still what the screen shows: go elsewhere first, so arriving is observable.
+        await goTo(app, '/more');
+        await goTo(app, '/plan?minutes=15');
+        await page.getByRole('button', { name: /^Start plan|^Start without/, disabled: false }).click();
+        await page.getByRole('button', { name: 'End the plan' }).waitFor();
+        const discardedRun = (await persisted(app)).activePlan!;
+        await page.getByRole('button', { name: `Start ${discardedRun.segments[0].title}` }).click();
+        await page.getByRole('button', { name: 'Pause' }).waitFor();
+        await page.clock.runFor(60_000);
+        await page.getByRole('button', { name: 'Discard block' }).click();
+        await page.getByRole('button', { name: 'End the plan' }).waitFor();
+        for (const seg of discardedRun.segments) await page.getByRole('button', { name: `Skip ${seg.title}` }).first().click();
+        await page.getByText('Nothing from this plan was recorded — the session time above went into blocks that were skipped or discarded.', { exact: true }).waitFor();
+        await sessionLine(1, 0).waitFor();
+        await page.getByRole('button', { name: 'Done' }).click();
+        await page.getByRole('navigation', { name: 'Primary' }).waitFor();
+
+        // --- ROUTINE PREVIEW: focus follows the very occurrence moved, though
+        // two rows share its title; an order changed ONLY by moving rows (no
+        // length, nothing removed) is exactly the order Start runs.
+        await goTo(app, '/routine/rt-twice');
+        const previewRows = page.getByRole('region', { name: 'What this run will contain' }).getByRole('listitem');
+        await previewRows.nth(1).getByRole('button', { name: 'Move Breathe later' }).click();
+        await previewRows.nth(2).getByRole('button', { name: 'Move Breathe later' }).and(page.locator(':focus')).waitFor();
+        await previewRows.nth(1).getByText('2 min', { exact: false }).waitFor(); // the 2′ breath moved up, the 1′ one down
+        await page.getByRole('button', { name: 'Move Mahur phrases earlier' }).click();
         await page.getByRole('button', { name: 'Start', exact: true }).click();
         await page.getByRole('button', { name: 'Pause' }).waitFor();
+        const previewedRun = (await persisted(app)).activeRoutine!;
+        expect(previewedRun.authoredSegments.map((x) => [x.label, x.minutes]), engine).toEqual([
+          ['Open strings', 1],
+          ['Breathe', 2],
+          ['Mahur phrases', 1],
+          ['Breathe', 1],
+        ]);
+        await page.getByRole('button', { name: 'Finish & save' }).click();
+        await page.getByText('Routine complete').waitFor();
+        // Finish always saves: the moment the clock ran on the first row is its one block.
+        const afterTwice = await db(app);
+        expect([afterTwice.blocks.length, afterTwice.blocks.at(-1)!.practiceItemId], engine).toEqual([blocks0 + 3, A]);
+        await page.getByRole('button', { name: 'Back', exact: true }).click();
+        await page.getByRole('navigation', { name: 'Primary' }).waitFor();
+
+        // --- ROUTINE PREVIEW: freed time given to one row — focus lands on the
+        // run's total, which it changed; nothing is started.
+        await goTo(app, '/routine/rt-live', { arrival: 'Evening warm-up' });
+        await page.getByRole('button', { name: 'Remove from this session: Breathe' }).click();
+        await page.getByRole('button', { name: 'Give to one…' }).click();
+        await page.getByRole('button', { name: 'Give the freed minutes to Open strings' }).click();
+        await page.locator(':focus').filter({ hasText: '2 segments · 3 min' }).waitFor();
+        await page.getByRole('link', { name: 'Not now' }).click();
+        await page.getByRole('navigation', { name: 'Primary' }).waitFor();
+
+        // --- ROUTINE: the beat keeps going across a boundary; Finish stops it.
+        await goTo(app, '/routine/rt-live', { arrival: 'Evening warm-up' });
+        await page.getByRole('button', { name: 'Start', exact: true }).click();
+        await page.getByRole('button', { name: 'Pause' }).waitFor();
+        await sessionLine(0, 3).waitFor();
+        // A row the clock has not reached moves — and "Next" follows the new order.
+        await page.locator('summary', { hasText: 'Run contents' }).click();
+        await page.getByText('Next: Breathe', { exact: true }).waitFor();
+        await page.getByRole('button', { name: 'Move Mahur phrases earlier' }).click();
+        await page.getByText('Next: Mahur phrases', { exact: true }).waitFor();
+        await page.locator(':focus').and(page.getByRole('button', { name: 'Move Mahur phrases later' })).waitFor();
+        await page.keyboard.press('Enter');
+        await page.getByText('Next: Breathe', { exact: true }).waitFor();
+        await page.locator('summary', { hasText: 'Run contents' }).click();
         await metronome().getByRole('button', { name: 'Start beat' }).click();
         await metronome().getByRole('button', { name: 'Stop beat' }).waitFor();
         await page.getByRole('button', { name: '+ Ask teacher' }).click();
@@ -1042,8 +1177,19 @@ describe('live practice tools', () => {
         expect(beatsIn(events).length, engine).toBeGreaterThanOrEqual(1);
         expect(await askBox(page).inputValue(), engine).toBe('typing over the boundary');
         await page.getByRole('form', { name: 'Ask teacher' }).getByRole('button', { name: 'Done' }).click();
+        // THE TAP CROSSES A BOUNDARY THE SCREEN HAS NOT SHOWN: the clock is held
+        // and moved into Mahur phrases without a render; Finish judges at the tap,
+        // and Routine complete lists exactly what that tap SAVED — both items.
+        const heldAt = await page.evaluate(() => Date.now());
+        await page.clock.pauseAt(heldAt + 100);
+        await page.clock.setSystemTime(heldAt + 60_000);
         await page.getByRole('button', { name: 'Finish & save' }).click();
         await page.getByText('Routine complete').waitFor();
+        await page.clock.resume();
+        const recordedRows = page.locator('[data-recorded-item]');
+        await recordedRows.nth(1).waitFor();
+        expect(await recordedRows.evaluateAll((rows) => rows.map((r) => r.getAttribute('data-recorded-item'))), engine).toEqual([A, B]);
+        await page.getByText('2 min of session time', { exact: true }).waitFor();
         from = (await trace(app)).length;
         await page.clock.runFor(2_000);
         expect(beatsIn((await trace(app)).slice(from)), engine).toEqual([]);
@@ -1053,8 +1199,32 @@ describe('live practice tools', () => {
         d = await db(app);
         const state = await persisted(app);
         expect([state.active, state.activeRoutine, state.activePlan], engine).toEqual([null, null, null]);
-        expect(d.blocks.length, engine).toBe(blocks0 + 2);
-        expect(d.blocks.at(-1)!.practiceItemId, engine).toBe(A);
+        // The ordinary block, the plan row's block, the reordered run's and the routine's two bound items.
+        expect(d.blocks.length, engine).toBe(blocks0 + 5);
+        expect(d.blocks.slice(-2).map((b) => b.practiceItemId), engine).toEqual([A, B]);
+
+        // A BINDING DELETED MID-RUN: its time ran, but no block can be saved
+        // for an item that is gone — so Routine complete never lists it, and
+        // says plainly that nothing was recorded beside the clock time. (The
+        // reload above reopened this routine's preview.)
+        await page.getByRole('button', { name: 'Start', exact: true }).click();
+        await page.getByRole('button', { name: 'Pause' }).waitFor();
+        await page.clock.fastForward(61_000);
+        await page.clock.runFor(1_000);
+        await page.getByText(/New segment · Segment 2 of 3/).waitFor();
+        await goTo(app, `/items/${A}`);
+        await page.getByRole('button', { name: 'Delete item' }).click();
+        await page.getByRole('navigation', { name: 'Primary' }).waitFor();
+        await goTo(app, '/routine/rt-live');
+        await holdWrites(page);
+        await page.getByRole('button', { name: 'Finish & save' }).click();
+        await page.getByText('Finishing routine', { exact: true }).waitFor();
+        await answerWrites(page, false);
+        await page.getByRole('button', { name: 'Try again' }).click();
+        await page.getByText('Routine complete', { exact: true }).waitFor();
+        await page.getByText('Nothing was recorded from this run.', { exact: true }).waitFor();
+        await page.getByText('1 min of session time', { exact: true }).waitFor();
+        expect((await db(app)).blocks.filter((b) => b.practiceItemId === A), engine).toEqual([]);
         expect(app.pageErrors.map((e) => e.message), engine).toEqual([]);
       } finally {
         await app.close();

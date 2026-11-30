@@ -20,7 +20,8 @@ import {
 } from '../domain';
 import { useStore, type ThemePref } from '../store/useStore';
 import {
-  buildFullBackup,
+  buildFullBackupReport,
+  eraseAllData,
   getDeviceName,
   getMediaRootOverride,
   getNasBaseUrl,
@@ -60,8 +61,6 @@ export default function Settings() {
   const theme = useStore((s) => s.theme);
   const setTheme = useStore((s) => s.setTheme);
   const addInstrument = useStore((s) => s.addInstrument);
-  const resetDemo = useStore((s) => s.resetDemo);
-  const clearAll = useStore((s) => s.clearAll);
 
   const fileRef = useRef<HTMLInputElement>(null);
   const [newInstrument, setNewInstrument] = useState('');
@@ -84,7 +83,7 @@ export default function Settings() {
   async function exportFile() {
     setBusy(true);
     try {
-      const json = await buildFullBackup();
+      const { text: json, missing } = await buildFullBackupReport();
       const blob = new Blob([json], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -100,7 +99,14 @@ export default function Settings() {
         /* ignore */
       }
       setLastExport(ts);
-      flash('Backup exported (data + files).');
+      // Never called complete when a described file has no bytes here to carry.
+      flash(
+        missing.length === 0
+          ? 'Backup exported (data + files).'
+          : `Backup exported, but INCOMPLETE: ${missing.length} file${missing.length === 1 ? '' : 's'} it describes ${missing.length === 1 ? 'has' : 'have'} no matching contents on this device (${missing.join(', ')}).`,
+      );
+    } catch (err) {
+      flash(`Export failed: ${(err as Error).message}`);
     } finally {
       setBusy(false);
     }
@@ -257,8 +263,7 @@ export default function Settings() {
               className="btn btn-sm"
               onClick={() => {
                 if (confirm('Reset to demo data? This replaces everything.')) {
-                  resetDemo();
-                  flash('Demo data restored.');
+                  void eraseAllData('demo').then((r) => flash(r.ok ? 'Demo data restored.' : `Reset failed: ${r.error}`));
                 }
               }}
             >
@@ -270,8 +275,7 @@ export default function Settings() {
               className="btn btn-sm btn-danger"
               onClick={() => {
                 if (confirm('Erase ALL data? This cannot be undone.')) {
-                  clearAll();
-                  flash('All data cleared.');
+                  void eraseAllData('empty').then((r) => flash(r.ok ? 'All data cleared.' : `Clear failed: ${r.error}`));
                 }
               }}
             >
@@ -510,7 +514,7 @@ function SyncSection() {
               <div className="card card-quiet stack-sm">
                 <div className="small">
                   Both copies have changes. Choose which one to continue from — the other is <strong>archived, not
-                  destroyed</strong> (restorable below / from the repo's archive branches).
+                  destroyed</strong>.
                 </div>
                 <div className="tiny dim">
                   This device ({status.conflict.local.deviceName || 'unnamed'}) · revision r{status.conflict.local.rev ?? '—'}
@@ -549,13 +553,19 @@ function SyncSection() {
 
             {status.archiveAvailable && (
               <div className="row between tiny dim" style={{ gap: 8 }}>
+                {/* An archive missing a file it describes is kept, but import refuses it: never offered as restorable. */}
                 <span>
                   Archived copy from {fmt(status.archiveMeta?.savedAt)} ({status.archiveMeta?.reason ?? 'pre-sync'}) is
                   kept on this device.
+                  {status.archiveProblem && status.archiveMeta?.missing?.length
+                    ? ` It is INCOMPLETE — ${status.archiveMeta.missing.length} file${status.archiveMeta.missing.length === 1 ? '' : 's'} it describes had no contents on this device (${status.archiveMeta.missing.join(', ')}) — so it cannot be restored here: importing refuses a copy without its files.`
+                    : status.archiveProblem ? ` It cannot be restored. ${status.archiveProblem}` : ''}
                 </span>
-                <button className="btn btn-ghost btn-sm" disabled={busy} onClick={restoreArchive} style={{ flex: 'none' }}>
-                  Restore it
-                </button>
+                {!status.archiveProblem && (
+                  <button className="btn btn-ghost btn-sm" disabled={busy} onClick={restoreArchive} style={{ flex: 'none' }}>
+                    Restore it
+                  </button>
+                )}
               </div>
             )}
 

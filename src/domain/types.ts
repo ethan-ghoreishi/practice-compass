@@ -91,6 +91,11 @@ export interface LessonRecording {
   sizeBytes?: number;
   durationLabel?: string;
   notes?: string;
+  /**
+   * On a practice item's own reference: the class it was CHOSEN from —
+   * provenance only, never membership. A deleted class claims no files.
+   */
+  lessonId?: ID;
   createdAt: ISODateTime;
 }
 
@@ -661,7 +666,7 @@ export interface SchedulingParams {
 
 // --- Persisted database -----------------------------------------------------
 
-export const SCHEMA_VERSION = 17;
+export const SCHEMA_VERSION = 18;
 
 export interface PracticeDB {
   schemaVersion: number;

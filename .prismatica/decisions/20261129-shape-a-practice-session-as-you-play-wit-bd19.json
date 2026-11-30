@@ -1,0 +1,11 @@
+{
+  "id": "20261129-shape-a-practice-session-as-you-play-wit-bd19",
+  "contractId": "20261129-shape-a-practice-session-as-you-play-wit-bd19",
+  "patchId": "6c53fcb66a58e0bcb69da5dc3649016a4c638cd5",
+  "decision": "approved",
+  "by": "owner",
+  "at": "2026-11-30T23:05:42.317Z",
+  "algorithm": "ed25519",
+  "signature": "5ydvqhnq8v/i0ar4KETiqHkWdcH6S7/KlfljqmMj5kjc23kniK5T+b5WzVkUOG30t0mX0FVoKdWTiS7Ti/wmAg==",
+  "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAxxaiErDKWXw9qQrVISVCyYQrsfvEEbOKmcLKt92Rkro=\n-----END PUBLIC KEY-----\n"
+}

@@ -358,5 +358,6 @@ export function migrateToCurrent(db: PracticeDB, fromVersion: number): PracticeD
   // UNKNOWN (never backfilled as whole-item evidence), and an item with no
   // intention derives it on every read (`returnIntentOf`). Long legacy dates
   // stay exactly as stored. The version number below is the whole migration.
+  // v18 keeps chosen class identity. Older links have no recorded class.
   return { ...next, schemaVersion: SCHEMA_VERSION };
 }

@@ -232,6 +232,18 @@ feel worth it. Everything else is in service of that.
 
 ## Upgrading, and what a rollback can and cannot do
 
+### Schema v18 and the previous web app
+
+1. Before upgrading, finish any unfinished practice and save a full v17 backup
+   outside the browser. It contains the practice records and attachment bytes.
+2. To roll back after using v18, keep the upgraded profile. Finish any open
+   practice there and export a full v18 backup for work recorded since the upgrade.
+3. Open the previous build (`4c7f610`) in a new browser profile on the same
+   device. Leave sync disconnected. In Settings import the retained v17 backup.
+   Reload and check the records and attachments. The old build refuses both
+   the upgraded profile and a v18 backup. Return to the original profile with
+   the v18 build to resume the newer work. Device settings are per profile.
+
 ### Schema v15 — shared terms, reference bindings, hidden suggestions
 
 v15 is additive. It adds an empty `musicTerms` list, and it decides a catalogue binding

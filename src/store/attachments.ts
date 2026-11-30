@@ -6,7 +6,7 @@ import {
   type AttachmentMeta,
   type AttachmentOwnerType,
 } from '../domain';
-import { deleteBlob, getBlob, putBlob } from './idb';
+import { deleteBlob, getBlob, putBlob, storageSettled } from './idb';
 import { useStore } from './useStore';
 
 // ---------------------------------------------------------------------------
@@ -41,13 +41,39 @@ export async function addAttachment(
     kind: kindForMime(file.type || ''),
     createdAt: nowISO(),
   };
-  useStore.getState().addAttachmentMeta(meta);
+  // The owner can be deleted while the bytes are written: then there is nothing to attach to.
+  if (!useStore.getState().addAttachmentMeta(meta)) {
+    throw new Error(`the ${ownerType === 'lesson' ? 'class' : 'practice item'} it was added to is gone, so it was not attached.`);
+  }
+  // Resolves only once the RECORD has landed too: bytes stored beside a record
+  // the device refused are no attachment. A refusal takes the record back out
+  // of memory (the bytes stay, unreferenced and harmless) and rejects, so no
+  // picker ever says a file was added that reopening would not show.
+  try {
+    await storageSettled();
+  } catch (err) {
+    useStore.getState().removeAttachmentMeta(id);
+    throw err;
+  }
   return meta;
 }
 
+/**
+ * The record goes first and the bytes only once that has LANDED: deleting the
+ * bytes first left a failed write describing a file this device no longer had.
+ * Rejects when the record could not be written; the bytes are then kept, and
+ * so is the record on screen — it is still what storage holds.
+ */
 export async function removeAttachment(id: string): Promise<void> {
-  await deleteBlob(id);
+  const meta = useStore.getState().db.attachments.find((a) => a.id === id);
   useStore.getState().removeAttachmentMeta(id);
+  try {
+    await storageSettled();
+  } catch (err) {
+    if (meta) useStore.getState().addAttachmentMeta(meta);
+    throw err;
+  }
+  await deleteBlob(id);
 }
 
 /** Object URL for viewing/downloading; caller must revoke it when done. */

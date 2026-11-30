@@ -206,7 +206,7 @@ describe('a replacement door never installs what it has not checked', () => {
               req.onerror = () => reject(req.error);
               req.onsuccess = () => {
                 const dbh = req.result;
-                const get = dbh.transaction('attachments', 'readonly').objectStore('attachments').get('att-1');
+                const get = dbh.transaction('deviceFiles', 'readonly').objectStore('deviceFiles').get('att-1');
                 get.onsuccess = () => {
                   const row = get.result as { blob?: Blob } | undefined;
                   if (!row?.blob) return resolve(null);
@@ -230,6 +230,9 @@ describe('a replacement door never installs what it has not checked', () => {
       const wrap = (data: unknown, files: unknown) =>
         JSON.stringify({ app: 'practice-compass', schemaVersion: SCHEMA_VERSION, exportedAt: CLOCK.toISOString(), data, ...(files === undefined ? {} : { files }) });
       const db = v12Db();
+      // A record's size is its file's: where the 8-byte replacement below is installed, its record says 8.
+      const sizedTo = (d: ReturnType<typeof v12Db>, size: number) => ({ ...d, attachments: (d.attachments as { id: string }[]).map((x) => (x.id === 'att-1' ? { ...x, size } : x)) });
+      const db8 = sizedTo(db, 8);
       const validFile = { id: 'att-1', ownerId: FARSI_ITEM, mime: 'text/plain', name: 'score.txt', data: 'cmVwbGFjZWQ=' };
 
       const refused: { name: string; text: string; says: RegExp }[] = [
@@ -237,7 +240,7 @@ describe('a replacement door never installs what it has not checked', () => {
         { name: 'an entry is not an object', text: wrap(db, ['nope']), says: /not readable/ },
         { name: 'an entry has no id', text: wrap(db, [{ ...validFile, id: undefined }]), says: /no id/ },
         { name: 'an entry has an empty id', text: wrap(db, [{ ...validFile, id: '' }]), says: /no id/ },
-        { name: 'two entries share an id', text: wrap(db, [validFile, validFile]), says: /share the id/ },
+        { name: 'two entries share an id', text: wrap(db8, [validFile, validFile]), says: /share the id/ },
         { name: 'data is not a string', text: wrap(db, [{ ...validFile, data: 42 }]), says: /no readable data/ },
         { name: 'data is not valid base64', text: wrap(db, [{ ...validFile, data: 'not base64!!' }]), says: /corrupt/ },
         { name: 'bytes with no matching metadata', text: wrap(db, [{ ...validFile, id: 'orphan' }]), says: /belongs to nothing/ },
@@ -340,13 +343,13 @@ describe('a replacement door never installs what it has not checked', () => {
       expect(JSON.stringify((await readPersistedState(app) as { state: { db: unknown } }).state.db)).toBe(emptied);
 
       // A complete, non-empty set replaces honestly.
-      await importBackup(app, 'full.json', wrap(db, [validFile]));
+      await importBackup(app, 'full.json', wrap(db8, [validFile]));
       expect(await importOutcome(app)).toContain('Imported');
       await expect.poll(() => attachmentText()).toBe('replaced');
 
       // A LEGACY (schema ≤ 5) file entry names its owner as `itemId`; the same
       // v6 rule that migrates the metadata accepts it here.
-      await importBackup(app, 'legacy.json', wrap(db, [{ id: 'att-1', itemId: FARSI_ITEM, mime: 'text/plain', name: 'score.txt', data: 'bGVnYWN5' }]));
+      await importBackup(app, 'legacy.json', wrap(sizedTo(db, 6), [{ id: 'att-1', itemId: FARSI_ITEM, mime: 'text/plain', name: 'score.txt', data: 'bGVnYWN5' }]));
       expect(await importOutcome(app)).toContain('Imported');
       await expect.poll(() => attachmentText()).toBe('legacy');
 
@@ -385,7 +388,7 @@ describe('a replacement door never installs what it has not checked', () => {
       expect((await persistedDb(app)).items.find((i) => i.id === FARSI_ITEM)!.title).toBe('orphan bytes left behind');
 
       // Put the fixture's attachment back for what follows.
-      await importBackup(app, 'restore-attachment.json', wrap(db, [validFile]));
+      await importBackup(app, 'restore-attachment.json', wrap(db8, [validFile]));
       expect(await importOutcome(app)).toContain('Imported');
       await expect.poll(() => attachmentText()).toBe('replaced');
 

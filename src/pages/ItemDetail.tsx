@@ -1,7 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  attachmentPolicy,
   BLOCK_MODE_LABELS,
   FOCUS_LABELS,
   ITEM_STATUS_LABELS,
@@ -37,7 +36,8 @@ import {
 import { useStore } from '../store/useStore';
 import { getMaterial, instrumentName, itemBlocks, materialLabel } from '../store/lookups';
 import { defaultStartInput } from '../store/sessionHelpers';
-import { addAttachment, formatBytes, removeAttachment } from '../store/attachments';
+import { formatBytes, removeAttachment } from '../store/attachments';
+import { AddFilesNote, useAddFiles } from '../components/Attachments';
 import ItemForm from '../components/ItemForm';
 import { strandForKind, type ItemKind } from '../components/itemKinds';
 import { ItemAgenda } from '../components/LessonAgenda';
@@ -233,7 +233,8 @@ export default function ItemDetail() {
         <Stat value={item.timesPractised} label="Blocks" />
         <Stat value={formatMinutes(item.totalMinutes)} label="Total time" />
         <Stat value={relativeFromDateTime(item.lastPractisedAt, now)} label="Last practised" />
-        <Stat value={item.nextReviewDate ? relativeDay(item.nextReviewDate, now) : '—'} label="Next review" />
+        {/* When it comes back is answered ONCE, by Next practice below — a
+            second tile printing the same stored date read as two decisions. */}
       </div>
       <div className="tiny faint" style={{ marginTop: -6 }}>
         {(item.reviewMode ?? 'auto') === 'manual'
@@ -275,8 +276,6 @@ export default function ItemDetail() {
       <StudyIdeas item={item} />
 
       <MaterialSection item={item} />
-
-      <ItemFilesCrud itemId={item.id} />
 
       {trend.length > 0 && (
         <section className="stack-sm">
@@ -526,23 +525,28 @@ function PartsSection({ item, now }: { item: PracticeItem; now: Date }) {
 }
 
 /**
- * Everything that already belongs to this piece, in ONE place: the class video
- * and score from the lessons it is linked to, and its own attachments,
- * composed and deduplicated by `itemFiles` — nothing new is stored to show
- * them. Files stays below for add/remove; this section is what was previously
- * unreachable (lesson references) or split across two sections (attachments).
+ * Everything that belongs to this piece, in ONE place, empty or not: the class
+ * video and score from the lessons it is linked to, files chosen from a class,
+ * direct links and its own attachments — composed and deduplicated by
+ * `itemFiles`, nothing new stored to show them — and the three ways to add
+ * one: a link, one class file, or a small file kept on this device.
  */
 function MaterialSection({ item }: { item: PracticeItem }) {
   const db = useStore((s) => s.db);
-  const files = useMemo(() => itemFiles(db, item.id), [db, item.id]);
-  // The section stays reachable with no files at all: attaching a direct link
-  // is how a piece with nothing linked to it GETS material.
-  if (files.length === 0 && (item.references ?? []).length === 0 && !item.source) return null;
+  const count = useMemo(() => itemFiles(db, item.id).length, [db, item.id]);
   return (
-    <section className="stack-sm">
-      <div className="section-label">Material</div>
+    <section className="stack-sm" aria-labelledby="pc-material">
+      <div className="section-label" id="pc-material">
+        Material{count > 0 ? ` (${count})` : ''}
+      </div>
+      {count === 0 && (
+        <p className="tiny faint" style={{ margin: 0 }}>
+          <span dir="ltr">Nothing yet — add a link, choose a file from one of your classes, or add a small file.</span>
+        </p>
+      )}
       <ItemMaterial itemId={item.id} />
-      <ReferenceEditor itemId={item.id} />
+      <ReferenceEditor key={item.id} itemId={item.id} />
+      <ItemFilesCrud itemId={item.id} />
     </section>
   );
 }
@@ -561,48 +565,20 @@ function ItemFilesCrud({ itemId }: { itemId: string }) {
     [all, itemId],
   );
   const fileRef = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
-  const [sizeNote, setSizeNote] = useState<string | null>(null);
-
-  async function onFiles(e: React.ChangeEvent<HTMLInputElement>) {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
-    setBusy(true);
-    try {
-      for (const f of Array.from(files)) {
-        const policy = attachmentPolicy(f.size, f.type || '');
-        if (policy.level === 'block') {
-          setSizeNote(`“${f.name}” (${formatBytes(f.size)}) was not added: ${policy.message}`);
-          continue;
-        }
-        await addAttachment('item', itemId, f);
-        if (policy.level === 'warn') {
-          setSizeNote(`“${f.name}” is ${formatBytes(f.size)}. ${policy.message}`);
-        }
-      }
-    } finally {
-      setBusy(false);
-      if (fileRef.current) fileRef.current.value = '';
-    }
-  }
+  const { busy, note: sizeNote, setNote: setSizeNote, unsaved, onFiles, retry } = useAddFiles('item', itemId);
 
   return (
     <section className="stack-sm">
       <div className="row between">
-        <div className="section-label">Files</div>
-        <button className="btn btn-ghost btn-sm" onClick={() => fileRef.current?.click()} disabled={busy}>
+        <div className="tiny faint">
+          <span dir="ltr">Files kept on this device</span>
+        </div>
+        <button className="btn btn-ghost btn-sm" style={{ minHeight: 44 }} onClick={() => fileRef.current?.click()} disabled={busy}>
           <PlusIcon /> {busy ? 'Adding…' : 'Add file'}
         </button>
       </div>
       <input ref={fileRef} type="file" accept="application/pdf,image/*,audio/*" multiple hidden onChange={onFiles} />
-      {sizeNote && (
-        <div className="card card-quiet small" style={{ color: 'var(--tone-warn)' }}>
-          {sizeNote}{' '}
-          <button className="link tiny" style={{ background: 'none', border: 'none' }} onClick={() => setSizeNote(null)}>
-            OK
-          </button>
-        </div>
-      )}
+      <AddFilesNote note={sizeNote} unsaved={unsaved} retry={retry} dismiss={() => setSizeNote(null)} />
       {list.length > 0 && (
         <div className="card card-flush list">
           {list.map((a) => (
@@ -618,8 +594,13 @@ function ItemFilesCrud({ itemId }: { itemId: string }) {
               </div>
               <button
                 className="btn btn-ghost btn-sm btn-danger"
+                aria-label={`Remove ${a.name}`}
                 onClick={() => {
-                  if (confirm(`Remove "${a.name}"?`)) removeAttachment(a.id);
+                  // The record goes first; a write this device refuses keeps the file's bytes, and says so.
+                  if (confirm(`Remove "${a.name}"?`))
+                    removeAttachment(a.id).catch((err) =>
+                      setSizeNote(`“${a.name}” was not removed on this device — its file is kept. ${err instanceof Error ? err.message : ''}`.trim()),
+                    );
                 }}
               >
                 Remove
@@ -753,15 +734,21 @@ function ReviewOwnership({ item, now: polledNow }: { item: PracticeItem; now: Da
       <div className="card card-quiet stack-sm">
         <div className="small">
           <span dir="ltr">
+            {/* WHO owns the date — never the date again: Next practice above is its one answer. */}
             {mode === 'auto'
               ? item.nextReviewDate
                 ? item.nextReviewSource === 'auto'
-                  ? `The app manages this: next on ${item.nextReviewDate}.`
-                  : `You chose ${item.nextReviewDate}; it is protected until it comes due.`
+                  ? 'The app manages this date.'
+                  : item.nextReviewSource === 'user'
+                    ? 'You chose this date; it is protected until it comes due.'
+                    : 'Who set this date is not recorded, so it is kept and protected until it comes due.'
                 : 'The app manages this. Nothing is scheduled.'
               : mode === 'interval'
                 ? `Fixed cadence: every ${item.reviewIntervalDays ?? 7} days.`
                 : 'You set each date yourself.'}
+            {mode !== 'auto' && item.nextReviewDate && (item.nextReviewSource === 'user'
+              ? ' You chose this date.'
+              : !item.nextReviewSource ? ' Who set this date is not recorded.' : '')}
           </span>
         </div>
         {!engineOwnsDate && (
@@ -780,7 +767,7 @@ function ReviewOwnership({ item, now: polledNow }: { item: PracticeItem; now: Da
           <p className="tiny faint">
             <span dir="ltr">
               {item.nextReviewDate
-                ? `Keeps ${item.nextReviewDate} exactly as it is and lets the app manage it from there. It records no practice and calculates no new date — real practice from here decides what changes.`
+                ? 'Keeps the date exactly as it is and lets the app manage it from there. It records no practice and calculates no new date — real practice from here decides what changes.'
                 : `Hands scheduling to the app. Nothing is scheduled yet and nothing is invented; use “${item.nextReviewDate ? 'Change review date' : 'Schedule again'}” or Review today when you want a date.`}
             </span>
           </p>

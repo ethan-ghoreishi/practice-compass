@@ -256,6 +256,7 @@ export interface ImportPlan {
    * the row, its title and its notes untouched, only the path text rewritten.
    */
   repairedLessons: Lesson[];
+  repairedReferences: Record<ID, LessonRecording[]>;
   /** Existing items adopted by an explicit owner decision. */
   adoptedItems: PracticeItem[];
   /** Bound twins the owner chose to fold into their own lesson (`consolidateLesson`). */
@@ -924,6 +925,20 @@ export function planArchiveImport({ db, index, instrumentId, decisions = [], ver
     if (outcome.changed) repairedLessons.push(outcome.lesson);
   }
 
+  const repairedReferences: Record<ID, LessonRecording[]> = Object.create(null);
+  const ownedLessons = new Map([...boundLessons.values(), ...adoptedLessons].map((lesson) => [lesson.id, lesson]));
+  for (const item of db.items) {
+    if (item.instrumentId !== instrumentId || !item.references?.some((ref) => ref.lessonId && ownedLessons.has(ref.lessonId))) continue;
+    const references = item.references.map((ref) => {
+      const lesson = ref.lessonId && ownedLessons.get(ref.lessonId);
+      if (!lesson || !renames.size) return ref;
+      const to = followRenames(ref.path, renames);
+      if (!to || to === ref.path || !known.has(to)) return ref;
+      return { ...ref, path: to };
+    });
+    if (references.some((ref, i) => ref !== item.references![i])) repairedReferences[item.id] = references;
+  }
+
   // --- the graph to persist ------------------------------------------------
   // What the source still describes, PLUS what it has stopped describing,
   // flagged. New records above were minted from `index.pieces` alone, so a
@@ -1021,6 +1036,7 @@ export function planArchiveImport({ db, index, instrumentId, decisions = [], ver
     newLessons.length > 0 ||
     adoptedLessons.length > 0 ||
     adoptedItems.length > 0 ||
+    Object.keys(repairedReferences).length > 0 ||
     repairedLessons.length > 0 ||
     merges.length > 0 ||
     addedSuppressions.length > 0 ||
@@ -1037,6 +1053,7 @@ export function planArchiveImport({ db, index, instrumentId, decisions = [], ver
     newLessons,
     adoptedLessons: repairedAdopted,
     repairedLessons,
+    repairedReferences,
     adoptedItems,
     merges,
     questions,
@@ -1096,6 +1113,7 @@ export function applyArchiveImport(db: PracticeDB, plan: ImportPlan, decisions: 
     plan.newItems.length === 0 &&
     plan.newLessons.length === 0 &&
     plan.adoptedLessons.length === 0 &&
+    Object.keys(plan.repairedReferences).length === 0 &&
     plan.repairedLessons.length === 0 &&
     plan.adoptedItems.length === 0 &&
     plan.merges.length === 0 &&
@@ -1113,8 +1131,8 @@ export function applyArchiveImport(db: PracticeDB, plan: ImportPlan, decisions: 
   const items = db.items.map((item) => {
     const adopted = plan.adoptedItems.find((i) => i.id === item.id);
     const fields = fieldsByItem.get(item.id);
-    if (!adopted && !fields) return item;
-    const base = adopted ?? item;
+    const references = plan.repairedReferences[item.id];
+    const base = references ? { ...(adopted ?? item), references } : adopted ?? item;
     if (!fields) return base;
     return {
       ...base,

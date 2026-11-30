@@ -260,26 +260,55 @@ export function SaveStatus({ ack, current, onRetry, subject }: { ack?: Ack; curr
   );
 }
 
+/** The identity a ↑/↓ control carries: the row it moves and which way — never its name, which two rows can share. */
+// eslint-disable-next-line react-refresh/only-export-components -- the move controls' shared identity
+export const moveControl = (row: string, dir: -1 | 1) => `${row}:${dir}`;
+
+/**
+ * After a ↑/↓ move, keep focus on the control just used — found again by the
+ * row it moved (`data-move`, `row` being that row's identity AFTER the move),
+ * since the row re-renders elsewhere — or on its twin once this one disables
+ * at an end, so repeated moves by keyboard need no hunting.
+ */
+export function keepMoveFocus(row: string, dir: -1 | 1): void {
+  requestAnimationFrame(() => {
+    const find = (d: -1 | 1) => [...document.querySelectorAll<HTMLButtonElement>('button[data-move]')].find((b) => b.dataset.move === moveControl(row, d) && !b.disabled);
+    (find(dir) ?? find(dir === 1 ? -1 : 1))?.focus();
+  });
+}
+
 /**
  * Freed preview time, OFFERED after a removal and never applied on its own:
  * leaving it needs no tap; "Spread over the rest" and "Give to one…" are the
- * deliberate ways to hand it back (Plan and Routine previews alike). Only
- * entries that can still take a minute are offered — with none, the time just
- * stays unused and no dead button is shown. Choosing a recipient can be
- * cancelled, changing nothing.
+ * deliberate ways to hand it back (Plan and Routine previews alike). A named
+ * recipient takes all of it; with nothing that can take it, the time just
+ * stays unused and no dead button is shown. Choosing can be cancelled,
+ * changing nothing, and focus goes into the choice and back to "Give to one…".
  */
 export function FreedTime({
   minutes,
   recipients,
   onSpread,
   onGive,
+  returnFocus,
 }: {
   minutes: number;
   recipients: { index: number; title: string }[];
   onSpread?: () => void;
   onGive: (index: number) => void;
+  /** Where focus goes once the time is given and these controls are gone: the total that changed. */
+  returnFocus: React.RefObject<HTMLElement | null>;
 }) {
   const [choosing, setChoosing] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const spread = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    setChoosing(false);
+    requestAnimationFrame(() => opener.current?.focus());
+  };
+  // A choice that used up the freed time removes the control that held focus: never leave it on nothing.
+  const settle = (stay: React.RefObject<HTMLButtonElement | null>) =>
+    requestAnimationFrame(() => (stay.current?.isConnected ? stay.current : returnFocus.current)?.focus());
   if (minutes <= 0) return null;
   return (
     <div className="card card-quiet stack-sm" role="group" aria-label="Freed time">
@@ -289,35 +318,46 @@ export function FreedTime({
         </span>
       </div>
       {choosing ? (
-        <div className="stack-sm">
-          {recipients.map((r) => (
+        <div className="stack-sm" role="group" aria-label={`Give ${minutes} min to`}>
+          {recipients.map((r, i) => (
             <button
               key={r.index}
               type="button"
               className="btn btn-sm"
               style={{ minHeight: 44, justifyContent: 'flex-start' }}
               aria-label={`Give the freed minutes to ${r.title}`}
+              autoFocus={i === 0}
               onClick={() => {
-                setChoosing(false);
                 onGive(r.index);
+                setChoosing(false);
+                settle(opener);
               }}
             >
               <span dir="auto">{r.title}</span>
             </button>
           ))}
-          <button type="button" className="btn btn-ghost btn-sm" style={{ minHeight: 44 }} onClick={() => setChoosing(false)}>
+          <button type="button" className="btn btn-ghost btn-sm" style={{ minHeight: 44 }} onClick={close}>
             Cancel
           </button>
         </div>
       ) : recipients.length > 0 || onSpread ? (
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           {onSpread && (
-            <button type="button" className="btn btn-sm" style={{ minHeight: 44 }} onClick={onSpread}>
+            <button
+              ref={spread}
+              type="button"
+              className="btn btn-sm"
+              style={{ minHeight: 44 }}
+              onClick={() => {
+                onSpread();
+                settle(spread);
+              }}
+            >
               Spread over the rest
             </button>
           )}
           {recipients.length > 0 && (
-            <button type="button" className="btn btn-sm" style={{ minHeight: 44 }} onClick={() => setChoosing(true)}>
+            <button ref={opener} type="button" className="btn btn-sm" style={{ minHeight: 44 }} aria-expanded={false} onClick={() => setChoosing(true)}>
               Give to one…
             </button>
           )}

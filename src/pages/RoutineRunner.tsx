@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-  aggregateItemMinutes,
   describeFitDrop,
   fitRoutineToMinutes,
+  itemFiles,
   locateClock,
+  moveInPreview,
+  moveRunSegment,
   nextSignal,
   previewRoutine,
   previewRunSegments,
@@ -12,6 +14,7 @@ import {
   RESULT_LABELS,
   reuseFreedRoutineMinutes,
   routineRunTime,
+  routineSessionTime,
   runElapsedSeconds,
   runSegmentStates,
   segmentBoundaries,
@@ -22,20 +25,20 @@ import {
   type PracticeDB,
   type RoutinePreview,
   type RoutineSegment,
-  type RunSegment,
   type RunSegmentState,
 } from '../domain';
 import { useStore } from '../store/useStore';
 import { storageSettled } from '../store/idb';
 import { getItem } from '../store/lookups';
 import { formatClock } from '../components/format';
-import { FreedTime, OptionPills, SaveStatus, useAcknowledgedSaves } from '../components/ui';
+import { FreedTime, keepMoveFocus, moveControl, OptionPills, SaveStatus, useAcknowledgedSaves } from '../components/ui';
+import { SessionTime } from '../components/SessionTime';
 import ItemNotes from '../components/ItemNotes';
 import { CheckIcon, PauseIcon, PlayIcon } from '../components/icons';
 import { useScreenAwake } from '../components/useScreenAwake';
 import { playPracticeCue, usePracticeSound } from '../components/practiceCue';
 import TeacherQuestionCapture from '../components/TeacherQuestionCapture';
-import { Metronome, SoundNote } from './ActiveBlock';
+import { MaterialDuringPractice, Metronome, SoundNote } from './ActiveBlock';
 
 /** How long the "just arrived" cue stays visible after a segment boundary — long enough that glancing up a few seconds later still shows it, never a single-render flash. */
 const SEGMENT_ARRIVAL_WINDOW_SECONDS = 8;
@@ -65,6 +68,7 @@ export default function RoutineRunner() {
   const skipRoutineRun = useStore((s) => s.skipRoutineRun);
   const moveOnRoutineRun = useStore((s) => s.moveOnRoutineRun);
   const removeRoutineSegment = useStore((s) => s.removeRoutineSegment);
+  const moveRoutineSegment = useStore((s) => s.moveRoutineSegment);
   const finishRoutine = useStore((s) => s.finishRoutine);
   const persistAgain = useStore((s) => s.persistAgain);
   const claimRoutineSignal = useStore((s) => s.claimRoutineSignal);
@@ -76,7 +80,8 @@ export default function RoutineRunner() {
   // Snapshot of what was actually recorded, frozen at the moment of finishing
   // — the finished screen must show exactly what was saved, never a value
   // recomputed later against a clock that has since stopped advancing.
-  const [result, setResult] = useState<{ segs: RunSegment[]; elapsedSeconds: number; blockIds: ID[]; startedAt: string } | null>(null);
+  const [result, setResult] = useState<{ elapsedSeconds: number; blockIds: ID[]; startedAt: string } | null>(null);
+  const previewTotalRef = useRef<HTMLDivElement>(null);
   // Whether what Finish wrote has reached IndexedDB — "Saved" is said only
   // then. A failed write keeps the run's outcome in memory (no second credit)
   // and Try again writes it again.
@@ -190,9 +195,12 @@ export default function RoutineRunner() {
   }
 
   function finish() {
-    if (!isMine || result) return;
-    // The minutes are saved HERE, before Routine complete offers any capture.
-    setResult({ segs, elapsedSeconds, startedAt: activeRoutine?.startedAt ?? 'routine', blockIds: finishRoutine() });
+    if (!isMine || result || !activeRoutine) return;
+    // The minutes are saved HERE, before Routine complete offers any capture —
+    // judged at the TAP, and the screen reports that same instant, never the last render.
+    const at = new Date();
+    const { spentSeconds } = routineSessionTime(activeRoutine.segs, runElapsedSeconds(activeRoutine.accumulatedSeconds, activeRoutine.runningSince, activeRoutine.running, at));
+    setResult({ elapsedSeconds: spentSeconds, startedAt: activeRoutine.startedAt ?? 'routine', blockIds: finishRoutine(at) });
     acknowledge();
   }
 
@@ -222,16 +230,21 @@ export default function RoutineRunner() {
       : '/';
 
   if (result) {
-    const recorded = aggregateItemMinutes(result.segs, result.elapsedSeconds);
+    // What was SAVED, read back from the records — never re-derived from the segments.
+    const recorded = new Map(
+      result.blockIds.flatMap((id) => {
+        const b = db.blocks.find((x) => x.id === id);
+        return b ? [[b.practiceItemId, b.durationMinutes] as const] : [];
+      }),
+    );
     return (
       <div className="stack-lg" style={{ textAlign: 'center', paddingTop: 'var(--space-7)' }}>
         <div className="timer-ring" style={{ background: 'var(--tone-good-soft)' }}>
           <div style={{ display: 'grid', placeItems: 'center', gap: 6 }}>
             <CheckIcon width={48} height={48} style={{ color: 'var(--tone-good)' }} />
-            <div className="title-md">Routine complete</div>
+            <div className="title-md">{saved === 'saved' ? 'Routine complete' : 'Finishing routine'}</div>
           </div>
         </div>
-        {recorded.size > 0 && (
           <div className="tiny" role="status" style={{ color: saved === 'failed' ? 'var(--tone-alert)' : undefined }}>
             {saved === 'failed' ? (
               <>
@@ -253,10 +266,9 @@ export default function RoutineRunner() {
               </span>
             )}
           </div>
-        )}
         {recorded.size > 0 ? (
           <div className="card stack-sm" style={{ textAlign: 'left' }}>
-            <div className="section-label">Recorded</div>
+            <div className="section-label">{saved === 'saved' ? 'Recorded' : 'Waiting to save'}</div>
             {/* textAlign 'start' on the row itself: the card above pins a
                 physical 'left', so without this the row resolves a Farsi
                 item's direction but never carries it to the alignment —
@@ -276,13 +288,17 @@ export default function RoutineRunner() {
           </div>
         ) : (
           <p className="page-sub">
-            <span dir="ltr">Nothing was recorded — no item-bound segment was practised in this run.</span>
+            <span dir="ltr">Nothing was recorded from this run.</span>
           </p>
         )}
+        {/* Clock time is not recorded practice: said apart, from the same instant. */}
+        <p className="tiny faint" style={{ margin: 0 }}>
+          <span dir="ltr">{Math.floor(result.elapsedSeconds / 60)} min of session time</span>
+        </p>
         {/* A question typed as the run ended stays open, its words and controls intact. */}
         <TeacherQuestionCapture recover session={result.startedAt} />
-        {recorded.size > 0 && <RoutineCapture blockIds={result.blockIds} />}
-        <button className="btn btn-primary btn-lg" onClick={() => navigate(backTo)}>
+        {saved === 'saved' && recorded.size > 0 && <RoutineCapture blockIds={result.blockIds} />}
+        <button className="btn btn-primary btn-lg" disabled={saved !== 'saved'} onClick={() => navigate(backTo)}>
           {stage ? `Back to ${stage.code}` : 'Back'}
         </button>
       </div>
@@ -300,7 +316,8 @@ export default function RoutineRunner() {
               is an inline LTR isolate inside it. */}
           <div className="stack-sm" dir="auto" style={{ textAlign: 'start' }}>
             <h1 className="page-title">{routine.name}</h1>
-            <div className="tiny faint">
+            {/* Where focus lands once freed time is given: the total it changed. */}
+            <div className="tiny faint" ref={previewTotalRef} tabIndex={-1}>
               <span dir="ltr">
                 {chosen.length} segments · {chosenMinutes} min{shortOnTime ? ' · short on time' : ''}
                 {fitMinutes !== null ? ` · fitted to ${fitMinutes} min` : ''}
@@ -317,12 +334,17 @@ export default function RoutineRunner() {
           rowState={(i) => (edits.removed.includes(i) ? 'skipped' : 'pending')}
           onRemove={(i) => edit(removeFromPreview(edits, i))}
           removeLabel="Remove from this session"
+          canMove={(i, dir) => moveInPreview(edits, i, dir) !== edits}
+          onMove={(i, dir) => edit(moveInPreview(edits, i, dir))}
+          rowId={(i) => `p${i}`}
+          movedId={(i, dir) => `p${i + dir}`}
         />
         <FreedTime
           minutes={edits.freedMinutes}
           recipients={edits.segments.map((seg, i) => ({ index: i, title: segmentTitle(db, seg) })).filter((r) => !edits.removed.includes(r.index))}
           onSpread={chosen.length > 0 ? () => edit(reuseFreedRoutineMinutes(edits, 'spread')) : undefined}
           onGive={(i) => edit(reuseFreedRoutineMinutes(edits, i))}
+          returnFocus={previewTotalRef}
         />
         {chosen.length === 0 ? (
           <p className="small faint" style={{ textAlign: 'center' }}>
@@ -332,7 +354,8 @@ export default function RoutineRunner() {
         <button
           className="btn btn-primary btn-lg"
           disabled={chosen.length === 0}
-          onClick={fitMinutes === null && edits.removed.length === 0 ? begin : beginChosen}
+          // Untouched and unfitted, the preview IS the routine's run; any edit — a move included — starts exactly what is shown.
+          onClick={preview?.key === previewKey || fitMinutes !== null ? beginChosen : begin}
         >
           <PlayIcon /> Start
         </button>
@@ -349,6 +372,7 @@ export default function RoutineRunner() {
   if (!seg) return null;
   const states = runSegmentStates(authoredSegments, segs, elapsedSeconds);
   const time = routineRunTime(authoredSegments, segs, elapsedSeconds);
+  const session = routineSessionTime(segs, elapsedSeconds);
   const segTitle = segmentTitle(db, seg);
   const segTotalSeconds = segs[clock.segIndex]?.seconds ?? seg.minutes * 60;
   const deg = segTotalSeconds > 0 ? (clock.segElapsedSeconds / segTotalSeconds) * 360 : 0;
@@ -402,6 +426,7 @@ export default function RoutineRunner() {
           {seg.essential && <span className="tiny" style={{ color: 'var(--gold)' }}>essential</span>}
         </div>
       </div>
+      <SessionTime spentSeconds={session.spentSeconds} remainingSeconds={session.remainingSeconds} ended={session.ended} />
 
       {/* The segment's own label leads, so it and the item beneath it read as
           one block rather than pointing at opposite edges. */}
@@ -447,10 +472,11 @@ export default function RoutineRunner() {
             <PlayIcon /> Resume
           </button>
         )}
-        <button className="btn" onClick={moveOnRoutineRun} aria-label="Move on — keep the time practised">
+        {/* Each names the occurrence on screen: a tap after the clock passed it changes nothing. */}
+        <button className="btn" onClick={() => moveOnRoutineRun(segs[clock.segIndex]?.key)} aria-label="Move on — keep the time practised">
           Move on
         </button>
-        <button className="btn btn-ghost" onClick={skipRoutineRun} aria-label="Skip — log nothing for this segment">
+        <button className="btn btn-ghost" onClick={() => skipRoutineRun(segs[clock.segIndex]?.key)} aria-label="Skip — log nothing for this segment">
           Skip
         </button>
       </div>
@@ -461,6 +487,9 @@ export default function RoutineRunner() {
       <SoundNote state={sound} />
 
       <Metronome running={activeRoutine.running} />
+
+      {/* The bound item's own material, in the same closed disclosure as a block's. */}
+      {seg.itemId && getItem(db, seg.itemId) && itemFiles(db, seg.itemId).length > 0 && <MaterialDuringPractice key={seg.itemId} itemId={seg.itemId} />}
 
       <TeacherQuestionCapture instrumentId={captureInstrument} itemId={seg.itemId && getItem(db, seg.itemId) ? seg.itemId : undefined} session={activeRoutine.startedAt ?? 'routine'} />
 
@@ -475,8 +504,18 @@ export default function RoutineRunner() {
           db={db}
           segments={authoredSegments}
           rowState={(i) => states[i]}
-          onRemove={(i) => (states[i] === 'pending' ? removeRoutineSegment(i) : undefined)}
+          onRemove={(i) => {
+            const key = segs[i]?.key;
+            if (states[i] === 'pending' && key) removeRoutineSegment(key);
+          }}
           removeLabel="Remove from this run"
+          canMove={(i, dir) => moveRunSegment(authoredSegments, segs, i, dir, elapsedSeconds) !== null}
+          onMove={(i, dir) => {
+            const key = segs[i]?.key;
+            if (key) moveRoutineSegment(key, dir);
+          }}
+          rowId={(i) => segs[i]?.key ?? `r${i}`}
+          movedId={(i) => segs[i]?.key ?? `r${i}`}
         />
       </details>
 
@@ -515,6 +554,10 @@ function RunContents({
   rowState,
   onRemove,
   removeLabel,
+  canMove,
+  onMove,
+  rowId,
+  movedId,
 }: {
   db: PracticeDB;
   segments: RoutineSegment[];
@@ -522,6 +565,12 @@ function RunContents({
   rowState: (i: number) => RunSegmentState;
   onRemove: (i: number) => void;
   removeLabel: string;
+  /** Reorder: offered on rows that can still move (the preview's, or those the clock has not reached). */
+  canMove: (i: number, dir: -1 | 1) => boolean;
+  onMove: (i: number, dir: -1 | 1) => void;
+  /** Each row's identity for its ↑/↓ controls, and the identity the moved row has afterwards. */
+  rowId: (i: number) => string;
+  movedId: (i: number, dir: -1 | 1) => string;
 }) {
   return (
     <section className="stack-sm" aria-label={label ?? 'Run contents'}>
@@ -547,6 +596,27 @@ function RunContents({
                   </span>
                 </div>
               </div>
+              {(canMove(i, -1) || canMove(i, 1)) && (
+                <div className="row" style={{ gap: 2, flex: 'none' }}>
+                  {([-1, 1] as const).map((dir) => (
+                    <button
+                      key={dir}
+                      type="button"
+                      className="btn btn-ghost"
+                      style={{ minWidth: 44, minHeight: 44, padding: 0 }}
+                      disabled={!canMove(i, dir)}
+                      data-move={moveControl(rowId(i), dir)}
+                      onClick={() => {
+                        onMove(i, dir);
+                        keepMoveFocus(movedId(i, dir), dir);
+                      }}
+                      aria-label={`Move ${title} ${dir < 0 ? 'earlier' : 'later'}`}
+                    >
+                      {dir < 0 ? '↑' : '↓'}
+                    </button>
+                  ))}
+                </div>
+              )}
               {state === 'pending' && (
                 <button
                   type="button"

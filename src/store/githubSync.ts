@@ -1,11 +1,12 @@
 import { create } from 'zustand';
 import { decideReplacement, hashState, shortHash } from '../domain';
-import { buildFullBackup, buildFullBackupWithRev, getDeviceName, importFullBackup, unfinishedPracticeLabels } from './backup';
-import { loadPreSyncArchive, loadPreSyncArchiveMeta, savePreSyncArchive, type PreSyncArchiveMeta } from './idb';
+import { archiveRestoreProblem, buildFullBackupWithRev, getDeviceName, importFullBackup, replacementRefusal, unfinishedPracticeLabels } from './backup';
+import { probeCurrent, readPreSyncArchive, savePreSyncArchive, type PreSyncArchiveMeta } from './idb';
 import { makeGitHubRemote } from './gitRemote';
 import {
   resolveSyncConflict,
   runSync,
+  type ComparedSides,
   type LocalSnapshot,
   type RemoteSideMeta,
   type SnapshotFile,
@@ -62,6 +63,7 @@ export interface SyncStatus {
   conflict?: { local: ConflictSide; remote: ConflictSide | null; reason: string };
   /** A pre-sync archive exists and can be restored. */
   archiveAvailable: boolean;
+  archiveProblem?: string;
   archiveMeta?: PreSyncArchiveMeta | null;
 }
 
@@ -79,8 +81,8 @@ function setStatus(patch: Partial<SyncStatus>) {
 
 /** Refresh the archive flag (called on init and after archive writes). */
 export async function refreshArchiveStatus(): Promise<void> {
-  const meta = await loadPreSyncArchiveMeta();
-  setStatus({ archiveAvailable: !!meta, archiveMeta: meta });
+  const archive = await readPreSyncArchive();
+  setStatus({ archiveAvailable: !!archive, archiveMeta: archive?.meta, archiveProblem: archive ? archiveRestoreProblem(archive.backupText) : undefined });
 }
 
 // ---- Config + bookkeeping (localStorage, per device) ------------------------
@@ -125,6 +127,7 @@ function loadBook(): SyncBook {
         lastSyncedHash: parsed.lastSyncedHash ?? null,
         lastRemoteCommit: parsed.lastRemoteCommit ?? null,
         lastSyncAt: parsed.lastSyncAt ?? null,
+        lastSyncedKey: parsed.lastSyncedKey ?? null,
       };
     }
   } catch {
@@ -134,11 +137,7 @@ function loadBook(): SyncBook {
 }
 
 function saveBook(book: SyncBook): void {
-  try {
-    localStorage.setItem(BOOK_KEY, JSON.stringify(book));
-  } catch {
-    /* ignore */
-  }
+  localStorage.setItem(BOOK_KEY, JSON.stringify(book));
 }
 
 // ---- Ports ------------------------------------------------------------------
@@ -149,35 +148,18 @@ interface BackupShape {
   [k: string]: unknown;
 }
 
-/**
- * The local revision the running sync's comparison was made against. An
- * inbound snapshot is only safe to install over the database it was compared
- * with: between this snapshot and the install sit the remote fetch and the
- * pre-sync archive, and a block started AND FINISHED in that window is in
- * NEITHER the archive nor the incoming copy, with no unfinished session left
- * for the presence guard to see. Module scope is safe for the same reason
- * `running` and `pendingDeferral` are — exactly one sync runs at a time, and
- * `buildLocalSnapshot` always precedes `applySnapshot` in both engine paths.
- *
- * It comes back FROM the snapshot rather than being read here: reading the
- * store after awaiting the backup would pair the captured database with a
- * revision bumped while its attachment blobs were still being read, and that
- * pair is the whole guard.
- */
-let syncBaselineRev: number | null = null;
-
 async function buildLocalSnapshot(): Promise<LocalSnapshot> {
-  const { text, rev } = await buildFullBackupWithRev();
+  const { text, rev, missing } = await buildFullBackupWithRev(new Date(), 'sync');
   const backup = JSON.parse(text) as BackupShape;
   const files = backup.files;
   backup.files = [];
-  syncBaselineRev = rev;
   return {
     stateText: JSON.stringify(backup),
     files,
     hash: await hashState(backup.data ?? {}),
     rev,
     deviceName: getDeviceName(),
+    missing,
   };
 }
 
@@ -200,25 +182,36 @@ function makePorts(cfg: SyncConfig, intent: 'automatic' | 'deliberate'): SyncPor
     remote: makeGitHubRemote(cfg),
     local: {
       buildSnapshot: buildLocalSnapshot,
-      applySnapshot: async (stateText, files) => {
+      current: async (snapshot) => {
+        await probeCurrent();
+        return useStore.getState().rev === snapshot.rev;
+      },
+      applySnapshot: async (stateText, files, rev) => {
         const backup = JSON.parse(stateText) as BackupShape;
         backup.files = files;
         // Deliberately NOT read inside `importFullBackup`: a manual Import or
         // an archive restore has no earlier decision point than its own call,
         // and a stale baseline left over from a sync run would make it refuse
         // for no reason.
-        const result = await importFullBackup(JSON.stringify(backup), intent, syncBaselineRev ?? undefined);
+        const result = await importFullBackup(JSON.stringify(backup), intent, rev);
         if (!result.ok) {
           if (result.deferred) pendingDeferral = result.error;
           throw new Error(result.error);
         }
       },
-      archivePreSync: async (reason) => {
-        const backupText = await buildFullBackup();
-        await savePreSyncArchive(
-          { savedAt: new Date().toISOString(), reason, deviceName: getDeviceName() || undefined },
-          backupText,
-        );
+      archivePreSync: async (reason, snapshot) => {
+        const backupText = JSON.stringify({ ...JSON.parse(snapshot.stateText), files: snapshot.files });
+        const missing = snapshot.missing ?? [];
+        try {
+          await savePreSyncArchive(
+            { savedAt: new Date().toISOString(), reason, deviceName: getDeviceName() || undefined, ...(missing.length ? { missing } : {}) },
+            backupText, snapshot.rev,
+          );
+        } catch (error) {
+          const refusal = replacementRefusal(intent, snapshot.rev);
+          if (refusal?.deferred) pendingDeferral = refusal.error;
+          throw error;
+        }
         await refreshArchiveStatus();
       },
     },
@@ -231,19 +224,11 @@ function makePorts(cfg: SyncConfig, intent: 'automatic' | 'deliberate'): SyncPor
 
 let running = false;
 
-/**
- * A sync request that arrives while one is already running is REMEMBERED, not
- * dropped. `running` used to make such a request a silent no-op, which turned
- * the ONE quiet-period retry a mid-sync revision bump schedules into nothing at
- * all: a run lasting past those 30 seconds swallowed the retry and then deferred
- * for that very revision, leaving sync waiting for a condition nothing was
- * watching. Remembering the request closes it at the root, for every trigger
- * (open, quiet period, back online, deferral cleared) rather than for the one
- * counterexample. It cannot spin: the flag is cleared at the top of each
- * iteration, so another lap needs a genuinely new request that arrived during
- * the previous one.
- */
+// A request arriving during sync or conflict resolution earns a fresh comparison.
 let rerunWanted = false;
+
+/** The two copies the conflict on screen was shown against — resolving it acts only on exactly those. */
+let shownConflict: ComparedSides | null = null;
 
 function conflictSideOfLocal(local: LocalSnapshot): ConflictSide {
   return { deviceName: local.deviceName || 'this device', rev: local.rev, hash: local.hash };
@@ -270,12 +255,13 @@ async function applyOutcome(outcome: Awaited<ReturnType<typeof runSync>>): Promi
     case 'pulled':
       setStatus({
         phase: 'synced',
-        message: `Brought the GitHub copy${outcome.remote.deviceName ? ` (from “${outcome.remote.deviceName}”)` : ''} onto this device. The previous copy is archived and restorable below.`,
+        message: `Brought the GitHub copy${outcome.remote.deviceName ? ` (from “${outcome.remote.deviceName}”)` : ''} onto this device. The previous copy is archived below.`,
         lastSyncAt: at,
         conflict: undefined,
       });
       break;
     case 'conflict':
+      shownConflict = outcome.compared;
       setStatus({
         phase: 'conflict',
         message: outcome.reason,
@@ -285,7 +271,7 @@ async function applyOutcome(outcome: Awaited<ReturnType<typeof runSync>>): Promi
     case 'error':
       // A run stopped by unfinished practice is WAITING, not broken.
       if (pendingDeferral) setStatus({ phase: 'deferred', message: pendingDeferral, conflict: undefined });
-      else setStatus({ phase: 'error', message: outcome.message });
+      else setStatus({ phase: 'error', message: outcome.rerun ? 'The copies kept changing. Sync again when ready.' : outcome.message, conflict: undefined });
       break;
   }
   const local = useStore.getState();
@@ -307,10 +293,12 @@ export async function syncNow(): Promise<void> {
     return;
   }
   running = true;
+  let compareAgain = false;
   try {
     do {
       // Cleared BEFORE the run, so only a request that arrives during this lap
       // earns another one.
+      if (rerunWanted) compareAgain = false;
       rerunWanted = false;
       // Defer QUIETLY while practice is unfinished — running or paused, fresh or
       // stale, ordinary or routine. A pull would replace this device's database
@@ -332,8 +320,10 @@ export async function syncNow(): Promise<void> {
       }
       pendingDeferral = null;
       setStatus({ phase: 'syncing', message: 'Syncing…', conflict: undefined });
-      await applyOutcome(await runSync(makePorts(cfg, 'automatic')));
-    } while (rerunWanted);
+      const outcome = await runSync(makePorts(cfg, 'automatic'));
+      compareAgain = outcome.kind === 'error' && !!outcome.rerun && !compareAgain;
+      if (!compareAgain) await applyOutcome(outcome);
+    } while (rerunWanted || compareAgain);
   } finally {
     running = false;
   }
@@ -341,13 +331,17 @@ export async function syncNow(): Promise<void> {
 
 export async function resolveConflict(keep: 'local' | 'remote'): Promise<void> {
   const cfg = getSyncConfig();
-  if (!cfg || running) return;
+  if (!cfg || running || !shownConflict) return;
+  const compared = shownConflict;
   running = true;
   // Keep-remote is DELIBERATE: it never defers, it refuses out loud.
   pendingDeferral = null;
   setStatus({ phase: 'syncing', message: keep === 'local' ? 'Keeping this device’s copy…' : 'Archiving this copy, then taking GitHub’s…' });
   try {
-    await applyOutcome(await resolveSyncConflict(makePorts(cfg, 'deliberate'), keep));
+    shownConflict = null;
+    const outcome = await resolveSyncConflict(makePorts(cfg, 'deliberate'), keep, compared);
+    if (outcome.kind === 'error' && outcome.rerun) rerunWanted = true;
+    else await applyOutcome(outcome);
   } finally {
     running = false;
   }
@@ -361,7 +355,7 @@ export async function resolveConflict(keep: 'local' | 'remote'): Promise<void> {
 
 /** Restore the pre-sync archive (the copy preserved before the last replace). */
 export async function restorePreSyncArchive(): Promise<{ ok: boolean; error?: string }> {
-  const text = await loadPreSyncArchive();
+  const text = (await readPreSyncArchive())?.backupText;
   if (!text) return { ok: false, error: 'No archived copy exists.' };
   const result = await importFullBackup(text);
   if (!result.ok) return { ok: false, error: result.error };

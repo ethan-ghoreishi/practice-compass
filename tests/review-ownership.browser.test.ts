@@ -81,7 +81,9 @@ describe('handing a review date back to the app', () => {
       const panel = await page.locator('main').innerText();
       expect(panel).toContain('You set each date yourself.');
       // The explanation never calls the retained date a fresh calculation.
-      expect(panel).toContain('Keeps 2027-02-10 exactly as it is');
+      expect(panel).toContain('Keeps the date exactly as it is');
+      // ONE answer to "when": the whole page shows the date once, under Next practice.
+      expect(panel.split('2027-02-10').length - 1).toBe(1);
       expect(panel).toContain('calculates no new date');
       expect(panel).not.toMatch(/new date has been calculated|recalculated for you/i);
 
@@ -90,7 +92,8 @@ describe('handing a review date back to the app', () => {
       const after = await facts(app, FARSI_ITEM);
       // THE DATE IS KEPT; only who manages it changed. Nothing else moved.
       expect(after).toEqual({ ...before, reviewMode: 'auto', nextReviewSource: 'auto' });
-      expect(await page.locator('main').innerText()).toContain('The app manages this: next on 2027-02-10.');
+      const transferred = await page.locator('main').innerText();
+      expect([transferred.includes('The app manages this date.'), transferred.split('2027-02-10').length - 1]).toEqual([true, 1]);
       // Repeated transfer is a no-op: the control is simply no longer offered.
       expect(await transferButton(page).count()).toBe(0);
 
@@ -178,11 +181,13 @@ describe('handing a review date back to the app', () => {
       await page.getByLabel('Next review date').fill('2027-04-01');
       await page.getByRole('button', { name: 'Save date' }).click();
       await page.getByRole('button', { name: 'Edit', exact: true }).click();
+      await page.getByRole('button', { name: 'Practice preferences (optional)' }).click();
       await page.getByRole('group', { name: 'Reminder mode' }).getByRole('button', { name: 'Manual' }).click();
       await page.getByRole('button', { name: 'Save changes' }).click();
       await reload(app);
       expect((await facts(app, ROWLESS)).reviewMode).toBe('manual');
       await page.getByRole('button', { name: 'Edit', exact: true }).click();
+      await page.getByRole('button', { name: 'Practice preferences (optional)' }).click();
       await page.getByRole('group', { name: 'Reminder mode' }).getByRole('button', { name: 'Auto', exact: true }).click();
       await page.getByRole('button', { name: 'Save changes' }).click();
       await reload(app);
@@ -341,6 +346,116 @@ describe('handing a review date back to the app', () => {
       await page.getByRole('button', { name: 'Save date' }).click();
       await reload(app);
       expect((await facts(app, ROWLESS)).nextReviewDate).toBe('2027-09-09');
+
+      // --- 8. ONE next-practice answer; a TYPE-ONLY change takes no date ----
+      // The item page answers "when does it come back" once: no second tile
+      // repeats the stored date beside Next practice.
+      await page.getByRole('region', { name: 'Next practice' }).getByText('2027-09-09', { exact: false }).waitFor();
+      expect(await page.locator('.grid-stats').innerText()).not.toContain('Next review');
+      // …and nowhere else on the page either: Review scheduling says who, not when.
+      const once = await page.locator('main').innerText();
+      expect([once.split('2027-09-09').length - 1, once.includes('You chose this date; it is protected until it comes due.')]).toEqual([1, true]);
+      // At close, changing only the review TYPE keeps the engine's date the
+      // engine's: after reopening, its provenance is unchanged.
+      const autoBefore = await facts(app, AUTO_DUE);
+      expect(autoBefore.nextReviewSource).not.toBe('user');
+      await goTo(app, `/items/${AUTO_DUE}`);
+      await page.getByRole('button', { name: 'Start a block' }).click();
+      await page.getByRole('button', { name: 'Finish' }).click();
+      await page.getByRole('button', { name: 'Same', exact: true }).click();
+      await page.getByRole('button', { name: 'Change', exact: true }).click();
+      await page.getByRole('group', { name: 'Review type' }).getByRole('button', { name: 'Repair', exact: true }).click();
+      const shownDate = await page.getByLabel('Next review date').inputValue();
+      await page.getByRole('button', { name: 'Save block' }).click();
+      await page.getByRole('navigation', { name: 'Primary' }).waitFor();
+      await reload(app);
+      const autoAfter = await facts(app, AUTO_DUE);
+      expect([autoAfter.nextReviewDate, autoAfter.nextReviewSource === 'user']).toEqual([shownDate || undefined, false]);
+
+      await goTo(app, `/items/${AUTO_DUE}`);
+      await page.getByRole('button', { name: 'Start a block' }).click();
+      await page.getByRole('button', { name: 'Finish' }).click();
+      await page.getByRole('button', { name: 'Same', exact: true }).click();
+      await page.getByRole('button', { name: 'Change', exact: true }).click();
+      const editor = page.getByLabel('Next review date');
+      const existingDate = await editor.inputValue();
+      await editor.fill('2027-12-15');
+      await editor.fill(existingDate);
+      await page.getByText('The date you chose.', { exact: false }).first().waitFor();
+      await page.getByRole('button', { name: 'Save block' }).click();
+      await page.getByRole('navigation', { name: 'Primary' }).waitFor();
+      await reload(app);
+      expect(await facts(app, AUTO_DUE)).toMatchObject({ nextReviewDate: existingDate, nextReviewSource: 'user' });
+
+      // --- 9. A date WITHOUT a recorded owner stays uncertain -------------
+      // An automatic-mode item holding a date nobody recorded the source of
+      // is never "You chose" and never "the app manages": it says the source
+      // is unknown, keeps the date protected, and offers the transfer.
+      const now9 = await persistedDb(app);
+      await importBackup(
+        app,
+        'unknown-owner.json',
+        JSON.stringify({
+          app: 'practice-compass',
+          schemaVersion: now9.schemaVersion,
+          exportedAt: CLOCK.toISOString(),
+          data: {
+            ...now9,
+            attachments: [],
+            items: now9.items.map((i) => {
+              if (i.id === FARSI_ITEM) return { ...i, reviewMode: 'interval', nextReviewSource: 'user' };
+              if (i.id === ROWLESS) {
+                const older = { ...i, reviewMode: 'manual', nextReviewDate: '2027-01-22' };
+                delete older.nextReviewSource;
+                return older;
+              }
+              if (i.id !== 'i-english') return i;
+              const rest: Record<string, unknown> = { ...i, reviewMode: 'auto' };
+              delete rest.nextReviewSource;
+              return rest;
+            }),
+          },
+          files: [],
+        }),
+      );
+      expect(await importOutcome(app)).toContain('Imported');
+      await reload(app);
+      await goTo(app, '/items/i-english');
+      await page.getByText('Who set this date is not recorded, so it is kept and protected until it comes due.', { exact: true }).waitFor();
+      await transferButton(page).waitFor();
+      const unknown = await page.locator('main').innerText();
+      expect([unknown.includes('You chose'), unknown.includes('The app manages this date.'), unknown.split('2027-01-20').length - 1]).toEqual([false, false, 1]);
+      expect((await facts(app, 'i-english')).nextReviewSource).toBeUndefined();
+
+      // --- 10. …and EVERY CLOSE EXPLANATION keeps it uncertain -------------
+      // Working, focused and Keep fresh, whole: the date stands in both, and
+      // neither summary calls it the musician's own. Saved, it is still
+      // nobody's on record.
+      await goTo(app, '/items/' + FARSI_ITEM);
+      await page.getByText(/Fixed cadence: every .* You chose this date/).waitFor();
+      await goTo(app, '/items/' + ROWLESS);
+      await page.getByText(/You set each date yourself.*Who set this date is not recorded/).waitFor();
+      await goTo(app, '/items/i-english');
+      const unknownBefore = await facts(app, 'i-english');
+      await page.getByRole('button', { name: 'Start a block' }).click();
+      await page.getByRole('button', { name: 'Finish' }).click();
+      await page.getByRole('button', { name: 'Same', exact: true }).click();
+      await page.getByRole('button', { name: 'Change status, focus, effort and return' }).click();
+      const comesBack = page.getByRole('group', { name: 'Comes back as' });
+      await comesBack.getByRole('button', { name: 'Working on this', exact: true }).click();
+      const unknownLine = 'Its date stands — who set it is not recorded, so it is kept';
+      await page.getByRole('button', { name: 'Change', exact: true }).click();
+      await page.getByText(`${unknownLine} — the next practice comes from your work on it.`, { exact: false }).waitFor();
+      expect((await page.locator('main').innerText()).includes('Your own date')).toBe(false);
+      await comesBack.getByRole('button', { name: 'Keep fresh', exact: true }).click();
+      await page.getByRole('group', { name: 'What this block covered' }).getByRole('button', { name: 'Whole-item check', exact: true }).click();
+      await page.getByText(`${unknownLine} — extra practice doesn’t move it.`, { exact: false }).waitFor();
+      expect((await page.locator('main').innerText()).includes('Your own date')).toBe(false);
+      await page.getByRole('button', { name: 'Save block' }).click();
+      await page.getByRole('navigation', { name: 'Primary' }).waitFor();
+      await reload(app);
+      const unknownAfter = await facts(app, 'i-english');
+      expect([unknownAfter.nextReviewDate, unknownAfter.nextReviewSource, unknownAfter.openRows]).toEqual([unknownBefore.nextReviewDate, undefined, unknownBefore.openRows]);
 
       expect(app.pageErrors.map((e) => e.message)).toEqual([]);
     } finally {

@@ -1827,7 +1827,16 @@ describe('renames reach every consumer exactly', () => {
     // --- THE OWNER LOGS THE EXACT CONTINUATIONS -----------------------------
     const LOG1 = [...LOG0, ...[1, 2, 3].map((n) => `${S1}/ضبط-کلاس-${n}.mp4,${S1}/نمونه-${n}.mp4,t`)];
     const v2 = index(renamedFiles, LOG1, [`session-57-02-02-2027/نت-ضربی-تازه-آزمون.pdf`]);
-    const logged = run(unlogged.next, v2);
+    // Only the pin chosen from this archive class follows its verified rename.
+    const pins = ['L-1', undefined, 'another-class'].map((lessonId, i) => ({
+      ...AUTHORED[0], id: 'pin-' + i, path: `${S1}/ضبط-کلاس-3.mp4`, lessonId,
+    }));
+    const withPins = { ...unlogged.next, items: unlogged.next.items.map((item) =>
+      item.id === rang.id ? { ...item, references: pins } : item) };
+    const logged = run(withPins, v2);
+    expect(logged.next.items.find((item) => item.id === rang.id)?.references).toEqual([
+      { ...pins[0], path: renamedFiles[2] }, pins[1], pins[2],
+    ]);
     // Moved, not gone: the old rows drop out; nothing is listed twice.
     const rows2 = s1Rows(logged.next);
     for (const n of [1, 2, 3]) expect(rows2[`${S1}/ضبط-کلاس-${n}.mp4`]).toBeUndefined();

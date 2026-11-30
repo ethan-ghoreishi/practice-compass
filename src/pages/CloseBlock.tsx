@@ -32,6 +32,7 @@ import {
   type ReviewType,
 } from '../domain';
 import { sessionElapsedSeconds, useStore } from '../store/useStore';
+import { storageSettled } from '../store/idb';
 import { getItem, instrumentName, itemBlocks } from '../store/lookups';
 import { Field, OptionPills, RatingInput } from '../components/ui';
 import { CheckIcon, PlayIcon } from '../components/icons';
@@ -63,6 +64,7 @@ const RESULT_BUTTON_LIST: { value: BlockResult; label: string }[] = [
 export default function CloseBlock() {
   const db = useStore((s) => s.db);
   const active = useStore((s) => s.active);
+  const [closing, setClosing] = useState<{ key: string; failed: boolean } | null>(null);
   const closeSession = useStore((s) => s.closeSession);
   const cancelSession = useStore((s) => s.cancelSession);
   const resumeSession = useStore((s) => s.resumeSession);
@@ -189,7 +191,7 @@ export default function CloseBlock() {
       reviewType: override.reviewType ?? base?.reviewType ?? 'retention',
       // The rationale explains the DATE. Once the owner sets their own, quoting
       // the engine's reason would explain a number it did not choose.
-      rationale: base && dueDate === base.dueDate ? base.rationale : 'The date you chose.',
+      rationale: override.dueDate !== undefined ? 'The date you chose.' : base!.rationale,
     };
   }, [item, result, now, params, override, scope, intent]);
 
@@ -261,6 +263,22 @@ export default function CloseBlock() {
     if (item && intent && !reviewOverrideSurvivesResultChange(item, now, params, { scope: next, intent })) setOverride(null);
   }
 
+  function acknowledgeClose(key: string) {
+    setClosing({ key, failed: false });
+    void storageSettled().then(() => {
+      dropCloseDraft(key);
+      navigate(useStore.getState().activePlan ? '/plan' : '/');
+    }, () => setClosing({ key, failed: true }));
+  }
+
+  if (closing) return (
+    <div className="stack">
+      <h1 className="page-title">Closing practice</h1>
+      <p role="status">{closing.failed ? 'This block has not been saved on this device. Try again to keep the result and its minutes.' : 'Saving…'}</p>
+      {closing.failed && <button className="btn btn-primary" onClick={() => { useStore.getState().persistAgain(); acknowledgeClose(closing.key); }}>Try again</button>}
+    </div>
+  );
+
   if (!active || !item) {
     return (
       <div className="stack" style={{ textAlign: 'center', paddingTop: 'var(--space-6)' }}>
@@ -318,6 +336,7 @@ export default function CloseBlock() {
     if (effortPick !== null) itemEdits.difficulty = effortPick;
     if (intentPick !== null) itemEdits.returnIntent = intentPick;
 
+    keepDraft();
     closeSession({
       result: finalResult,
       scope,
@@ -339,13 +358,10 @@ export default function CloseBlock() {
           ? { text: teacherQText.trim(), lessonId: questionLesson?.id }
           : undefined,
     });
-    dropCloseDraft(draftKey);
-    // If a Session Plan is running, return to it (closeSession advanced it).
-    navigate(useStore.getState().activePlan ? '/plan' : '/');
+    acknowledgeClose(draftKey);
   }
 
-  /** Back to practising THIS block: what is typed here waits for its Finish. */
-  function practiseMore() {
+  function keepDraft() {
     holdCloseDraft({
       key: draftKey,
       result,
@@ -362,6 +378,10 @@ export default function CloseBlock() {
       scope,
       intentPick,
     });
+  }
+
+  function practiseMore() {
+    keepDraft();
     resumeSession();
     navigate('/active');
   }
@@ -513,7 +533,8 @@ export default function CloseBlock() {
         </div>
         {showItemControls && (
           <>
-            <Field label="Status">
+            {/* Readiness NOW and how soon it RETURNS are different questions — said so. */}
+            <Field label="How ready it is now (status)">
               <OptionPills
                 ariaLabel="Status after this block"
                 value={shownStatus}
@@ -539,7 +560,7 @@ export default function CloseBlock() {
             <Field label={RATING_LABELS.difficulty}>
               <RatingInput name={RATING_LABELS.difficulty} value={shownEffort} onChange={setEffortPick} />
             </Field>
-            <Field label="Comes back as">
+            <Field label="How soon it comes back">
               <OptionPills ariaLabel="Comes back as" value={shownIntent} onChange={setIntentPick} options={INTENT_OPTIONS} />
             </Field>
           </>
@@ -566,7 +587,14 @@ export default function CloseBlock() {
             {showReviewControls ? 'Done' : 'Change'}
           </button>
         </div>
-        {showReviewControls && (
+        {showReviewControls && !result && (
+          // No result yet means no plan: nothing here may look chosen — no
+          // date, no type — until a result gives the decision something to stand on.
+          <p className="tiny faint" style={{ margin: 0 }}>
+            <span dir="ltr">Pick how it went first — then you can change when it comes back, its type, or say it should not come back.</span>
+          </p>
+        )}
+        {showReviewControls && !!result && (
           <>
             <div className="row between">
               <div className="small">Should this come back?</div>
@@ -584,17 +612,20 @@ export default function CloseBlock() {
                     onChange={(e) => setOverride((o) => ({ ...o, dueDate: e.target.value }))}
                   />
                 </Field>
-                <Field label="Review type">
-                  <OptionPills
-                    ariaLabel="Review type"
-                    value={review?.reviewType ?? override?.reviewType ?? 'retention'}
-                    onChange={(v) => setOverride((o) => ({ ...o, reviewType: v }))}
-                    options={(Object.keys(REVIEW_TYPE_LABELS) as ReviewType[]).map((v) => ({
-                      value: v,
-                      label: REVIEW_TYPE_LABELS[v],
-                    }))}
-                  />
-                </Field>
+                {/* A type is shown chosen only beside a date that will be saved. */}
+                {review && (
+                  <Field label="Review type">
+                    <OptionPills
+                      ariaLabel="Review type"
+                      value={review.reviewType}
+                      onChange={(v) => setOverride((o) => ({ ...o, reviewType: v }))}
+                      options={(Object.keys(REVIEW_TYPE_LABELS) as ReviewType[]).map((v) => ({
+                        value: v,
+                        label: REVIEW_TYPE_LABELS[v],
+                      }))}
+                    />
+                  </Field>
+                )}
                 {/* Explained in place: leaving would lose everything typed above. */}
                 <details className="disclosure">
                   <summary className="small">Why this date?</summary>

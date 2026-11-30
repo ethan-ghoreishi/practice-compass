@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
-import { clearBlobs, deleteBlob, idbStorage, storageSettled, storageWasEmpty } from './idb';
+import { deleteBlob, idbStorage, installCommitting, storageSettled, storageWasEmpty } from './idb';
 import { dropNoteDraft, heldNoteDrafts, holdNoteDraft, notesHydrated, notesLanded, notesWritten } from './notesDrafts';
 import { withRevision } from './revision';
 import { primePracticeSound } from '../components/practiceCue';
@@ -24,6 +24,17 @@ import {
   retargetEntriesForItemInstrument,
   retargetEntry as retargetAgendaEntry,
   completePlanSegment,
+  discardPlanBlock,
+  hasDirectReference,
+  classFileChoices,
+  newReferenceRefusal,
+  movePlanRunSegment as movePlanRunSegmentPure,
+  moveRunSegment,
+  ownedPlanSegment,
+  planSegmentIndex,
+  hydratePlanRun,
+  withRunKeys,
+  type PlanBlockOrigin,
   planSegmentStartable,
   captureTargetProblem,
   openQuestionCapture,
@@ -71,6 +82,7 @@ import {
   itemOwnedAttachments,
   retargetRoutineInstrument,
   runElapsedSeconds,
+  locateClock,
   segmentBoundaries,
   skipCurrentSegment,
   toRunSegments,
@@ -202,6 +214,8 @@ export interface ActiveSession {
   note?: string;
   /** Count of boundaries already announced (practiceSignal.ts). Absent reads as zero — see nextSignal. */
   signalledThrough?: number;
+  /** The plan occurrence this block was BEGUN for — set by Begin only; an ordinary start has none. */
+  plan?: PlanBlockOrigin;
 }
 
 export function sessionElapsedSeconds(s: ActiveSession, now: Date = new Date()): number {
@@ -269,6 +283,8 @@ export interface StartSessionInput {
   focus: FocusArea;
   constraint?: string;
   targetMinutes: number;
+  /** Only Begin passes this: the run and row the block is for. */
+  plan?: PlanBlockOrigin;
 }
 
 export interface CloseSessionInput {
@@ -384,16 +400,25 @@ interface StoreState {
    */
   startPlan: (plan: SessionPlan, acceptedKey?: string) => 'empty' | 'short' | 'partial' | null;
   /** Start a real block seeded from the current segment (→ /active → /close). Returns the live check it ran. */
-  beginPlanSegment: () => PlanStartCheck | null;
-  /** Skip a pending segment — the current one by default — recording nothing; other targets keep their minutes. */
-  skipPlanSegment: (index?: number) => void;
+  /** `key` names the row the screen showed; another row now at the pointer is refused (`stale`), never begun. */
+  beginPlanSegment: (key?: string) => PlanStartCheck | null;
+  /**
+   * Skip a pending row — the one named by `key`, the current one by default —
+   * recording nothing; other targets keep their minutes. A row whose block is
+   * open is never skipped here (its clock is still recording against it):
+   * that block is resolved with `skipPlanBlockUnsaved`, Discard or Finish.
+   */
+  skipPlanSegment: (key?: string) => void;
+  /** Move a pending row (by key) one pending place earlier or later; the row an open block was begun for never moves. */
+  movePlanRunSegment: (key: string, dir: -1 | 1) => void;
   /** Skip the plan segment whose block is open right now WITHOUT saving it: the block is discarded and the segment skipped. */
   skipPlanBlockUnsaved: () => void;
   /** End the running plan (clears it). */
   endPlan: () => void;
 
   // Attachments (metadata; blobs live in IndexedDB via src/store/idb.ts)
-  addAttachmentMeta: (meta: AttachmentMeta) => void;
+  /** False, and nothing added, when its owner (item or lesson) is gone. */
+  addAttachmentMeta: (meta: AttachmentMeta) => boolean;
   removeAttachmentMeta: (id: ID) => void;
 
   // Instruments
@@ -418,7 +443,7 @@ interface StoreState {
       durationLabel?: string;
       notes?: string;
     },
-  ) => ID;
+  ) => ID | { refusal: string };
   removeLessonRecording: (lessonId: ID, recordingId: ID) => void;
   unlinkItemFromLesson: (lessonId: ID, itemId: ID) => void;
 
@@ -508,7 +533,13 @@ interface StoreState {
    */
   commitSetarSetup: (input: { context: SetupContext; selections: SetupSelection[]; now?: Date }) => string | null;
   /** Attach a direct NAS reference to an item — no artificial lesson needed. */
-  addItemReference: (itemId: ID, ref: { title: string; path: string; kind?: LessonFileKind; notes?: string }) => void;
+  /**
+   * Attach a direct reference to an item. Refuses (returning why, writing
+   * nothing) a malformed, non-web or credential-bearing new link, a path that
+   * leaves the media base, and a file the item already has.
+   */
+  /** The new reference's id, or why nothing was added. `lessonId` is the class a chosen file came from. */
+  addItemReference: (itemId: ID, ref: { title: string; path: string; kind?: LessonFileKind; date?: ISODate; lessonId?: ID; notes?: string }) => { id: ID } | { refusal: string };
   /** Remove a direct item reference. Never touches the file it points at. */
   removeItemReference: (itemId: ID, refId: ID) => void;
 
@@ -670,15 +701,18 @@ interface StoreState {
   startRoutineRun: (routineId: ID, shortOnTime: boolean, authoredSegments: RoutineSegment[]) => void;
   pauseRoutineRun: () => void;
   resumeRoutineRun: () => void;
-  /** MOVE ON: end the current segment now, keeping the time practised in it. */
-  moveOnRoutineRun: () => void;
-  /** SKIP: end the current segment now and record nothing for it, however long it ran. */
-  skipRoutineRun: () => void;
-  /** Remove a segment the run has not reached yet; records nothing, changes no other segment. */
-  removeRoutineSegment: (index: number) => void;
+  /** MOVE ON: end the current segment now, keeping the time practised in it. `key` is the occurrence the screen showed: once the clock has passed it, nothing happens. */
+  moveOnRoutineRun: (key?: string) => void;
+  /** SKIP: end the current segment now and record nothing for it, however long it ran. `key` as for Move on. */
+  skipRoutineRun: (key?: string) => void;
+  /** Remove an occurrence (by key) the run has not reached yet; records nothing, changes no other segment. */
+  removeRoutineSegment: (key: string) => void;
+  /** Move an occurrence the clock has not reached (by key) one place earlier or later — its frozen entry and effective time together. */
+  moveRoutineSegment: (key: string, dir: -1 | 1) => void;
   /** Turn the active run into real practice blocks — at most one per distinct bound item, carrying its actual elapsed running time — then clear it. */
   /** Saves the run; returns the ids of the blocks it created, for Routine complete's capture. */
-  finishRoutine: () => ID[];
+  /** The blocks saved, judged at `now` (the tap) — the same instant a completion screen reports. */
+  finishRoutine: (now?: Date) => ID[];
   /**
    * Routine complete's capture: a result and one line per recorded item,
    * written onto that run's own blocks. Returns a refusal, or null.
@@ -690,7 +724,7 @@ interface StoreState {
   // Data management
   exportDB: () => PracticeDB;
   importDB: (raw: unknown) => void;
-  resetDemo: () => void;
+  resetDemo: (db?: PracticeDB) => void;
   clearAll: () => void;
 }
 
@@ -718,6 +752,38 @@ function identityRefusal(db: PracticeDB): string | null {
  * right after it is this write's own acknowledgement.
  */
 const jsonStorage = createJSONStorage(() => idbStorage)!;
+
+/**
+ * Delete attachment bytes only once the write that dropped their records has
+ * LANDED — called right after that `set()`, so `storageSettled()` is its own
+ * write. A failed write keeps the bytes the on-disk records still describe.
+ */
+/**
+ * The open block goes away UNSAVED — discarded, or its item deleted or gone:
+ * a plan row it was begun for keeps its clock time once (spent, never
+ * recorded) and stays pending. The one place every such release goes through.
+ */
+function releaseBlock(s: Pick<StoreState, 'active' | 'activePlan'>): Pick<StoreState, 'active' | 'activePlan'> {
+  const index = ownedPlanSegment(s.activePlan, s.active);
+  return index >= 0 && s.active && s.activePlan
+    ? { active: null, activePlan: discardPlanBlock(s.activePlan, index, sessionElapsedSeconds(s.active)) }
+    : { active: null, activePlan: s.activePlan };
+}
+
+/** The occurrence the routine clock is in right now, unless the screen named another (a late tap after a boundary). */
+function shownRoutineIndex(run: ActiveRoutine, elapsedSeconds: number, key?: string): number {
+  const clock = locateClock(run.segs, elapsedSeconds);
+  if (clock.finished) return -1;
+  return key === undefined || run.segs[clock.segIndex]?.key === key ? clock.segIndex : -1;
+}
+
+function deleteBlobsOnceLanded(ids: ID[]): void {
+  if (ids.length === 0) return;
+  void storageSettled().then(
+    () => Promise.all(ids.map((id) => deleteBlob(id).catch(() => undefined))),
+    () => undefined,
+  );
+}
 const landingStorage: typeof jsonStorage = {
   ...jsonStorage,
   setItem: (name, value) => {
@@ -779,16 +845,21 @@ export const useStore = create<StoreState>()(
             budgetMinutes: plan.budgetMinutes,
             startedAt: nowISO(),
             pointer: 0,
-            segments: plan.segments.map((seg) => ({ ...seg, status: 'pending' as const })),
+            segments: plan.segments.map((seg, i) => ({ ...seg, status: 'pending' as const, key: `s${i}` })),
           },
         });
         return null;
       },
 
-      beginPlanSegment: () => {
+      beginPlanSegment: (key) => {
         const { activePlan, db, active, activeRoutine } = get();
         if (!activePlan) return null;
         const seg = activePlan.segments[activePlan.pointer];
+        // Begin acts on the row the screen showed, never on whatever now sits at the pointer.
+        if (key !== undefined && seg?.key !== key) return { ok: false, reason: 'stale' };
+        // A block already open for THIS row is resumed, never restarted or
+        // replaced: the caller opens it (another view's Begin lands here too).
+        if (ownedPlanSegment(activePlan, active) === activePlan.pointer) return { ok: false, reason: 'busy' };
         // Revalidated LIVE against the same pure check a test can reach, never
         // trusted from the plan: an item can be deleted, moved to another
         // instrument or become a whole work (a larger class floor) between
@@ -811,21 +882,36 @@ export const useStore = create<StoreState>()(
           mode: seg.mode,
           focus: seg.focus,
           targetMinutes: seg.minutes,
+          plan: seg.key ? { runStartedAt: activePlan.startedAt, segmentKey: seg.key } : undefined,
         });
         return check;
       },
 
-      skipPlanSegment: (index) =>
-        set((s) => (s.activePlan ? { activePlan: skipPlanSegmentRun(s.activePlan, index) } : {})),
+      skipPlanSegment: (key) => {
+        const { activePlan, active } = get();
+        if (!activePlan) return;
+        const index = planSegmentIndex(activePlan, key);
+        if (index < 0 || ownedPlanSegment(activePlan, active) === index) return;
+        set({ activePlan: skipPlanSegmentRun(activePlan, index) });
+      },
+
+      movePlanRunSegment: (key, dir) => {
+        const { activePlan, active } = get();
+        if (!activePlan) return;
+        const index = planSegmentIndex(activePlan, key);
+        const next = movePlanRunSegmentPure(activePlan, index, dir, ownedPlanSegment(activePlan, active));
+        if (next !== activePlan) set({ activePlan: next });
+      },
 
       skipPlanBlockUnsaved: () => {
         const { active, activePlan } = get();
         if (!active || !activePlan) return;
-        const seg = activePlan.segments[activePlan.pointer];
-        // Only the block that IS the current segment; anything else practised
-        // off-plan is resolved through its own Finish or Discard.
-        if (!seg || seg.itemId !== active.itemId || seg.status !== 'pending') return;
-        set({ active: null, activePlan: skipPlanSegmentRun(activePlan) });
+        // Only the block BEGUN for a row of this run; anything else practised
+        // off-plan is resolved through its own Finish or Discard. Its clock
+        // time counts once as time spent; nothing is recorded.
+        const index = ownedPlanSegment(activePlan, active);
+        if (index < 0) return;
+        set({ active: null, activePlan: skipPlanSegmentRun(discardPlanBlock(activePlan, index, sessionElapsedSeconds(active)), index) });
       },
 
       endPlan: () => set({ activePlan: null }),
@@ -833,7 +919,11 @@ export const useStore = create<StoreState>()(
       setSessionInstrument: (sessionInstrumentId) => set({ sessionInstrumentId }),
 
       addAttachmentMeta: (meta) => {
+        const { db } = get();
+        const owners = meta.ownerType === 'lesson' ? db.lessons : db.items;
+        if (!owners.some((o) => o.id === meta.ownerId)) return false;
         set((s) => ({ db: { ...s.db, attachments: [...s.db.attachments, meta] } }));
+        return true;
       },
       removeAttachmentMeta: (id) => {
         set((s) => ({ db: { ...s.db, attachments: s.db.attachments.filter((a) => a.id !== id) } }));
@@ -903,7 +993,6 @@ export const useStore = create<StoreState>()(
         // ownerId alone is not a lesson id — an item can share it — so only
         // an attachment whose ownerType is ALSO 'lesson' is this lesson's own.
         const owned = get().db.attachments.filter((a) => a.ownerType === 'lesson' && a.ownerId === id);
-        for (const a of owned) void deleteBlob(a.id);
         set((s) => ({
           db: {
             ...s.db,
@@ -927,6 +1016,8 @@ export const useStore = create<StoreState>()(
               : s.db.archiveSources,
           },
         }));
+        // Bytes go only once the record that named them is gone on disk.
+        deleteBlobsOnceLanded(owned.map((a) => a.id));
       },
 
       linkItemToLesson: (lessonId, itemId) => {
@@ -967,6 +1058,9 @@ export const useStore = create<StoreState>()(
       },
 
       addLessonRecording: (lessonId, input) => {
+        if (!get().db.lessons.some((l) => l.id === lessonId)) return { refusal: 'That class is gone.' };
+        const refusal = newReferenceRefusal(input.path);
+        if (refusal) return { refusal };
         const now = new Date();
         const rec: LessonRecording = {
           id: newId(),
@@ -1208,7 +1302,6 @@ export const useStore = create<StoreState>()(
         // ownerId alone is not an item id — a lesson can share it — so only
         // an attachment owned by THIS item (ownerType 'item' too) is deleted.
         const owned = itemOwnedAttachments(get().db.attachments, id);
-        for (const a of owned) void deleteBlob(a.id);
         const now = new Date();
         const itemSource = get().db.items.find((i) => i.id === id)?.source;
         set((s) => ({
@@ -1242,8 +1335,11 @@ export const useStore = create<StoreState>()(
                 })
               : s.db.archiveSources,
           },
-          active: s.active?.itemId === id ? null : s.active,
+          // A block open on it goes too — through the one release, so a plan
+          // row it was begun for keeps the clock time it already ran.
+          ...(s.active?.itemId === id ? releaseBlock(s) : {}),
         }));
+        deleteBlobsOnceLanded(owned.map((a) => a.id));
       },
 
       linkReference: (pathwayId, refId, itemId) => {
@@ -1509,7 +1605,20 @@ export const useStore = create<StoreState>()(
       },
 
       addItemReference: (itemId, ref) => {
+        const refusal = newReferenceRefusal(ref.path);
+        if (refusal) return { refusal };
+        const item = get().db.items.find((i) => i.id === itemId);
+        if (!item) return { refusal: 'That practice item is gone.' };
+        if (ref.lessonId) {
+          const group = classFileChoices(get().db, itemId).find((g) => g.lessonId === ref.lessonId);
+          const offered = group?.files.find((file) => file.path === ref.path);
+          if (!offered) return { refusal: 'That file is no longer offered by this class.' };
+          if (offered.pinned) return { refusal: 'That file is already in this item’s material.' };
+        } else if (hasDirectReference(item, ref.path)) {
+          return { refusal: 'That file is already in this item’s material.' };
+        }
         const now = new Date();
+        const id = newId();
         set((s) => ({
           db: {
             ...s.db,
@@ -1521,10 +1630,12 @@ export const useStore = create<StoreState>()(
                       references: [
                         ...(i.references ?? []),
                         {
-                          id: newId(),
+                          id,
                           title: ref.title.trim() || ref.path,
                           path: ref.path.trim(),
                           kind: ref.kind ?? 'video',
+                          ...(ref.date ? { date: ref.date } : {}),
+                          ...(ref.lessonId ? { lessonId: ref.lessonId } : {}),
                           notes: ref.notes?.trim() || undefined,
                           createdAt: nowISO(now),
                         },
@@ -1536,6 +1647,7 @@ export const useStore = create<StoreState>()(
             ),
           },
         }));
+        return { id };
       },
 
       removeItemReference: (itemId, refId) => {
@@ -1734,8 +1846,9 @@ export const useStore = create<StoreState>()(
         // here, so this one guard is what keeps only one practice clock
         // ticking at a time. The caller must resolve the existing one first
         // (finish/discard/resume it) — same rule startRoutineRun applies in
-        // the other direction.
-        if (active || activeRoutine) return;
+        // the other direction. Nor in the instant an install is committing a
+        // replacement database: that start would belong to the copy going away.
+        if (active || activeRoutine || installCommitting()) return;
         const now = new Date();
         set({
           active: {
@@ -1787,7 +1900,11 @@ export const useStore = create<StoreState>()(
         return true;
       },
 
-      cancelSession: () => set({ active: null }),
+      cancelSession: () => {
+        // A discarded block begun for a plan row: its clock time counts once
+        // as time spent, nothing is recorded, and the row stays pending.
+        set(releaseBlock(get()));
+      },
 
       closeSession: (input) => {
         const now = input.now ?? new Date();
@@ -1795,7 +1912,7 @@ export const useStore = create<StoreState>()(
         if (!active) return;
         const item = db.items.find((i) => i.id === active.itemId);
         if (!item) {
-          set({ active: null });
+          set(releaseBlock(get()));
           return;
         }
 
@@ -1910,10 +2027,14 @@ export const useStore = create<StoreState>()(
           );
         }
 
-        // If a Session Plan is running and this block closed its current
-        // segment's item, mark that segment done and advance. The plain flow
-        // (no active plan) is byte-identical to before.
-        const nextPlan = activePlan ? completePlanSegment(activePlan, item.id, block.durationMinutes) : activePlan;
+        // Only a block BEGUN for a row of the running plan completes that very
+        // row (by its key, wherever it now sits) and moves the plan on, with
+        // the saved minutes AND the measured clock seconds kept apart. An
+        // ordinary start of the same item, a block begun for an ended run or
+        // an older untagged block is ordinary practice: saved, never credited.
+        const owned = ownedPlanSegment(activePlan, active);
+        const nextPlan =
+          activePlan && owned >= 0 ? completePlanSegment(activePlan, owned, block.durationMinutes, sessionElapsedSeconds(active, now)) : activePlan;
 
         set({
           db: {
@@ -2345,7 +2466,7 @@ export const useStore = create<StoreState>()(
         // still navigates, so the owner lands on the clock that is actually
         // running and resolves it — the same deterministic way out every other
         // page gives them.
-        if (activeRoutine) return;
+        if (activeRoutine || installCommitting()) return;
         const at = nowISO();
         set({
           activeRoutine: {
@@ -2391,28 +2512,41 @@ export const useStore = create<StoreState>()(
       // finishRoutine() directly, bypassing the component's result snapshot
       // and leaving the screen blank once activeRoutine was cleared out from
       // under it.
-      moveOnRoutineRun: () => {
+      moveOnRoutineRun: (key) => {
         const { activeRoutine } = get();
         if (!activeRoutine) return;
         const elapsedSeconds = runElapsedSeconds(activeRoutine.accumulatedSeconds, activeRoutine.runningSince, activeRoutine.running, new Date());
+        if (shownRoutineIndex(activeRoutine, elapsedSeconds, key) < 0) return;
         const segs = skipCurrentSegment(activeRoutine.segs, elapsedSeconds);
         const signalledThrough = acknowledgeThrough(activeRoutine.signalledThrough, elapsedSeconds, segmentBoundaries(segs));
         set({ activeRoutine: { ...activeRoutine, segs, signalledThrough } });
       },
 
-      removeRoutineSegment: (index) => {
+      moveRoutineSegment: (key, dir) => {
         const { activeRoutine } = get();
         if (!activeRoutine) return;
         const elapsedSeconds = runElapsedSeconds(activeRoutine.accumulatedSeconds, activeRoutine.runningSince, activeRoutine.running, new Date());
+        const index = activeRoutine.segs.findIndex((s) => s.key === key);
+        const moved = index < 0 ? null : moveRunSegment(activeRoutine.authoredSegments, activeRoutine.segs, index, dir, elapsedSeconds);
+        if (moved) set({ activeRoutine: { ...activeRoutine, authoredSegments: moved.authored, segs: moved.segs } });
+      },
+
+      removeRoutineSegment: (key) => {
+        const { activeRoutine } = get();
+        if (!activeRoutine) return;
+        const elapsedSeconds = runElapsedSeconds(activeRoutine.accumulatedSeconds, activeRoutine.runningSince, activeRoutine.running, new Date());
+        const index = activeRoutine.segs.findIndex((x) => x.key === key);
+        if (index < 0) return;
         const segs = removePendingSegment(activeRoutine.segs, index, elapsedSeconds);
         if (segs === activeRoutine.segs) return;
         set({ activeRoutine: { ...activeRoutine, segs } });
       },
 
-      skipRoutineRun: () => {
+      skipRoutineRun: (key) => {
         const { activeRoutine } = get();
         if (!activeRoutine) return;
         const elapsedSeconds = runElapsedSeconds(activeRoutine.accumulatedSeconds, activeRoutine.runningSince, activeRoutine.running, new Date());
+        if (shownRoutineIndex(activeRoutine, elapsedSeconds, key) < 0) return;
         const segs = skipSegmentUnpractised(activeRoutine.segs, elapsedSeconds);
         // Skip clamps the boundary onto elapsed itself — acknowledge it silently
         // (never nextSignal's announcing path), or the very next render would
@@ -2430,10 +2564,9 @@ export const useStore = create<StoreState>()(
         return true;
       },
 
-      finishRoutine: () => {
+      finishRoutine: (now = new Date()) => {
         const { activeRoutine, db } = get();
         if (!activeRoutine) return [];
-        const now = new Date();
         const elapsedSeconds = runElapsedSeconds(activeRoutine.accumulatedSeconds, activeRoutine.runningSince, activeRoutine.running, now);
         const outcome = applyRoutineRun(activeRoutine.segs, elapsedSeconds, db.items, groupBlocksByItem(db.blocks), now);
         const updatedById = new Map(outcome.items.map((i) => [i.id, i]));
@@ -2474,13 +2607,15 @@ export const useStore = create<StoreState>()(
         set((s) => installDatabase({ db: validateDB(raw), sessionInstrumentId: s.sessionInstrumentId }));
       },
 
-      resetDemo: () => {
-        void clearBlobs();
-        set((s) => installDatabase({ db: createSeedDB(), sessionInstrumentId: s.sessionInstrumentId }));
+      // Deliberate erasure's IN-MEMORY half. Settings erases through
+      // `eraseAllData` (backup.ts), which commits the emptied envelope, clears
+      // every byte and fences older windows in ONE transaction and then calls
+      // these — so no write from any window can fall between records and bytes.
+      resetDemo: (db = createSeedDB()) => {
+        set((s) => installDatabase({ db, sessionInstrumentId: s.sessionInstrumentId }));
       },
 
       clearAll: () => {
-        void clearBlobs();
         set((s) => installDatabase({ db: emptyDB(), sessionInstrumentId: s.sessionInstrumentId }));
       },
     })),
@@ -2577,6 +2712,11 @@ export const useStore = create<StoreState>()(
         const run = validateUnfinishedRun(p);
         if (run) throw new Error(run);
         const merged = { ...current, ...p, db };
+        // An older persisted run gets its occurrence keys once, the same way
+        // Start gives them; a block already open then keeps its practice but
+        // no plan tag a key minted here could match (`hydratePlanRun`).
+        Object.assign(merged, hydratePlanRun(merged.activePlan, merged.active));
+        if (merged.activeRoutine) merged.activeRoutine = { ...merged.activeRoutine, segs: withRunKeys(merged.activeRoutine.segs) };
         // The start/resume guards keep active/activeRoutine from BOTH being
         // set going forward, but a device that persisted a dual-running
         // state before those guards existed reaches this merge unchecked —

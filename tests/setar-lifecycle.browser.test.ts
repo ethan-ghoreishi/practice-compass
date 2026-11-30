@@ -86,7 +86,13 @@ const corpusIndex = (): SourceIndex =>
 function class41Pair(): PracticeDB {
   const base = seed();
   const imported = applyArchiveImport(base, planArchiveImport({ db: base, index: corpusIndex(), instrumentId: SETAR, now: new Date('2026-10-28T09:00:00Z') }));
-  return { ...imported, lessons: [...imported.lessons, { ...(OWNER.manualLesson as Lesson) }], lessonAgenda: OWNER.agenda.map((e) => ({ ...e }) as LessonAgendaEntry) };
+  // A file an item CHOSE from the archive's class 41 — the twin a Combine folds away — records that class.
+  const twin = imported.lessons.find((l) => l.source?.sessionN === 41)!;
+  const chooser = imported.items.find((i) => i.instrumentId === SETAR)!;
+  const items = imported.items.map((i) =>
+    i.id === chooser.id ? { ...i, references: [{ id: 'ref-chosen-41', title: 'Chosen from class 41', path: 'session-41/class.mp4', kind: 'video' as const, lessonId: twin.id, createdAt: '2026-10-28T09:00:00.000Z' }] } : i,
+  );
+  return { ...imported, items, lessons: [...imported.lessons, { ...(OWNER.manualLesson as Lesson) }], lessonAgenda: OWNER.agenda.map((e) => ({ ...e }) as LessonAgendaEntry) };
 }
 
 /** Refresh through the real control, waiting for the preview to be on screen. */
@@ -144,6 +150,8 @@ describe('the Setar lesson lifecycle, rendered', () => {
         await persistedUntil(app, (s) => lessonsNumbered((s.state as { db: Db }).db, 41).map((l) => `${l.id}:${l.source?.sessionN}`).join(), (v) => v === `${C41.manualId}:41`);
         const after = await db(app);
         expect(after.lessonAgenda.filter((e) => e.lessonId === C41.manualId).map((e) => e.id).sort(), engine).toEqual([...C41.preparations, ...C41.questions].sort());
+        // A file chosen from the folded twin now names the class that survives — never a class that is gone.
+        expect(after.items.flatMap((i) => i.references ?? []).filter((r) => r.id === 'ref-chosen-41').map((r) => r.lessonId), engine).toEqual([C41.manualId]);
 
         // …and shows the surviving class with the archive's composed recording.
         await goTo(app, '/lessons');
@@ -237,11 +245,20 @@ describe('the Setar lesson lifecycle, rendered', () => {
           // --- 6. The material goes into the ordinary folder; the scanner publishes
           publishSourceIndex(remote, withSession42, 'source-index-commit-42');
           await refresh(app);
-          // Refresh says what needs the owner, grouped by the one thing to do.
-          await page.getByText(/A piece the archive does not know yet \(3 · class 40, 41, 42\)/).waitFor();
-          await page.getByText(/A file type the archive does not index \(2 · class 39, 42\)/).waitFor();
-          await page.getByText(/A class roster to confirm \(2 · class 40, 42\)/).waitFor();
-          await page.getByRole('button', { name: 'Show 8 needing attention' }).click();
+          // Refresh says what needs the owner, ONE line per class naming each
+          // decision it holds, and the installed Mac action that answers them.
+          const MAC = 'Answer in Setar classes on the Mac (Applications or Spotlight): it opens at this class’s questions and shows what each answer changes before anything is written.';
+          const SAVE = 'Save it as .mp4, .pdf or .jpg in the same folder; nothing else is needed.';
+          await page.getByText(/^Class 39 — /).waitFor();
+          expect(await page.getByText(/^Class \d+ — /).allInnerTexts(), label).toEqual([
+            `Class 39 — a filename the archive cannot read; a file type the archive does not index. Rename it to <role>-<piece>.<ext> with the maintenance tool (rename). ${SAVE}`,
+            `Class 40 — a piece the archive does not know yet; a class roster to confirm. ${MAC}`,
+            `Class 41 — a piece the archive does not know yet. ${MAC}`,
+            `Class 42 — a class roster to confirm; a file type the archive does not index; a piece the archive does not know yet. ${MAC} ${SAVE}`,
+          ]);
+          // The file-by-file notes wait behind Technical details, on demand.
+          await page.locator('summary', { hasText: 'Technical details' }).click();
+          await page.getByText('Needing attention, file by file (8)').waitFor();
           await page.getByText(`${S42}/نمونه-قطعه-ناشناخته.mp4`).waitFor();
           // The match proposal: link to the class planned in Compass.
           await page.getByText('Is this the class you planned in Compass?').first().waitFor();
@@ -357,7 +374,7 @@ describe('the Setar lesson lifecycle, rendered', () => {
               req.onerror = () => reject(req.error);
               req.onsuccess = () => {
                 const h = req.result;
-                const get = h.transaction('attachments', 'readonly').objectStore('attachments').get('att-mine');
+                const get = h.transaction('deviceFiles', 'readonly').objectStore('deviceFiles').get('att-mine');
                 get.onsuccess = () => {
                   const row = get.result as { blob?: Blob } | undefined;
                   if (!row?.blob) return (h.close(), resolve(null));

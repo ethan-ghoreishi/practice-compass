@@ -174,6 +174,29 @@ export interface ReviewDecision {
  * Protection is about a FUTURE date only. Once a date is due, it is the
  * review — and the engine takes over again, whoever chose it.
  */
+/**
+ * WHO a pending date belongs to, in the musician's words — the one answer every
+ * close explanation and next-practice note gives. A date with no recorded
+ * source stays unknown: never "yours", never "the app's".
+ */
+export function reviewDateOwner(item: PracticeItem): 'your date' | 'fixed cadence' | 'set by the app' | 'an older date' {
+  const mode = item.reviewMode ?? 'auto';
+  if (item.nextReviewSource === 'user') return 'your date';
+  if (mode === 'interval' && item.nextReviewSource === 'auto') return 'fixed cadence';
+  if (item.nextReviewSource === 'auto') return 'set by the app';
+  return 'an older date';
+}
+
+/** Why a protected future date stands, said by who owns it. */
+function protectedDateStands(item: PracticeItem): string {
+  const owner = reviewDateOwner(item);
+  return owner === 'your date'
+    ? 'Your own date for this item stands'
+    : owner === 'fixed cadence'
+      ? 'Its fixed-cadence date stands'
+      : owner === 'set by the app' ? 'The date set by the app stands' : 'Its date stands — who set it is not recorded, so it is kept';
+}
+
 export function isProtectedPendingDate(item: PracticeItem, now: Date): boolean {
   const existing = item.nextReviewDate;
   if (!existing || existing <= todayISODate(now)) return false;
@@ -300,13 +323,13 @@ export function decideReview(args: {
 
   // 2. The owner sets this item's dates by hand.
   if (mode === 'manual') {
-    return keep('You choose this item’s dates — the existing one stands.');
+    return keep(item.nextReviewDate ? protectedDateStands(item) + '.' : 'You choose this item’s dates. No date is scheduled.');
   }
 
   // W. Working on this: short useful returns, spacing state never touched.
   if (intent === 'working') {
     if (isProtectedPendingDate(item, now)) {
-      return keep('Your own date for this item stands — the next practice comes from your work on it.');
+      return keep(`${protectedDateStands(item)} — the next practice comes from your work on it.`);
     }
     if (mode === 'interval') {
       const interval = clamp(Math.round(item.reviewIntervalDays ?? DEFAULT_REVIEW_INTERVAL_DAYS), 1, 365);
@@ -338,7 +361,7 @@ export function decideReview(args: {
     if (result !== 'worse' || isProtectedPendingDate(item, now)) {
       return keep(
         isProtectedPendingDate(item, now)
-          ? 'Your own date for this item stands — extra practice doesn’t move it.'
+          ? `${protectedDateStands(item)} — extra practice doesn’t move it.`
           : 'Not due yet — today counts as extra practice and the date stands.',
       );
     }

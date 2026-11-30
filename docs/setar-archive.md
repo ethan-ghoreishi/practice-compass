@@ -115,9 +115,10 @@ verifies).
 `outside-session` (naming), `unregistered` (identity), `roster`,
 `demo-unattributed` (roster), `rename-log`, `symlink`, `not-file`,
 `not-directory`. Additive: the index stays `version: 1`, an older app ignores
-the field and its digest still verifies. Refresh groups attention by the action
-a code calls for (`diagnosticAction`), names the class by the published folder,
-and keeps the archive's own sentence and path in the details. Supported files
+the field and its digest still verifies. Refresh groups attention by CLASS (the
+published folder), one line per class naming each kind of decision it holds
+(`diagnosticAction`) and the one way to answer them, and keeps the archive's
+own sentence and path in the details. Supported files
 are exactly `.mp4`, `.pdf`, `.jpg` (any case): the real inventory on
 2026-10-30 held 235 `.mp4`, 28 `.pdf` and 4 `.jpg` in session folders and
 nothing else; anything else is surfaced, never dropped silently.
@@ -608,8 +609,15 @@ backup.
 
 ## 7. When Refresh says something needs attention
 
-Refresh reads what the NAS job last PUBLISHED, and groups what needs you by the
-one thing to do (each diagnostic's `code`). Running the job again changes
+Refresh reads what the NAS job last PUBLISHED, and groups what needs you by
+class — "Class 42 — a class roster to confirm; a piece the archive does not
+know yet." — naming the installed **Setar classes** action for the musical
+decisions (each diagnostic's `code` says which kind it is). Since 2026‑11‑29 it leads with the
+musical changes, the questions and one truthful Apply (which names how many it
+leaves undecided — those write nothing); access, hashes, the published commit,
+the file-by-file notes and the differences you already kept sit behind ONE
+**Technical details** disclosure. Counts never read "0 to decide": answered
+questions stay listed under "Your answers — change any before Apply". Running the job again changes
 nothing until the archive's own declarations change, so first tell which it is:
 
 | Refresh says | It is | Do |
@@ -622,6 +630,43 @@ nothing until the archive's own declarations change, so first tell which it is:
 | **A link or non-file in a class folder** | a symlink or special file | put the real file there |
 | **The rename log cannot say where a file went** | a fork or a loop | `rename` the one file again, exactly |
 | a class or piece you expect is missing | it was deleted or skipped here | "Hidden and removed from the archive" → Restore |
+
+### Deciding from the Mac — the operator (2026-11-29)
+
+The ordinary route needs no command at all: drop the files in the class
+folder, wait for the NAS job, Refresh. Only a GENUINE question — a name the
+registry does not know, a filename that misnames a registered piece, a class
+roster — needs the owner, and the Mac's **Setar classes** action answers it
+without Terminal, CSV or a typed path. It runs ONE fixed entry on the NAS over
+host-verified SSH, `setar-operator.mjs`, beside the maintenance tool, and
+passes every untrusted value as JSON on stdin:
+
+| command | does |
+| --- | --- |
+| `outstanding` | the scanner's attention report, grouped by class with the class's current roster: new names with their files, roster gaps, unnamed demonstrations with the roster they would be attributed by |
+| `preview` | the ONE maintenance action a decision means (`new-piece` → `register`; `correction` → `rename` keeping role, part number and extension, `formatAssetStem`; `roster` → the class's WHOLE resulting roster), its preview id and the class roster as it will stand |
+| `apply` | that action, by its preview id, with a request id (a repeat is answered from its record, never applied twice, with the publication of ITS OWN change — never of a later one) |
+| `status` | from the writer's journal, read through the writer's own `normalizeJournal`: `not-established`, `nothing-filed`, `filed-unconfirmed` (only `retry` may follow), `interrupted`, `confirmed`, `rolled-back`; given a request id, that request's own change: live while its journal is current, the outcome it settled at once a later change replaced it, else `superseded` |
+| `preflight` | the change's publisher is usable here (sudo's non-executing policy query for a `sudo -n` command, or the paths it names) — asked by `install`, and made again before every `apply`, `retry`, `resume` and `rollback`, which refuse before any write without one |
+| `retry` | publication only, never a new edit |
+| `resume` | after a lost reply: inspects the request first — not applied, interrupted, or filed — and for a filed one does publication only, which RECOGNISES an index that already landed (unchanged, no new commit) |
+| `rollback` | the writer's own rollback of an interrupted change |
+| `establish` / `version` | the one private state folder this archive's journal lives in (any other is refused) / this release's four module digests, the handshake every change is checked against |
+
+The Mac reads `outstanding` again after every change — an answer can move the
+premise of the next (a piece just registered in one class is a roster question
+in another, never a second registration) — and keeps a question the owner left
+for now left for that visit. It never sends a second change while one's reply
+is missing, and its note of that request is cleared only by an answer about
+it. It offers every decision the report holds: a new name (a new piece, and
+separately whether this class taught it; or a misspelling — each of its files
+corrected and confirmed on its own), a registered piece the class's files show
+but its roster omits ("Did class N teach it?"), and an unnamed demonstration
+(leave it with the class, or name a piece the class taught).
+
+`register` never consents to a roster: a class's roster changes only when the
+owner also says the piece was taught in that class (`taughtInClass`). Leaving a
+question unresolved writes nothing; the class keeps its usable material.
 
 ### The guided maintenance route
 

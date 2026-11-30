@@ -1,5 +1,6 @@
 import type { ISODate, PracticeItem } from './types';
 import { effectiveReturnDate, returnIntentOf } from './scoring';
+import { reviewDateOwner } from './scheduling';
 import { dayDiff, parseISODate, toISODate, todayISODate } from './util';
 
 // ---------------------------------------------------------------------------
@@ -28,15 +29,6 @@ export interface NextPractice {
   keptNote?: string;
 }
 
-function provenance(item: PracticeItem): string {
-  const mode = item.reviewMode ?? 'auto';
-  if (mode === 'manual') return 'your date';
-  if (mode === 'interval') return 'fixed cadence';
-  if (item.nextReviewSource === 'user') return 'your date';
-  if (item.nextReviewSource === 'auto') return 'set by the app';
-  return 'an older date';
-}
-
 /**
  * Why and when this item next wants practice. `preparationDate` is the date of
  * the class it is LIVE-committed to (`preparationDatesByItem`), if any — a
@@ -52,7 +44,7 @@ export function nextPractice(args: { item: PracticeItem; preparationDate?: ISODa
   const stored = item.nextReviewDate;
   const lastDay = item.lastPractisedAt ? toISODate(new Date(item.lastPractisedAt)) : undefined;
   const kept = (date: ISODate | undefined) =>
-    stored && stored !== date ? { keptDate: stored, keptNote: `Review date ${stored} stays as it is (${provenance(item)}).` } : {};
+    stored && stored !== date ? { keptDate: stored, keptNote: `Review date ${stored} stays as it is (${reviewDateOwner(item)}).` } : {};
 
   if (preparationDate && preparationDate >= today) {
     const away = dayDiff(now, parseISODate(preparationDate));
@@ -111,15 +103,24 @@ export function validateUnfinishedRun(state: { activeRoutine?: unknown; activePl
       if (!isRecord(seg) || !finiteAtLeastZero(seg.seconds)) return 'The unfinished routine run has an unreadable segment.';
       if (seg.itemId !== undefined && typeof seg.itemId !== 'string') return 'The unfinished routine run has an unreadable item binding.';
       if (seg.skipped !== undefined && typeof seg.skipped !== 'boolean') return 'The unfinished routine run has an unreadable skip.';
+      if (seg.key !== undefined && typeof seg.key !== 'string') return 'The unfinished routine run has an unreadable segment identity.';
     }
+    // One key, one occurrence: a control naming a key must find exactly the row it showed.
+    const keys = r.segs.map((seg) => (isRecord(seg) ? seg.key : undefined)).filter((k) => k !== undefined);
+    if (new Set(keys).size !== keys.length) return 'The unfinished routine run names one segment twice.';
   }
   const p = state.activePlan;
   if (p !== undefined && p !== null) {
     if (!isRecord(p) || !Array.isArray(p.segments) || typeof p.pointer !== 'number') return 'The running session plan is not readable.';
+    if (p.unmeasured !== undefined && p.unmeasured !== true) return 'The running session plan has an unreadable evidence marker.';
     for (const seg of p.segments) {
       if (!isRecord(seg) || !['pending', 'done', 'skipped'].includes(seg.status as string)) return 'The running session plan has an unreadable segment.';
       if (seg.actualMinutes !== undefined && !finiteAtLeastZero(seg.actualMinutes)) return 'The running session plan has unreadable recorded minutes.';
+      if (seg.elapsedSeconds !== undefined && !finiteAtLeastZero(seg.elapsedSeconds)) return 'The running session plan has an unreadable clock time.';
+      if (seg.key !== undefined && typeof seg.key !== 'string') return 'The running session plan has an unreadable segment identity.';
     }
+    const keys = p.segments.map((seg) => (isRecord(seg) ? seg.key : undefined)).filter((k) => k !== undefined);
+    if (new Set(keys).size !== keys.length) return 'The running session plan names one segment twice.';
   }
   return null;
 }

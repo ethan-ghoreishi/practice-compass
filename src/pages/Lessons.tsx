@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   itemsCommittedForLesson,
@@ -19,6 +19,7 @@ import {
   normalizeBaseUrl,
   openQuestionsForLessonId,
   relativizeReference,
+  displayReferencePath,
   resolveRecording,
   todayISODate,
   type Instrument,
@@ -28,6 +29,7 @@ import {
 import { useStore } from '../store/useStore';
 import { useDecisionNow } from '../components/useDecisionNow';
 import { getNasBaseUrl } from '../store/backup';
+import { storageSettled } from '../store/idb';
 import { Field } from '../components/ui';
 import { MusicIcon, PlayIcon, PlusIcon, ReportIcon, XIcon } from '../components/icons';
 import { relativeDay } from '../components/format';
@@ -260,7 +262,8 @@ function WideLessons({ now, instruments }: { now: Date; instruments: Instrument[
               </strong>
               <span className="tiny faint">{relativeDay(selected.date, now)}</span>
             </div>
-            <LessonDetail lesson={selected} onDelete={() => deleteLesson(selected.id)} />
+            {/* Keyed by the class: every draft, pending file and status on it belongs to THAT class, never the next one shown. */}
+            <LessonDetail key={selected.id} lesson={selected} onDelete={() => deleteLesson(selected.id)} />
           </>
         ) : (
           <div className="small dim">Pick a class on the left — or add one.</div>
@@ -499,6 +502,7 @@ function LessonRecordings({ lesson }: { lesson: Lesson }) {
   const db = useStore((s) => s.db);
   const addLessonRecording = useStore((s) => s.addLessonRecording);
   const removeLessonRecording = useStore((s) => s.removeLessonRecording);
+  const persistAgain = useStore((s) => s.persistAgain);
   const navigate = useNavigate();
   const baseUrl = getNasBaseUrl();
   const recordings = useMemo(
@@ -525,23 +529,67 @@ function LessonRecordings({ lesson }: { lesson: Lesson }) {
   const [title, setTitle] = useState('');
   const [path, setPath] = useState('');
   const [notes, setNotes] = useState('');
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  // The words on screen NOW, read when the write lands — never a closure's copy.
+  const draft = useRef({ title: '', path: '', notes: '' });
+  const edit = (field: 'title' | 'path' | 'notes', value: string) => {
+    draft.current = { ...draft.current, [field]: value };
+    ({ title: setTitle, path: setPath, notes: setNotes })[field](value);
+  };
 
   function add() {
     if (!path.trim()) return;
     // A URL pasted from the NAS listing is stored RELATIVE to the configured
     // base, so the reference is not pinned to this device's route to the NAS.
     const stored = relativizeReference(baseUrl, path);
-    addLessonRecording(lesson.id, {
+    const typed = draft.current;
+    const added = addLessonRecording(lesson.id, {
       title: title.trim() || cleanFileTitle(stored) || 'Class file',
       path: stored,
       kind: inferKind(stored),
       date: lesson.date,
       notes: notes.trim() || undefined,
     });
-    setTitle('');
-    setPath('');
-    setNotes('');
-    setAdding(false);
+    // A refused link keeps what was typed and says why; nothing was saved.
+    if (typeof added !== 'string') return setRefusal(added.refusal);
+    setRefusal(null);
+    setSaving(true);
+    // Cleared only once the link has LANDED, and only while the fields still
+    // hold the words that were saved. A device that refused it takes it back
+    // out (nothing half-added) and keeps the words for another try.
+    void storageSettled().then(
+      () => {
+        setSaving(false);
+        const d = draft.current;
+        if (d !== typed) return;
+        edit('title', '');
+        edit('path', '');
+        edit('notes', '');
+        setAdding(false);
+      },
+      (err: unknown) => {
+        setSaving(false);
+        removeLessonRecording(lesson.id, added);
+        setRefusal(`Not saved on this device — nothing was added, and your words are kept. ${err instanceof Error ? err.message : ''}`.trim());
+      },
+    );
+  }
+
+  // A removal says "removed" only once THAT write lands; a refused one says so and offers Try again while it still stands.
+  const [removal, setRemoval] = useState<{ recId: string; title: string; state: 'saving' | 'failed' } | null>(null);
+  function acknowledgeRemoval(op: { recId: string; title: string }) {
+    setRemoval({ ...op, state: 'saving' });
+    void storageSettled().then(
+      () => setRemoval((r) => (r?.recId === op.recId ? null : r)),
+      () => setRemoval((r) => (r?.recId === op.recId ? { ...op, state: 'failed' } : r)),
+    );
+  }
+  function retryRemoval(op: { recId: string; title: string }) {
+    const now = useStore.getState().db.lessons.find((l) => l.id === lesson.id);
+    if (!now || (now.recordings ?? []).some((r) => r.id === op.recId)) return setRemoval(null);
+    persistAgain();
+    acknowledgeRemoval(op);
   }
 
   function open(rec: (typeof recordings)[number]) {
@@ -554,10 +602,21 @@ function LessonRecordings({ lesson }: { lesson: Lesson }) {
     <div className="stack-sm">
       <div className="row between">
         <div className="section-label">Class recording &amp; scores</div>
-        <button className="btn btn-ghost btn-sm" onClick={() => setAdding((v) => !v)}>
+        <button className="btn btn-ghost btn-sm" onClick={() => { draft.current = { ...draft.current }; setAdding((v) => !v); }}>
           {adding ? 'Cancel' : <><PlusIcon /> Add link</>}
         </button>
       </div>
+
+      {removal?.state === 'failed' && (
+        <div className="tiny" role="alert" style={{ color: 'var(--tone-alert)' }}>
+          <span dir="ltr">
+            Not removed on this device yet — “<span dir="auto">{removal.title}</span>” is still stored here.
+          </span>{' '}
+          <button type="button" className="btn btn-sm" onClick={() => retryRemoval(removal)}>
+            Try again
+          </button>
+        </div>
+      )}
 
       {recordings.length === 0 && !fromArchive && !adding && (
         <div className="card card-quiet small dim">
@@ -577,9 +636,10 @@ function LessonRecordings({ lesson }: { lesson: Lesson }) {
             <span className="faint" style={{ flex: 'none', display: 'grid', placeItems: 'center' }} aria-hidden="true">
               <KindIcon kind={kind} />
             </span>
+            {/* An older link's sign-in is never printed, in the row or in its Remove name. */}
             <div className="grow" dir="auto" style={{ textAlign: 'start', minWidth: 0 }}>
               <div className="truncate">
-                {rec.title}
+                {displayReferencePath(rec.title)}
               </div>
               {/* Generated English metadata, never user text — its own
                   dir="ltr" isolate keeps it from inheriting a Farsi title's
@@ -628,10 +688,12 @@ function LessonRecordings({ lesson }: { lesson: Lesson }) {
               // Named, because a class holds several of these and "Remove this
               // link" three times over tells a screen reader nothing about
               // which file it is about to drop.
-              aria-label={`Remove ${rec.title} (the NAS file is kept)`}
+              aria-label={`Remove ${displayReferencePath(rec.title)} (the NAS file is kept)`}
               title="Remove link (the NAS file is kept)"
               onClick={() => {
-                if (confirm('Remove this link? The file on your NAS is not deleted.')) removeLessonRecording(lesson.id, rec.id);
+                if (!confirm('Remove this link? The file on your NAS is not deleted.')) return;
+                removeLessonRecording(lesson.id, rec.id);
+                acknowledgeRemoval({ recId: rec.id, title: displayReferencePath(rec.title) });
               }}
             >
               <XIcon width={14} height={14} />
@@ -647,15 +709,24 @@ function LessonRecordings({ lesson }: { lesson: Lesson }) {
             dir="auto"
             placeholder="Title — e.g. Class recording"
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => edit('title', e.target.value)}
           />
           <input
             className="input"
             placeholder="Path under the archive base, or an https:// link — e.g. session-37-09-07-2026/class.mp4"
+            aria-label="Path or link"
             value={path}
-            onChange={(e) => setPath(e.target.value)}
+            onChange={(e) => {
+              edit('path', e.target.value);
+              setRefusal(null);
+            }}
           />
-          <input className="input" dir="auto" placeholder="Notes (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} />
+          {refusal && (
+            <div className="tiny" role="alert" style={{ color: 'var(--tone-alert)' }}>
+              <span dir="ltr">{refusal}</span>
+            </div>
+          )}
+          <input className="input" dir="auto" placeholder="Notes (optional)" value={notes} onChange={(e) => edit('notes', e.target.value)} />
           <div className="row between" style={{ gap: 8 }}>
             <div className="tiny faint">
               Stop typing paths: browse your NAS, copy the file’s URL, paste it above.
@@ -674,8 +745,8 @@ function LessonRecordings({ lesson }: { lesson: Lesson }) {
             URL (Settings); a URL you paste from that base is stored as a relative path so it keeps working on every
             device. The file opens only when you tap “Open”.
           </div>
-          <button className="btn btn-primary" disabled={!path.trim()} onClick={add}>
-            Add link
+          <button className="btn btn-primary" disabled={!path.trim() || saving} onClick={add}>
+            {saving ? 'Saving…' : 'Add link'}
           </button>
         </div>
       )}

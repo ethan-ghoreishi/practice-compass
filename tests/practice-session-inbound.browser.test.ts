@@ -28,7 +28,7 @@ import { SCHEMA_VERSION } from '../src/domain/types';
 import { hashState } from '../src/domain/canonical';
 
 // ---------------------------------------------------------------------------
-// ac-14 — every door a database can arrive through reaches the SAME v17 model,
+// ac-14 — every door a database can arrive through reaches the current schema,
 // and none of them replaces live practice or installs what it has not checked.
 // Hydration (`migrate` AND `merge`), the Settings importer (state and full),
 // a sync pull, "Take the GitHub copy", the archive restore and the cold-start
@@ -65,6 +65,25 @@ const LEGACY_RUN = {
   startedAt: '2026-10-23T08:40:00.000Z',
 };
 
+/** The durable install generation (idb.ts): +1 for every whole-database install that LANDED, unchanged by a refusal. */
+const generation = (page: import('playwright').Page) =>
+  page.evaluate(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        const req = indexedDB.open('practice-compass');
+        req.onerror = () => reject(req.error);
+        req.onsuccess = () => {
+          const dbh = req.result;
+          const get = dbh.transaction('deviceState', 'readonly').objectStore('deviceState').get('practice-compass:generation');
+          get.onsuccess = () => {
+            dbh.close();
+            resolve(Number((get.result as { value?: string } | undefined)?.value ?? 0));
+          };
+          get.onerror = () => reject(get.error);
+        };
+      }),
+  );
+
 const attachmentText = (page: import('playwright').Page) =>
   page.evaluate(
     () =>
@@ -73,7 +92,7 @@ const attachmentText = (page: import('playwright').Page) =>
         req.onerror = () => reject(req.error);
         req.onsuccess = () => {
           const dbh = req.result;
-          const get = dbh.transaction('attachments', 'readonly').objectStore('attachments').get('att-1');
+          const get = dbh.transaction('deviceFiles', 'readonly').objectStore('deviceFiles').get('att-1');
           get.onsuccess = () => {
             const row = get.result as { blob?: Blob } | undefined;
             if (!row?.blob) {
@@ -91,7 +110,7 @@ const attachmentText = (page: import('playwright').Page) =>
       }),
   );
 
-describe('every inbound door reaches the same v17 model', () => {
+describe('every inbound door reaches the current schema', () => {
   it('session model inbound doors preserve live practice and fail before replacing data', async () => {
     for (const engine of ['chromium', 'webkit'] as Engine[]) {
       const app = await openPracticeApp({ now: CLOCK, engine });
@@ -118,8 +137,9 @@ describe('every inbound door reaches the same v17 model', () => {
         db = (await persistedDb(app)) as unknown as Db;
         expect(db.schemaVersion, engine).toBe(SCHEMA_VERSION);
         let state = (await readPersistedState(app)).state as { activeRoutine: typeof LEGACY_RUN | null };
-        // The run survives exactly, paused, its old Skip still crediting 50 s.
-        expect(state.activeRoutine, engine).toEqual(LEGACY_RUN);
+        // The run survives exactly, paused, its old Skip still crediting 50 s —
+        // its occurrences only gain the identities a reorder names them by.
+        expect(state.activeRoutine, engine).toEqual({ ...LEGACY_RUN, segs: LEGACY_RUN.segs.map((s, i) => ({ ...s, key: `r${i}` })) });
         await goTo(app, '/routine/rt-warm');
         await page.getByRole('button', { name: 'Resume' }).waitFor();
         await page.getByRole('button', { name: 'Finish & save' }).click();
@@ -148,11 +168,13 @@ describe('every inbound door reaches the same v17 model', () => {
           expect(JSON.stringify(await readPersistedState(app)), `${engine} ${name}`).toBe(written);
         }
         // COLD-START RECOVERY is the same validated door: a v16 backup gets the owner back in.
+        const g3 = await generation(page);
         await page.getByLabel('Restore backup file').setInputFiles({ name: 'v16.json', mimeType: 'application/json', buffer: Buffer.from(wrap({ ...v16, attachments: [] }), 'utf8') });
         await page.locator('main').waitFor({ timeout: 20_000 });
         await goTo(app, '/repertoire');
         await reload(app);
         expect(((await persistedDb(app)) as unknown as Db).schemaVersion, engine).toBe(SCHEMA_VERSION);
+        expect(await generation(page), `${engine} recovery installs once`).toBe(g3 + 1);
         // A NEWER schema is refused with update guidance, bytes untouched.
         const restored = await readPersistedState(app);
         await writePersistedState(app, { ...(restored.state as object), db: { ...(restored.state as { db: Db }).db, schemaVersion: SCHEMA_VERSION + 1 } }, SCHEMA_VERSION + 1);
@@ -167,6 +189,7 @@ describe('every inbound door reaches the same v17 model', () => {
 
         // --- 4. STATE IMPORT: invalid v17 semantics refused, nothing replaced --
         const before = JSON.stringify(await readPersistedState(app));
+        const g4 = await generation(page);
         const live = ((await persistedDb(app)) as unknown as Db);
         for (const [name, text, says] of [
           ['bad scope', wrap({ ...live, attachments: [], blocks: live.blocks.map((b, i) => (i === 0 ? { ...b, scope: 7 } : b)) }), /evidence scope/],
@@ -187,6 +210,8 @@ describe('every inbound door reaches the same v17 model', () => {
         await importBackup(app, 'while-practising.json', wrap({ ...v16, attachments: [] }));
         expect(await importOutcome(app), engine).toMatch(/unfinished practice block/);
         expect(JSON.stringify(await readPersistedState(app)), engine).toBe(guarded);
+        // Refused imports — invalid, too new, or blocked by practice — moved no generation.
+        expect(await generation(page), `${engine} refusals install nothing`).toBe(g4);
         const remote = newFakeRemote();
         await installFakeGitHub(page, remote);
         await connectSync(app);
@@ -204,12 +229,14 @@ describe('every inbound door reaches the same v17 model', () => {
         await syncNow(app);
         expect(await syncMessage(page), engine).toMatch(/Brought the GitHub copy/i);
         await persistedUntil(app, (s) => (s.state as { db: Db }).db.items.find((it) => it.id === 'i-unfinished')?.returnIntent, (v) => v === 'keep_fresh');
+        expect(await generation(page), `${engine} a pull installs once`).toBe(g4 + 1);
         const afterPull = JSON.stringify(await persistedDb(app));
         const badPull = { ...pulled, blocks: pulled.blocks.map((b, i) => (i === 0 ? { ...b, scope: 'part' } : b)) };
         publishRemote(remote, remoteStateText(badPull), await hashState(badPull), 51);
         await syncNow(app);
         expect(await syncMessage(page), engine).toMatch(/evidence scope/i);
         expect(JSON.stringify(await persistedDb(app)), engine).toBe(afterPull);
+        expect(await generation(page), `${engine} a refused pull installs nothing`).toBe(g4 + 1);
 
         // --- 7. KEEP REMOTE on a both-changed conflict, then RESTORE the archive
         const mine = { ...pulled, items: pulled.items.map((it) => (it.id === 'i-user' ? { ...it, returnIntent: 'keep_fresh' } : it)) };
@@ -220,8 +247,11 @@ describe('every inbound door reaches the same v17 model', () => {
         await page.getByRole('button', { name: 'Sync now' }).click();
         await page.getByRole('button', { name: 'Take the GitHub copy' }).click();
         await persistedUntil(app, (s) => (s.state as { db: Db }).db.blocks[0]?.scope, (v) => v === 'whole');
+        // The local import, then Keep remote: one install each.
+        expect(await generation(page), `${engine} import + Keep remote`).toBe(g4 + 3);
         await page.getByRole('button', { name: 'Restore it' }).click();
         await persistedUntil(app, (s) => (s.state as { db: Db }).db.items.find((it) => it.id === 'i-user')?.returnIntent, (v) => v === 'keep_fresh');
+        expect(await generation(page), `${engine} the archive restore`).toBe(g4 + 4);
         expect(((await persistedDb(app)) as unknown as Db).blocks[0].scope, engine).toBeUndefined();
 
         // --- 8. TWO CLOCKS from an old build: both frozen, nothing lost --------
@@ -281,6 +311,101 @@ describe('every inbound door reaches the same v17 model', () => {
         execFileSync('git', ['worktree', 'remove', '--force', root], { stdio: 'pipe' });
       } catch {
         rmSync(root, { recursive: true, force: true });
+      }
+    }
+
+    // A v17 client can restore its retained backup and must refuse v18.
+    const prior = join(mkdtempSync(join(tmpdir(), 'pc-prior-')), 'app');
+    execFileSync('git', ['worktree', 'add', '--detach', prior, '4c7f61068ee76d83e6991f5a772575f47af95f60'], { stdio: 'pipe' });
+    symlinkSync(join(process.cwd(), 'node_modules'), join(prior, 'node_modules'));
+    const now = await openPracticeApp({ now: CLOCK });
+    const before = await openPracticeApp({ now: CLOCK, root: prior });
+    try {
+      await importBackup(now, 'v16.json', wrap({ ...v16Db(), attachments: [] }));
+      expect(await importOutcome(now)).toContain('Imported');
+      await reload(now);
+      const fullExport = await exportBackup(now);
+      await goTo(now, '/plan?minutes=20');
+      await now.page.getByRole('button', { name: /^Start plan|^Start without/ }).click();
+      await now.page.getByRole('button', { name: /^Start / }).first().click();
+      await now.page.getByRole('button', { name: 'Pause' }).click();
+      const written = await persistedUntil(now, (s) => s.state as { activePlan: { segments: { key?: string }[] } | null; active: { plan?: unknown } | null }, (st) => !!st.active?.plan);
+      expect(written.activePlan!.segments.every((seg) => typeof seg.key === 'string')).toBe(true);
+      await importBackup(before, 'prior.json', wrap(v16Db(), [ATTACHMENT]));
+      expect(await importOutcome(before)).toContain('Imported');
+      const retained = await exportBackup(before);
+      const previous = await readPersistedState(before);
+      await importBackup(before, 'from-this-build.json', fullExport);
+      expect(await importOutcome(before)).toMatch(/newer version/i);
+      expect(await readPersistedState(before)).toEqual(previous);
+      await goTo(before, '/items/i-auto');
+      await before.page.getByRole('button', { name: 'Start a block' }).click();
+      await before.page.getByRole('button', { name: 'Pause' }).click();
+      const held = await persistedUntil(before, s => (s.state as { active?: { running: boolean } }).active, a => a?.running === false);
+      const upgraded = await before.page.context().newPage();
+      await upgraded.route('**/*', async route => {
+        const url = new URL(route.request().url());
+        const response = await route.fetch({ url: new URL(url.pathname + url.search, now.origin).href });
+        await route.fulfill({ response });
+      });
+      await upgraded.goto(before.origin);
+      await upgraded.getByRole('navigation', { name: 'Primary' }).waitFor();
+      const shared = { ...before, page: upgraded };
+      const durable = await readPersistedState(shared);
+      expect(durable.version).toBe(SCHEMA_VERSION);
+      expect((durable.state as { active: unknown }).active).toEqual(held);
+      expect(await attachmentText(upgraded)).toBe('practice-session attachment bytes');
+      // Exercise the shipped previous writer after Dexie's versionchange
+      // reconnect. The press is real; wait on that build's own acknowledgement.
+      await before.page.getByRole('button', { name: 'Resume' }).click();
+      const oldWrite = await before.page.evaluate(`(async () => {
+        const m = await import('/src/store/idb.ts');
+        const tx = await new Promise(resolve => {
+          const r = indexedDB.open('practice-compass');
+          r.onsuccess = () => { const db = r.result; const key = db.transaction('kv').objectStore('kv').keyPath; db.close(); resolve(key); };
+        });
+        await m.idbStorage.setItem('practice-compass', 'superseded write');
+        const answer = await m.storageSettled().then(() => 'accepted', err => err.name);
+        const file = await m.putBlob('att-1', 'other-item', new Blob(['old tab'])).then(() => 'accepted', err => err.name);
+        await m.clearBlobs();
+        return { key: tx, answer, file };
+      })()`);
+      expect(oldWrite).toMatchObject({ key: 'retiredKey', answer: expect.not.stringMatching(/^accepted$/), file: expect.not.stringMatching(/^accepted$/) });
+      expect(await readPersistedState(shared)).toEqual(durable);
+      expect(await attachmentText(upgraded)).toBe('practice-session attachment bytes');
+      await upgraded.close();
+      await before.page.reload(); // Cold start the shipped v17 code on the upgraded origin.
+      await before.page.getByText(/newer version/i).first().waitFor();
+      expect(await before.page.getByLabel('Restore backup file').count()).toBe(0);
+      expect(await readPersistedState(before)).toEqual(durable);
+      expect(await attachmentText(before.page)).toBe('practice-session attachment bytes');
+
+      const profile = await before.page.context().browser()!.newContext({ acceptDownloads: true });
+      try {
+        const page = await profile.newPage();
+        page.on('dialog', dialog => dialog.accept());
+        await page.goto(before.origin);
+        const rollback = { ...before, page };
+        await importBackup(rollback, 'retained-v17.json', retained);
+        expect(await importOutcome(rollback)).toContain('Imported');
+        await reload(rollback);
+        const restored = JSON.parse(await exportBackup(rollback));
+        expect(restored.schemaVersion).toBe(17);
+        expect(restored.data).toEqual(JSON.parse(retained).data);
+        expect(restored.files).toEqual(JSON.parse(retained).files);
+        expect(restored.files[0].data).toBe(ATTACHMENT.data);
+        expect(await readPersistedState(before)).toEqual(durable);
+      } finally {
+        await profile.close();
+      }
+      expect(now.pageErrors.map((e) => e.message)).toEqual([]);
+    } finally {
+      await now.close();
+      await before.close();
+      try {
+        execFileSync('git', ['worktree', 'remove', '--force', prior], { stdio: 'pipe' });
+      } catch {
+        rmSync(prior, { recursive: true, force: true });
       }
     }
   }, 900_000);

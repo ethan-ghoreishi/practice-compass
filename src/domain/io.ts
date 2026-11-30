@@ -125,6 +125,14 @@ export function validateDB(input: unknown): PracticeDB {
     }
   }
 
+  for (const item of db.items) {
+    for (const ref of item.references ?? []) {
+      if (ref.lessonId !== undefined && (typeof ref.lessonId !== 'string' || !ref.lessonId.trim())) {
+        throw new Error(`Reference "${ref.id}" on item "${item.id}" has an invalid class id.`);
+      }
+    }
+  }
+
   // ATTACHMENT IDENTITY, at EVERY door rather than at one of them.
   //
   // `decodeBackupFiles` already refused two metadata rows sharing an id — but

@@ -9,6 +9,79 @@ import {
 } from '../store/attachments';
 import { MusicIcon, PlusIcon, ReportIcon } from './icons';
 
+/**
+ * Adding files, shared by every picker. A file is said added only once its
+ * record has landed (`addAttachment`); one the device refuses — and every file
+ * picked after it — stays here for Try again, never silently dropped, and the
+ * input is cleared at once so the same file can be picked again. What waits
+ * belongs to the owner it was picked FOR: shown, and retried, only there —
+ * never on whichever item or class this screen shows by the time of the tap.
+ */
+// eslint-disable-next-line react-refresh/only-export-components -- the one shared add-files lifecycle for both pickers
+export function useAddFiles(ownerType: AttachmentOwnerType, ownerId: string) {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ownerType: AttachmentOwnerType; ownerId: string; text: string } | null>(null);
+  const [pending, setPending] = useState<{ ownerType: AttachmentOwnerType; ownerId: string; files: File[] } | null>(null);
+  async function add(owner: { ownerType: AttachmentOwnerType; ownerId: string }, files: File[]) {
+    const say = (text: string) => setNote({ ...owner, text });
+    setBusy(true);
+    setPending(null);
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const f = files[i];
+        const policy = attachmentPolicy(f.size, f.type || '');
+        if (policy.level === 'block') {
+          say(`“${f.name}” (${formatBytes(f.size)}) was not added: ${policy.message}`);
+          continue;
+        }
+        try {
+          await addAttachment(owner.ownerType, owner.ownerId, f);
+        } catch (err) {
+          // Said where it happened; a refused write stores nothing it can't name.
+          setPending({ ...owner, files: files.slice(i) });
+          say(`“${f.name}” was not added: ${err instanceof Error ? err.message : 'this device refused the write.'}`);
+          return;
+        }
+        if (policy.level === 'warn') say(`“${f.name}” is ${formatBytes(f.size)}. ${policy.message}`);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+  function onFiles(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    if (files.length > 0) void add({ ownerType, ownerId }, files);
+  }
+  const here = (o: { ownerType: AttachmentOwnerType; ownerId: string } | null) => !!o && o.ownerType === ownerType && o.ownerId === ownerId;
+  const unsaved = here(pending) ? pending!.files : [];
+  return {
+    busy,
+    note: here(note) ? note!.text : null,
+    setNote: (text: string | null) => setNote(text === null ? null : { ownerType, ownerId, text }),
+    unsaved,
+    onFiles,
+    retry: () => here(pending) && void add(pending!, pending!.files),
+  };
+}
+
+export function AddFilesNote({ note, unsaved, retry, dismiss }: { note: string | null; unsaved: File[]; retry: () => void; dismiss: () => void }) {
+  if (!note) return null;
+  return (
+    <div className="card card-quiet small" role="status" style={{ color: 'var(--tone-warn)' }}>
+      {note}{' '}
+      {unsaved.length > 0 && (
+        <button type="button" className="btn btn-sm" style={{ minHeight: 44 }} onClick={retry}>
+          Try again
+        </button>
+      )}{' '}
+      <button className="link tiny" style={{ background: 'none', border: 'none' }} onClick={dismiss}>
+        OK
+      </button>
+    </div>
+  );
+}
+
 /** File list + upload for anything that owns attachments (item or lesson). */
 export default function Attachments({
   ownerType,
@@ -27,30 +100,7 @@ export default function Attachments({
     [all, ownerType, ownerId],
   );
   const fileRef = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
-  const [sizeNote, setSizeNote] = useState<string | null>(null);
-
-  async function onFiles(e: React.ChangeEvent<HTMLInputElement>) {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
-    setBusy(true);
-    try {
-      for (const f of Array.from(files)) {
-        const policy = attachmentPolicy(f.size, f.type || '');
-        if (policy.level === 'block') {
-          setSizeNote(`“${f.name}” (${formatBytes(f.size)}) was not added: ${policy.message}`);
-          continue;
-        }
-        await addAttachment(ownerType, ownerId, f);
-        if (policy.level === 'warn') {
-          setSizeNote(`“${f.name}” is ${formatBytes(f.size)}. ${policy.message}`);
-        }
-      }
-    } finally {
-      setBusy(false);
-      if (fileRef.current) fileRef.current.value = '';
-    }
-  }
+  const { busy, note: sizeNote, setNote: setSizeNote, unsaved, onFiles, retry } = useAddFiles(ownerType, ownerId);
 
   return (
     <section className="stack-sm">
@@ -68,14 +118,7 @@ export default function Attachments({
         hidden
         onChange={onFiles}
       />
-      {sizeNote && (
-        <div className="card card-quiet small" style={{ color: 'var(--tone-warn)' }}>
-          {sizeNote}{' '}
-          <button className="link tiny" style={{ background: 'none', border: 'none' }} onClick={() => setSizeNote(null)}>
-            OK
-          </button>
-        </div>
-      )}
+      <AddFilesNote note={sizeNote} unsaved={unsaved} retry={retry} dismiss={() => setSizeNote(null)} />
       {list.length === 0 ? (
         <div className="card card-quiet small dim">
           {emptyHint ??
@@ -84,7 +127,7 @@ export default function Attachments({
       ) : (
         <div className="stack-sm">
           {list.map((a) => (
-            <AttachmentRow key={a.id} att={a} />
+            <AttachmentRow key={a.id} att={a} onRefused={setSizeNote} />
           ))}
         </div>
       )}
@@ -92,7 +135,7 @@ export default function Attachments({
   );
 }
 
-function AttachmentRow({ att }: { att: AttachmentMeta }) {
+function AttachmentRow({ att, onRefused }: { att: AttachmentMeta; onRefused: (note: string) => void }) {
   const [thumb, setThumb] = useState<string | null>(null);
 
   useEffect(() => {
@@ -157,8 +200,13 @@ function AttachmentRow({ att }: { att: AttachmentMeta }) {
       </button>
       <button
         className="btn btn-ghost btn-sm btn-danger"
+        aria-label={`Remove ${att.name}`}
         onClick={() => {
-          if (confirm(`Remove "${att.name}"?`)) removeAttachment(att.id);
+          // The record goes first; a write this device refuses keeps the file's bytes, and says so.
+          if (confirm(`Remove "${att.name}"?`))
+            removeAttachment(att.id).catch((err) =>
+              onRefused(`“${att.name}” was not removed on this device — its file is kept. ${err instanceof Error ? err.message : ''}`.trim()),
+            );
         }}
       >
         Remove

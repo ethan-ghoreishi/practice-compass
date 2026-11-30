@@ -1,10 +1,13 @@
 import type { AttachmentKind, AttachmentMeta, AttachmentOwnerType, ID, ISODate, LessonFileKind, PracticeDB } from './types';
 import { type CourseFileKind, courseFilesForReference, itemReferences } from './courseSeed';
+import { lessonLabel } from './questions';
+import { displayReferencePath } from './recordings';
 import {
   CLASS_ROLE,
   CORRECTION_ROLE,
   DEMO_ROLE,
   NOTATION_ROLE,
+  SOURCE_ROLE_LABELS,
   archiveFor,
   resourcesForPiece,
   resourcesForSession,
@@ -73,6 +76,13 @@ export interface ItemFileReference {
   archive?: ItemFileProvenance;
   /** The source no longer describes this file; its provenance is kept. */
   unavailable?: boolean;
+  /**
+   * A direct reference the owner CHOSE from one of this instrument's classes
+   * — the class holding that path on the class date stored when it was
+   * chosen; a typed link has none. A whole-class file says so: choosing it
+   * made no piece membership.
+   */
+  pinnedFrom?: { lessonId: ID; label: string; role: string; wholeClass: boolean };
   sizeBytes?: number;
   notes?: string;
   /**
@@ -127,6 +137,12 @@ export function baseForItemFile(
 /** Same file, whichever lesson referenced it: `/a/b` and `a/b` resolve alike. */
 function referenceKey(path: string): string {
   return path.trim().replace(/^\/+/, '');
+}
+
+/** One file is one path UNDER ONE ROOT: the same relative path under the media root and the archive base are two files. */
+function fileKey(root: ItemFileReference['root'], path: string): string {
+  const key = referenceKey(path);
+  return key ? `${root}:${key}` : '';
 }
 
 /**
@@ -190,7 +206,7 @@ export function itemFiles(db: PracticeDB, itemId: ID): ItemFile[] {
       // Defensive, and cheap: the graph already excludes it, and a class
       // recording must never become one piece's material by any route.
       if (r.role === CLASS_ROLE) continue;
-      const key = referenceKey(r.path);
+      const key = fileKey('archive', r.path);
       if (!key || seen.has(key)) continue;
       seen.add(key);
       const ref = resourceReference(item.source.archiveId, r, r.sessionDate);
@@ -223,7 +239,7 @@ export function itemFiles(db: PracticeDB, itemId: ID): ItemFile[] {
   // file is opened where it lives, exactly like a class recording.
   for (const ref of item ? itemReferences(item) : []) {
     for (const f of courseFilesForReference(ref)) {
-      const key = referenceKey(f.path);
+      const key = fileKey('media', f.path);
       if (!key || seen.has(key)) continue;
       seen.add(key);
       out.push({
@@ -239,20 +255,30 @@ export function itemFiles(db: PracticeDB, itemId: ID): ItemFile[] {
   }
 
   // 3. DIRECT references the owner attached to the item itself — useful
-  //    material that needs no artificial lesson to hang from.
-  for (const rec of item?.references ?? []) {
-    const key = referenceKey(rec.path);
+  //    material that needs no artificial lesson to hang from — each saying
+  //    which class it was CHOSEN from: the very class recorded when it was
+  //    chosen (`lessonId`), and only while that class still holds the file. A
+  //    typed link records no class and claims none; another class holding the
+  //    same file — the same date or not, before or after the chosen one is
+  //    gone — never stands in for it.
+  const direct = item?.references ?? [];
+  const origins = direct.some((r) => r.lessonId) && item ? classFileOrigins(db, item.instrumentId) : new Map<string, ClassFileOrigin[]>();
+  for (const rec of direct) {
+    const key = fileKey('archive', rec.path);
     if (!key || seen.has(key)) continue;
     seen.add(key);
+    const from = rec.lessonId ? (origins.get(referenceKey(rec.path)) ?? []).find((o) => o.lessonId === rec.lessonId) : undefined;
     out.push({
       source: 'reference',
       id: rec.id,
-      title: rec.title,
+      // A title is shown, and an older link's sign-in is never printed on a new screen.
+      title: displayReferencePath(rec.title),
       path: rec.path,
       kind: rec.kind ?? 'video',
       root: 'archive',
       sizeBytes: rec.sizeBytes,
       notes: rec.notes,
+      ...(from ? { pinnedFrom: { lessonId: from.lessonId, label: from.label, role: from.role, wholeClass: from.wholeClass } } : {}),
       inline: false,
     });
   }
@@ -272,13 +298,13 @@ export function itemFiles(db: PracticeDB, itemId: ID): ItemFile[] {
         a.createdAt.localeCompare(b.createdAt),
     );
     for (const rec of recordings) {
-      const key = referenceKey(rec.path);
+      const key = fileKey('archive', rec.path);
       if (!key || seen.has(key)) continue;
       seen.add(key);
       out.push({
         source: 'reference',
         id: rec.id,
-        title: rec.title,
+        title: displayReferencePath(rec.title),
         path: rec.path,
         kind: rec.kind ?? 'video',
         root: 'archive',
@@ -363,4 +389,102 @@ export function lessonFiles(db: PracticeDB, lessonId: ID): ItemFile[] {
   }
 
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Choosing ONE class file for an item.
+//
+// The owner picks a single file inside a named class on the item's own
+// instrument — a file the owner added to that class, or one the archive index
+// gives that session — and it is pinned as an ordinary direct reference
+// (`PracticeItem.references`): the same path, the same base and resolver, no
+// copied bytes, no piece membership, nothing assigned to a sibling. The class a
+// pinned file was chosen from is recorded with it (`lessonId`, provenance only)
+// and shown only while that class still holds the path.
+// ---------------------------------------------------------------------------
+
+export interface ClassFileOrigin {
+  lessonId: ID;
+  label: string;
+  /** The archive's role word, or the owner's own link on that class. */
+  role: string;
+  /** A class recording, or anything the owner added to the class: whole-class context, never one piece's. */
+  wholeClass: boolean;
+}
+
+export interface ClassFileChoice extends ClassFileOrigin {
+  /** The normalised path — the identity a reference is deduplicated by. */
+  key: string;
+  title: string;
+  path: string;
+  kind: LessonFileKind;
+  /** Already a direct reference of this item: choosing it again is refused. */
+  pinned: boolean;
+}
+
+export interface ClassFileGroup {
+  lessonId: ID;
+  label: string;
+  date: ISODate;
+  files: ClassFileChoice[];
+}
+
+/** Every file a class of this instrument holds, by normalised path, newest class first. */
+function classFilesByLesson(db: PracticeDB, instrumentId: ID): { lesson: PracticeDB['lessons'][number]; files: Omit<ClassFileChoice, 'pinned'>[] }[] {
+  return db.lessons
+    .filter((l) => l.instrumentId === instrumentId)
+    .sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id))
+    .map((lesson) => {
+      const label = lessonLabel(lesson);
+      const seen = new Set<string>();
+      const files: Omit<ClassFileChoice, 'pinned'>[] = [];
+      const add = (f: Omit<ClassFileChoice, 'pinned' | 'lessonId' | 'label'>) => {
+        if (!f.key || seen.has(f.key)) return;
+        seen.add(f.key);
+        files.push({ ...f, lessonId: lesson.id, label });
+      };
+      for (const f of lessonFiles(db, lesson.id)) {
+        if (f.source !== 'reference' || f.unavailable) continue;
+        const role = f.archive?.role ?? '';
+        add({ key: referenceKey(f.path), title: displayReferencePath(f.title), path: f.path, kind: f.kind, role: SOURCE_ROLE_LABELS[role] ?? 'class material', wholeClass: role === CLASS_ROLE });
+      }
+      for (const r of lesson.recordings ?? []) {
+        add({ key: referenceKey(r.path), title: displayReferencePath(r.title), path: r.path, kind: r.kind ?? 'video', role: 'your link on this class', wholeClass: true });
+      }
+      return { lesson, files };
+    });
+}
+
+/** Every class of this instrument holding each path — never the newest one standing for all. */
+function classFileOrigins(db: PracticeDB, instrumentId: ID): Map<string, ClassFileOrigin[]> {
+  const out = new Map<string, ClassFileOrigin[]>();
+  for (const { files } of classFilesByLesson(db, instrumentId)) {
+    for (const f of files) out.set(f.key, [...(out.get(f.key) ?? []), { lessonId: f.lessonId, label: f.label, role: f.role, wholeClass: f.wholeClass }]);
+  }
+  return out;
+}
+
+/** The classes of this item's instrument that hold files, each file marked if the item already has it. */
+export function classFileChoices(db: PracticeDB, itemId: ID): ClassFileGroup[] {
+  const item = db.items.find((i) => i.id === itemId);
+  if (!item) return [];
+  const pinned = materialReferenceKeys(db, itemId);
+  return classFilesByLesson(db, item.instrumentId)
+    .filter(({ files }) => files.length > 0)
+    .map(({ lesson, files }) => ({
+      lessonId: lesson.id,
+      label: lessonLabel(lesson),
+      date: lesson.date,
+      files: files.map((f) => ({ ...f, pinned: pinned.has(fileKey('archive', f.path)) })),
+    }));
+}
+
+function materialReferenceKeys(db: PracticeDB, itemId: ID): Set<string> {
+  return new Set(itemFiles(db, itemId).flatMap((file) => file.source === 'reference' ? [fileKey(file.root, file.path)] : []));
+}
+
+/** Direct links remain separately editable even when the archive supplies the same path. */
+export function hasDirectReference(item: { references?: { path: string }[] }, path: string): boolean {
+  const key = referenceKey(path);
+  return (item.references ?? []).some((r) => referenceKey(r.path) === key);
 }

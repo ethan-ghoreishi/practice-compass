@@ -97,52 +97,6 @@
         "freed": 0,
         "unused": 5
       },
-      "giveCThenA": [
-        {
-          "minutes": [
-            [
-              "w",
-              5
-            ],
-            [
-              "a",
-              15
-            ],
-            [
-              "r",
-              6
-            ],
-            [
-              "c",
-              8
-            ]
-          ],
-          "freed": 6,
-          "unused": 11
-        },
-        {
-          "minutes": [
-            [
-              "w",
-              5
-            ],
-            [
-              "a",
-              21
-            ],
-            [
-              "r",
-              6
-            ],
-            [
-              "c",
-              8
-            ]
-          ],
-          "freed": 0,
-          "unused": 5
-        }
-      ],
       "removeBThenR": {
         "removed": {
           "minutes": [
@@ -227,6 +181,143 @@
           "freed": 25,
           "unused": 28,
           "recipients": []
+        },
+        "giveA": {
+          "minutes": [
+            [
+              "w",
+              7
+            ],
+            [
+              "a",
+              50
+            ]
+          ],
+          "freed": 0,
+          "unused": 3
+        }
+      },
+      "giveC": {
+        "minutes": [
+          [
+            "w",
+            5
+          ],
+          [
+            "a",
+            15
+          ],
+          [
+            "r",
+            6
+          ],
+          [
+            "c",
+            14
+          ]
+        ],
+        "freed": 0,
+        "unused": 5
+      },
+      "giveW": {
+        "minutes": [
+          [
+            "w",
+            15
+          ],
+          [
+            "a",
+            15
+          ],
+          [
+            "r",
+            6
+          ],
+          [
+            "c",
+            4
+          ]
+        ],
+        "freed": 0,
+        "unused": 5
+      },
+      "sixty": {
+        "budget": 60,
+        "base": [
+          [
+            "x",
+            25
+          ],
+          [
+            "y",
+            20
+          ],
+          [
+            "z",
+            15
+          ]
+        ],
+        "removeY": {
+          "minutes": [
+            [
+              "x",
+              25
+            ],
+            [
+              "z",
+              15
+            ]
+          ],
+          "freed": 20,
+          "unused": 20
+        },
+        "giveX": {
+          "minutes": [
+            [
+              "x",
+              45
+            ],
+            [
+              "z",
+              15
+            ]
+          ],
+          "freed": 0,
+          "unused": 0
+        },
+        "removeZ": {
+          "minutes": [
+            [
+              "x",
+              45
+            ]
+          ],
+          "freed": 15,
+          "unused": 15
+        },
+        "giveXAgain": {
+          "minutes": [
+            [
+              "x",
+              60
+            ]
+          ],
+          "freed": 0,
+          "unused": 0
+        },
+        "spreadInstead": {
+          "minutes": [
+            [
+              "x",
+              25
+            ],
+            [
+              "z",
+              25
+            ]
+          ],
+          "freed": 10,
+          "unused": 10
         }
       }
     },

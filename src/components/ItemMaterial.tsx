@@ -3,6 +3,7 @@ import {
   SOURCE_ROLE_LABELS,
   archiveFor,
   baseForItemFile,
+  displayReferencePath,
   formatFileSize,
   itemFiles,
   lessonFiles,
@@ -132,7 +133,9 @@ function ReferenceRow({ file, onHide }: { file: Extract<ItemFile, { source: 'ref
     ? `Class ${file.archive.sessionN} · ${file.archive.date} · ${SOURCE_ROLE_LABELS[file.archive.role] ?? 'material'}${
         file.archive.part ? ` · part ${file.archive.part}` : ''
       }`
-    : null;
+    : file.pinnedFrom
+      ? `chosen from ${file.pinnedFrom.label} · ${file.pinnedFrom.role}${file.pinnedFrom.wholeClass ? ' · whole class' : ''}`
+      : null;
 
   return (
     <div className="card row" style={{ gap: 12 }}>
@@ -141,7 +144,7 @@ function ReferenceRow({ file, onHide }: { file: Extract<ItemFile, { source: 'ref
       </div>
       <div className="grow" dir="auto" style={{ minWidth: 0, textAlign: 'start' }}>
         <div className="truncate">
-          {file.title}
+          {displayReferencePath(file.title)}
         </div>
         {/* Fixed English page copy, never user text — its own dir="ltr"
             isolate keeps it from inheriting a Farsi title's RTL base. This
@@ -163,6 +166,7 @@ function ReferenceRow({ file, onHide }: { file: Extract<ItemFile, { source: 'ref
                 ? ' · your media root isn’t valid — check Settings'
                 : ' · your NAS base URL isn’t valid — check Settings')}
             {resolution.status === 'unsafe' && ' · this link points outside the archive and will not be opened'}
+            {resolution.status === 'empty' && ' · this link has no path'}
             {provenance ? ` · ${provenance}` : ''}
             {file.unavailable && ' · not described by the latest index — it may still be on the NAS'}
           </span>

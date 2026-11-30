@@ -439,9 +439,8 @@ describe('plan and routine controls', () => {
           // Finishing early frees the rest of that target as UNUSED: 1′ of
           // keptMinutes[0] taken, the others still ask for theirs.
           const left = keptMinutes.slice(1).reduce((n, m) => n + m, 0);
-          expect(await page.locator('main').innerText(), where).toContain(
-            `${left} min left of ${left + 1} planned · ${45 - left - 1} of 45 unused · 1 min recorded`,
-          );
+          expect(await page.locator('main').innerText(), where).toContain(`1 min recorded · ${45 - left - 1} of 45 unused`);
+          expect(await page.locator('main').innerText(), where).toContain(`1 min spent · ${left} min left`);
           // Skip a LATER pending entry: it records nothing; the rest keep their minutes.
           const running = moved.slice(0, -1);
           await page.getByRole('button', { name: `Skip ${running.at(-1)}` }).click();
@@ -454,9 +453,9 @@ describe('plan and routine controls', () => {
           expect((await db(app)).blocks.map((b) => [b.practiceItemId, b.durationMinutes]), where).toEqual([[await idOf(app, moved[0]), 1]]);
           // Only the entries between the skipped ones still ask for time.
           const leftEnd = keptMinutes.slice(2, -1).reduce((n, m) => n + m, 0);
-          expect(await page.locator('main').innerText(), where).toContain(
-            `${leftEnd} min left of ${leftEnd + 1} planned · ${45 - leftEnd - 1} of 45 unused · 1 min recorded`,
-          );
+          expect(await page.locator('main').innerText(), where).toContain(`1 min recorded · ${45 - leftEnd - 1} of 45 unused`);
+          // Clock time counts the skipped block's two minutes too, once; recorded does not.
+          expect(await page.locator('main').innerText(), where).toContain(`3 min spent · ${leftEnd} min left`);
           await page.getByRole('button', { name: 'End the plan' }).click();
           await page.getByRole('navigation', { name: 'Primary' }).waitFor();
 
@@ -543,7 +542,7 @@ async function holdStorage(page: Page): Promise<void> {
         req.onerror = () => reject(req.error);
         req.onsuccess = () => {
           const dbh = req.result;
-          const store = dbh.transaction('kv', 'readwrite').objectStore('kv');
+          const store = dbh.transaction('deviceState', 'readwrite').objectStore('deviceState');
           const w = window as unknown as { __releaseStorage?: boolean };
           w.__releaseStorage = false;
           const spin = () => {
@@ -1061,11 +1060,13 @@ describe('notes without a Done dependency', () => {
               expect(await importOutcome(app), engine).toContain('Imported');
             };
           };
-          // Opened on, never typed in, while the replacement lands.
+          // Opened on, never typed in. An install reports only once it has
+          // LANDED (one transaction with its files), so the hold now covers
+          // the writes that follow it, never the install itself.
           await refuseAndLeave(`old${n}`);
           let install = await importing(`unseen${n}`);
-          await holdStorage(page);
           await install();
+          await holdStorage(page);
           box = await owner.open();
           expect(await box.inputValue(), engine).toBe(`unseen${n}`);
           await releaseStorage(page);
@@ -1095,10 +1096,10 @@ describe('notes without a Done dependency', () => {
             await leave();
             await owner.landed(`remote${n} ${exit} — edited`);
 
-            // Still being written when the editor opened on it; no older copy.
+            // Opened while this device's writes are held; no older copy.
             install = await importing(`pending${n} ${exit}`);
-            await holdStorage(page);
             await install();
+            await holdStorage(page);
             box = await owner.open();
             expect(await box.inputValue(), engine).toBe(`pending${n} ${exit}`);
             await box.fill(`pending${n} ${exit} — edited`);

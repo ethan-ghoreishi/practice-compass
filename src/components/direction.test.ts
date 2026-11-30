@@ -193,6 +193,12 @@ const GROUP_SITE_INVENTORY: { file: string; tagName: string; classValue: string 
   { file: "components/ReferenceChoices.tsx", tagName: "span", classValue: "" },
   { file: "components/ReferenceChoices.tsx", tagName: "span", classValue: "" },
   { file: "components/ReferenceEditor.tsx", tagName: "li", classValue: "row between" },
+  // A held link's own title, inside the "not saved yet" line's isolate, and
+  // inside the "no longer waiting" line's; then a chosen class file's title
+  // with its generated kind/role line (this lane).
+  { file: "components/ReferenceEditor.tsx", tagName: "span", classValue: "" },
+  { file: "components/ReferenceEditor.tsx", tagName: "span", classValue: "" },
+  { file: "components/ReferenceEditor.tsx", tagName: "div", classValue: "grow" },
   // Review Setar setup (this lane): a declared source's own text, an owner's
   // value in a before/after line (its own isolate), then the two GROUPS —
   // a Keeping fresh row and an organisation card — each resolving from its
@@ -229,6 +235,8 @@ const GROUP_SITE_INVENTORY: { file: string; tagName: string; classValue: string 
   { file: "pages/Lessons.tsx", tagName: "div", classValue: "row between" },
   { file: "pages/Lessons.tsx", tagName: "span", classValue: "" },
   { file: "pages/Lessons.tsx", tagName: "div", classValue: "row between" },
+  // A refused link removal names the link it kept, in its own isolate inside the LTR copy.
+  { file: "pages/Lessons.tsx", tagName: "span", classValue: "" },
   { file: "pages/Lessons.tsx", tagName: "div", classValue: "grow" },
   { file: "pages/Lessons.tsx", tagName: "div", classValue: "tiny dim" },
   { file: "pages/Lessons.tsx", tagName: "link", classValue: "grow" },
@@ -755,7 +763,7 @@ const LTR_ISOLATE_SITES: { file: string; snippet: string }[] = [
   // Refresh Setar archive: a difference line and an attention line, each ONE
   // isolate with its values nested.
   { file: 'components/ArchiveRefresh.tsx', snippet: "<span dir=\"ltr\">\n            {FIELD_NAMES[sg.field]}: {sg.from ? <span dir=\"auto\">{sg.from}</span> : 'none'} → <span dir=\"auto\">{sg.to}</span>" },
-  { file: 'components/ArchiveRefresh.tsx', snippet: '<span dir="ltr">\n                      <span dir="auto">{d.path}</span> — {d.reason}' },
+  { file: 'components/ArchiveRefresh.tsx', snippet: '<span dir="ltr">\n              <span dir="auto">{displayReferencePath(d.path)}</span> — {displayReferencePath(d.reason)}' },
   { file: 'pages/Today.tsx', snippet: '<span dir="ltr">{recs.best.reason}</span>' },
   { file: 'pages/Today.tsx', snippet: '<span dir="ltr">{rec.reason}</span>' },
   { file: 'pages/Today.tsx', snippet: '<span dir="ltr">due {relativeDay(r.dueDate, now)}</span>' },
