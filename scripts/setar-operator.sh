@@ -92,8 +92,17 @@ set_conf() {
   mv -f "$tmp" "$CONF"
 }
 
-ours() { [ "$(/usr/bin/defaults read "$1/Contents/Info" CFBundleIdentifier 2>/dev/null)" = local.practice-compass.setar-classes ]; }
+ours() { [ "$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$1/Contents/Info.plist" 2>/dev/null)" = local.practice-compass.setar-classes ]; }
 apps="$HOME/Applications"; app="$apps/Setar classes.app"
+note="$HOME/Library/Application Support/PracticeCompass/setar-operator-pending.json"
+lock_app() {
+  umask 077
+  mkdir -p "${note%/*}"
+  lock="${note%/*}/setar-operator.lock"
+  [ ! -L "$lock" ] || refuse "The operator lock must be a regular file."
+  exec 9>>"$lock"
+  /usr/bin/lockf -s -t 0 9 || refuse "Setar classes is open. Close it before switching releases."
+}
 MODULES='setar-operator.mjs setar-archive-maintenance.mjs scan-setar-classes.mjs publish-setar-index.mjs'
 
 cmd="${1:-}"
@@ -117,7 +126,7 @@ case "$cmd" in
     rc=0; have=$(nas "$(operator "$PC_REMOTE_DIR") version" </dev/null) || rc=$?
     # 255 is ssh's own failure; any other exit is the configured folder not answering as a release.
     [ "$rc" != 255 ] || refuse "The NAS could not be reached, or it refused this Mac's login. Nothing was changed."
-    [ "$rc" = 0 ] && [ "$have" = "$(cat "$release")" ] || refuse "The NAS release is not the one this Mac app was installed with, so no change was sent. Install again (setar-operator.sh install) or roll back (setar-operator.sh rollback)."
+    [ "$rc" = 0 ] && [ "$have" = "$(cat "$release")" ] || refuse "The NAS release is not the one this Mac app was installed with, so no change was sent. Check PC_REMOTE_NODE in the private configuration, then run setar-operator.sh install from the matching release and reopen Setar classes."
     word=$cmd; [ "$cmd" = rollback-change ] && word=rollback
     remote="$(operator "$PC_REMOTE_DIR") $word"
     # Production publishes through the job's own account by the fixed sudo rule (docs/nas-topology.md).
@@ -136,15 +145,19 @@ case "$cmd" in
     [ -n "${PC_REMOTE_RELEASES:-}" ] || refuse "The operator configuration lacks PC_REMOTE_RELEASES, the owner-only NAS folder for releases; nothing was installed."
     # A release folder holds only the four modules: without its publisher a change could be filed but never published.
     [ -n "${PC_REMOTE_PUBLISH:-}" ] || refuse "The operator configuration lacks PC_REMOTE_PUBLISH, the command that publishes the archive index; nothing was installed."
-    [ ! -e "$HOME/Library/Application Support/PracticeCompass/setar-operator-pending.json" ] || refuse "Finish the pending change in the installed app before switching releases."
+    lock_app
+    if [ -e "$note" ]; then
+      target=$(/usr/bin/plutil -extract destination raw -o - "$note" 2>/dev/null) && [ "$target" = "$destination" ] ||
+        refuse "Restore the pending change's original archive connection and use its matching installer. The recovery note was kept."
+      [ -f "$app/Contents/Resources/release.json" ] || refuse "The installed release record is needed to recover the pending change."
+    fi
     here=$(cd "$(dirname "$SELF")" && pwd)
     stamp=$(date +%Y%m%d-%H%M%S)
     if [ -d "$app" ]; then ours "$app" || refuse "Something else is installed as Setar classes.app; it was left as it is."; fi
     # 1. THE NAS RELEASE: a NEW owner-only folder (mode 700, no link) inside the releases folder, its four
     #    modules streamed over the verified connection, then verified by sha256 against these files.
-    rel="$PC_REMOTE_RELEASES/$stamp-$(/usr/bin/shasum -a 256 "$here/setar-operator.mjs" | cut -c1-12)"
-    nas "umask 077 && [ -d $(q "$PC_REMOTE_RELEASES") ] && [ ! -L $(q "$PC_REMOTE_RELEASES") ] && [ \"\$(stat -c %a $(q "$PC_REMOTE_RELEASES"))\" = 700 ] && mkdir $(q "$rel")" </dev/null ||
-      refuse "The NAS releases folder is missing, a link or not owner-only (mode 700); nothing was installed."
+    rel=$(nas "umask 077 && [ -d $(q "$PC_REMOTE_RELEASES") ] && [ ! -L $(q "$PC_REMOTE_RELEASES") ] && [ \"\$(stat -c %a $(q "$PC_REMOTE_RELEASES"))\" = 700 ] && mktemp -d $(q "$PC_REMOTE_RELEASES/$stamp-XXXXXXXX")" </dev/null) ||
+      refuse "Could not create a new release in the owner-only NAS releases folder. The installed app is unchanged."
     for f in $MODULES; do
       nas "umask 077 && [ ! -e $(q "$rel/$f") ] && cat > $(q "$rel/$f")" < "$here/$f" || refuse "Copying $f to the NAS failed; the app was not changed and the configuration still names the previous release."
     done
@@ -155,9 +168,14 @@ case "$cmd" in
     # 2. ITS STATE FOLDER, established once for this archive (refused if another is already established,
     #    or if this one holds no journal of the archive and nobody said it is new).
     # Only a folder holding this archive's journal — or, said explicitly with PC_NEW_STATE=1, a new one.
-    newstate=''; [ "${PC_NEW_STATE:-}" = 1 ] && newstate='PC_OPERATOR_NEW_STATE=1 '
-    established=$(nas "PC_MAINT_PUBLISH=$(q "$PC_REMOTE_PUBLISH") $newstate$(operator "$rel") establish" </dev/null) || :
-    case "$established" in *'"established"'*) ;; *) refuse "The NAS would not establish the configured private state folder for this archive; nothing was switched. $(why "$established")" ;; esac
+    if [ -e "$note" ]; then
+      [ "$version" = "$(cat "$app/Contents/Resources/release.json")" ] ||
+        refuse "Use the four NAS modules from the installed release to recover this change. The app and recovery note were kept."
+    else
+      newstate=''; [ "${PC_NEW_STATE:-}" = 1 ] && newstate='PC_OPERATOR_NEW_STATE=1 '
+      established=$(nas "PC_MAINT_PUBLISH=$(q "$PC_REMOTE_PUBLISH") $newstate$(operator "$rel") establish" </dev/null) || :
+      case "$established" in *'"established"'*) ;; *) refuse "The NAS would not establish the configured private state folder for this archive; nothing was switched. $(why "$established")" ;; esac
+    fi
     # 2b. ITS PUBLISHER, checked from the new release exactly as a change will use it (a policy check, never a run).
     # Its answer is kept even when it refuses: the NAS says why.
     ready=$(nas "PC_MAINT_PUBLISH=$(q "$PC_REMOTE_PUBLISH") $(operator "$rel") preflight" </dev/null) || :
@@ -197,7 +215,8 @@ PLIST
     ;;
   rollback)
     load_conf
-    [ ! -e "$HOME/Library/Application Support/PracticeCompass/setar-operator-pending.json" ] || refuse "Finish the pending change in the installed app before switching releases."
+    lock_app
+    [ ! -e "$note" ] || refuse "A change is pending. Repair the installed pair with its matching installer and reopen Setar classes before rolling back."
     stamp=$(date +%Y%m%d-%H%M%S)
     kept=$(ls -d "$apps"/"Setar classes (kept "*").app" 2>/dev/null | sort | tail -n 1)
     [ -n "$kept" ] || refuse "There is no kept Setar classes app to put back."

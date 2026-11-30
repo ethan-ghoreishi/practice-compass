@@ -216,7 +216,7 @@ describe('the Setar operator', () => {
     expect(await cli('establish')).toEqual({ established: 'now' });
     expect(await cli('status')).toMatchObject({ state: 'confirmed', contentHash: scanToIndex(root).contentHash });
     const elsewhere = mkdtempSync(join(tmpdir(), 'setar-operator-other-state-'));
-    for (const cmd of ['status', 'retry', 'resume', 'rollback']) {
+    for (const cmd of ['status', 'preflight', 'retry', 'resume', 'rollback']) {
       expect(await cli(cmd, '{}', elsewhere)).toMatchObject({ refused: true, error: expect.stringContaining('established private folder') });
     }
     expect(readdirSync(elsewhere)).toEqual([]);
@@ -260,6 +260,17 @@ describe('the Setar operator', () => {
         (e: { stdout: string }) => JSON.parse(e.stdout),
       );
     };
+    // The same four modules in a fresh release still identify this request.
+    // Moving just the scanner changes the handshake, restoring it recovers the original.
+    const scanner = join(release, 'scan-setar-classes.mjs');
+    const original = readFileSync(scanner);
+    writeFileSync(scanner, Buffer.concat([original, Buffer.from('\n// replaced after installation\n')]));
+    expect(await releaseRun('version')).not.toEqual(version);
+    writeFileSync(scanner, original);
+    expect(await releaseRun('version')).toEqual(version);
+    expect(await releaseRun('status', JSON.stringify({ requestId: 'req-2', previewId: fresh.id }))).toEqual(
+      await cli('status', JSON.stringify({ requestId: 'req-2', previewId: fresh.id })),
+    );
     expect(await releaseRun('preflight')).toMatchObject({ refused: true, error: expect.stringContaining('This release has no publisher') });
     expect(await releaseRun('apply', unpublishable)).toMatchObject({ refused: true, error: expect.stringContaining('This release has no publisher') });
     expect([readFileSync(join(state, 'journal.json'), 'utf8'), declarations(root), (await cli('status', JSON.stringify({ requestId: 'req-no-publisher' }))).request]).toEqual([journalBefore, declaredBefore, null]);

@@ -382,7 +382,8 @@ established, and when it holds no journal of this archive unless the owner
 declares it new with `PC_NEW_STATE=1` — an empty folder named by mistake is
 never bound beside a pending change), then installs the app — recording that `version` line
 (`Contents/Resources/release.json`) and the release folder (`release-dir`) —
-and only then switches the configuration's `PC_REMOTE_DIR`. The replaced app
+and switches the whole bundle in one rename. The installed launcher reads
+its release folder from that bundle. The replaced app
 is kept whole; every release folder stays. Before EVERY change (apply, retry,
 resume, rollback-change) the launcher asks the configured release for its
 `version` and sends nothing unless it is exactly the recorded one.
@@ -392,6 +393,15 @@ state folder other than the established one is refused for every journal
 command, so an empty one can never read as "nothing filed" beside a pending
 change. A lost reply to a change is reported as unknown; the next launch
 inspects that request first (`resume`) and does only what is left.
+
+**Recover a pending change after a release or Node failure.** Close Setar
+classes. Check the Node executable in the private configuration and restore the
+original archive and state settings. Run `sh scripts/setar-operator.sh install`
+with the installed release's four NAS modules. With a pending note, the
+installer checks its destination, the four digests, the existing journal
+location and the publisher. It keeps the note through the switch. Reopen Setar
+classes to inspect that request and finish its publication. A different release
+can be installed after the request is settled.
 
 **Native rehearsal of this round, measured 2026‑11‑29 by the builder** — the
 same disposable folder, synthetic archive and substitute publisher as above
@@ -482,6 +492,16 @@ The installed Mac launcher reached the NAS over host-verified SSH and the existi
 
 A fresh synthetic archive under that parent used a substitute publisher which stored the validated digest and deliberately lost its first reply. Apply filed one registration. Status reported publication unconfirmed. A stale journal token and an extra resume parameter were refused. Reopening the request recognised the published digest, and a duplicate request reported the original confirmation. The original walkthrough still offered its class 42 question.
 
-Rollback restored the prior pair with its original confirmed journal. The first reinstall returned an error. A subsequent install succeeded and the installed launcher matched the lane byte for byte. Its confirmed journal and digest matched the pre-rollback reading. The app cold-launched. This session could not inspect its dialog through desktop automation. The earlier visual rehearsal above and the manual owner walkthrough remain the evidence for recognising the on-screen choice.
+Rollback restored the prior pair with its original confirmed journal. The first reinstall returned an error. Its diagnostic and the binding immediately after that attempt were not captured, so its precise cause and outcome are unknown. A subsequent install succeeded and the installed launcher matched the lane byte for byte. Its confirmed journal and digest matched the pre-rollback reading. The app cold-launched. This session could not inspect its dialog through desktop automation. The earlier visual rehearsal above and the manual owner walkthrough remain the evidence for recognising the on-screen choice.
 
 A separate Swift controller test compiled the current `run`, `questions`, `confirmAndApply` and receipt functions with scripted answers at `ask` and `op`. It used a temporary Mac support folder and real file operations. An occupied receipt survived a second write. An unwritable receipt stopped after preview. An error after Apply kept the receipt. Switching archive stopped before resume, and returning to the original archive resumed the request without reapplying. Registration with zero unnamed demos reached confirmation directly. With two files in a correction, the observed calls after choosing the first were preview, apply and status. Pending publication stopped the second question.
+
+#### Named native test: a pending receipt survives a failed release handshake
+
+Use a temporary Mac home and an owner-only synthetic NAS archive with its own established state, releases and substitute publisher. Keep the original release, the receipt bytes, the request status and the published digest as the comparison values.
+
+1. Install the bundle. Record a request and preview for a synthetic registration. Have the publisher retain the digest and lose its reply. The request must read as filed but unconfirmed.
+2. Change one module in that disposable release. Resume must refuse before making a change. Try rollback with the receipt present, install with the GUI lock held, install with an unavailable Node and install with different module digests. Each refusal must preserve the installed binding, receipt bytes and request status.
+3. Restore the configured Node path and install from the matching source. The switched bundle must name a fresh verified release. Read the identical receipt and journal before resuming. Resume must recognise the original digest and confirm publication. A second resume of those identifiers must report the already-known outcome.
+
+The named AC8 test exercises the module and journal checks portably. This native test exercises the installed shell, macOS file lock and atomic bundle switch over host-verified SSH.

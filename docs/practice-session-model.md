@@ -500,3 +500,12 @@ The preceding tables describe earlier patches. This table records what their tes
 Schema v18 stores the class selected for a reference. V17 data upgrades without inferring provenance. The inbound journey also restores a retained v17 backup in the shipped v17 client and verifies that client refuses a v18 export. Mandatory instructions remain in the root AGENTS.md. The agent-context tests check the baseline prohibitions, file references and 32 KiB reading budget.
 
 The Check also exposed a distinction in the class-file family. Choosing a class file already supplied by the archive is refused. A separately authored manual link to that path remains editable and removable without suppressing the archive file. The existing named archive deletions test now exercises both operations on the same score. The live teacher-question companion verifies that the editor keeps its words during “Finishing routine” and that “Routine complete” follows the storage acknowledgement.
+
+
+### Rework of the three findings sealed on 30 November
+
+| Family | What the last test missed | Shared boundary and recovery proof |
+| --- | --- | --- |
+| `sync-retry-is-bounded` | The engine test stopped at one moved outcome. It never waited for Settings to finish. | “sync stops on a failed save, bounds moving copies and honours the next request” injects a real IndexedDB quota failure. Sync makes zero GitHub calls and export recovers the durable copy. After a successful edit, the test counts remote head reads for persistent movement, a settled retry and a new online request during the last comparison. |
+| `rollback-route-after-storage-upgrade` | AC14 restored the backup before upgrading the origin. | “session model inbound doors preserve live practice and fail before replacing data” cold-loads the previous build on the upgraded origin, then restores the pre-upgrade export on that Mac in a fresh profile. It compares all restored records and file bytes and reads back the original upgraded profile. |
+| `operator-compatible-release` | AC8 proved request recovery through a healthy release. The earlier native rehearsal switched releases with no pending receipt. | AC8 checks the four-module handshake and reads the same request through a restored release. The pending-release rehearsal in `docs/nas-topology.md` exercises the installed shell, the receipt and the pair switch over SSH. |
