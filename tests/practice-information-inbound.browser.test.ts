@@ -206,7 +206,7 @@ describe('a replacement door never installs what it has not checked', () => {
               req.onerror = () => reject(req.error);
               req.onsuccess = () => {
                 const dbh = req.result;
-                const get = dbh.transaction('attachments', 'readonly').objectStore('attachments').get('att-1');
+                const get = dbh.transaction('deviceFiles', 'readonly').objectStore('deviceFiles').get('att-1');
                 get.onsuccess = () => {
                   const row = get.result as { blob?: Blob } | undefined;
                   if (!row?.blob) return resolve(null);

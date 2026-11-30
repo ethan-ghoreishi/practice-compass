@@ -172,6 +172,7 @@ function portsFor(device: Device, git: FakeGit): SyncPorts {
         rev: device.rev,
         deviceName: device.name,
       }),
+      current: async (snapshot) => snapshot.rev === device.rev,
       applySnapshot: async (stateText, files) => {
         device.db = (JSON.parse(stateText) as { data: Record<string, unknown> }).data;
         device.files = files;
@@ -647,6 +648,53 @@ describe('attachment content across devices', () => {
     expect([again.kind, await git.getHead(), shown(again).remoteHead]).toEqual(['conflict', headAfter, headAfter]);
     expect((await resolveSyncConflict(portsFor(phone, git), 'remote', shown(again))).kind).toBe('pulled');
     await inStep();
+
+    // Both pull doors must re-read the head after preserving the losing copy.
+    for (const deliberate of [false, true]) {
+      const transport = new FakeGit();
+      const sender = makeDevice('sender');
+      const receiver = makeDevice('receiver');
+      await runSync(portsFor(sender, transport));
+      await runSync(portsFor(receiver, transport));
+      mutate(sender, { items: [{ title: 'shown' }] });
+      await runSync(portsFor(sender, transport));
+      if (deliberate) mutate(receiver, { items: [{ title: 'local' }] });
+      const ports = portsFor(receiver, transport);
+      const before = structuredClone([receiver.db, receiver.book]);
+      ports.local.archivePreSync = async () => {
+        mutate(sender, { items: [{ title: 'later' }] });
+        expect((await runSync(portsFor(sender, transport))).kind).toBe('pushed');
+      };
+      const outcome = deliberate
+        ? await resolveSyncConflict(ports, 'remote', shown(await runSync(ports)))
+        : await runSync(ports);
+      expect(outcome).toMatchObject({ kind: 'error', rerun: true });
+      expect([receiver.db, receiver.book]).toEqual(before);
+    }
+
+    // Both publication paths can lose ownership after a successful ref update.
+    for (const deliberate of [false, true]) {
+      const transport = new FakeGit();
+      const writer = makeDevice('writer');
+      const peer = makeDevice('peer');
+      await runSync(portsFor(writer, transport));
+      await runSync(portsFor(peer, transport));
+      mutate(writer, { items: [{ title: 'local' }] });
+      if (deliberate) {
+        mutate(peer, { items: [{ title: 'other' }] });
+        await runSync(portsFor(peer, transport));
+      }
+      const ports = portsFor(writer, transport);
+      const advance = transport.advanceHead.bind(transport);
+      transport.advanceHead = async (sha, parent) => {
+        const result = await advance(sha, parent);
+        writer.book = { ...writer.book, lastRemoteCommit: 'later-run' };
+        return result;
+      };
+      const outcome = deliberate ? await resolveSyncConflict(ports, 'local', shown(await runSync(ports))) : await runSync(ports);
+      expect(outcome).toMatchObject({ kind: 'error', rerun: true });
+      expect(writer.book.lastRemoteCommit).toBe('later-run');
+    }
 
     // 6. TWO FIRST PUSHES: X reads an empty repository, Y initialises it and
     //    publishes before X initialises. X's first push was decided against an

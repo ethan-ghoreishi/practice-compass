@@ -514,7 +514,7 @@ function SyncSection() {
               <div className="card card-quiet stack-sm">
                 <div className="small">
                   Both copies have changes. Choose which one to continue from — the other is <strong>archived, not
-                  destroyed</strong> (restorable below / from the repo's archive branches).
+                  destroyed</strong>.
                 </div>
                 <div className="tiny dim">
                   This device ({status.conflict.local.deviceName || 'unnamed'}) · revision r{status.conflict.local.rev ?? '—'}
@@ -557,11 +557,11 @@ function SyncSection() {
                 <span>
                   Archived copy from {fmt(status.archiveMeta?.savedAt)} ({status.archiveMeta?.reason ?? 'pre-sync'}) is
                   kept on this device.
-                  {status.archiveMeta?.missing?.length
+                  {status.archiveProblem && status.archiveMeta?.missing?.length
                     ? ` It is INCOMPLETE — ${status.archiveMeta.missing.length} file${status.archiveMeta.missing.length === 1 ? '' : 's'} it describes had no contents on this device (${status.archiveMeta.missing.join(', ')}) — so it cannot be restored here: importing refuses a copy without its files.`
-                    : ''}
+                    : status.archiveProblem ? ` It cannot be restored. ${status.archiveProblem}` : ''}
                 </span>
-                {!status.archiveMeta?.missing?.length && (
+                {!status.archiveProblem && (
                   <button className="btn btn-ghost btn-sm" disabled={busy} onClick={restoreArchive} style={{ flex: 'none' }}>
                     Restore it
                   </button>

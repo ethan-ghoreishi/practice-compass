@@ -63,8 +63,8 @@ const FIXTURE = `(() => {
     req.onerror = () => reject(req.error);
     req.onsuccess = () => {
       const db = req.result;
-      const tx = open.call(db, ['attachments', 'kv'], 'readwrite');
-      const store = tx.objectStore('kv');
+      const tx = open.call(db, ['deviceFiles', 'deviceState'], 'readwrite');
+      const store = tx.objectStore('deviceState');
       const spin = () => { if (!pc.release) store.count().onsuccess = spin; };
       spin();
       tx.oncomplete = () => db.close();
@@ -75,14 +75,14 @@ const FIXTURE = `(() => {
   IDBDatabase.prototype.transaction = function (stores, mode, options) {
     const tx = open.call(this, stores, mode, options);
     const names = [...tx.objectStoreNames];
-    if (mode === 'readwrite' && names.length === 2 && names.includes('kv') && names.includes('attachments')) {
+    if (mode === 'readwrite' && names.length === 2 && names.includes('deviceState') && names.includes('deviceFiles')) {
       if (pc.onQueued) { const done = pc.onQueued; pc.onQueued = null; done(true); }
       if (pc.crashAfterCommit) { pc.crashAfterCommit = false; tx.addEventListener('complete', () => location.reload()); }
     }
     return tx;
   };
   IDBObjectStore.prototype.put = function (value, key) {
-    if (pc.failEnvelope && this.name === 'kv' && value && value.key === 'practice-compass' && this.transaction.objectStoreNames.length === 2) {
+    if (pc.failEnvelope && this.name === 'deviceState' && value && value.key === 'practice-compass' && this.transaction.objectStoreNames.length === 2) {
       pc.failEnvelope = false;
       throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
     }
@@ -139,7 +139,7 @@ const bytes = (page: Page) =>
         req.onerror = () => reject(req.error);
         req.onsuccess = () => {
           const db = req.result;
-          const all = db.transaction('attachments', 'readonly').objectStore('attachments').getAll();
+          const all = db.transaction('deviceFiles', 'readonly').objectStore('deviceFiles').getAll();
           all.onsuccess = async () => {
             db.close();
             const out: Record<string, string> = {};
@@ -159,7 +159,7 @@ const damage = (page: Page, id: string, text: string) =>
         req.onerror = () => reject(req.error);
         req.onsuccess = () => {
           const db = req.result;
-          const store = db.transaction('attachments', 'readwrite').objectStore('attachments');
+          const store = db.transaction('deviceFiles', 'readwrite').objectStore('deviceFiles');
           const row = store.get(id);
           row.onsuccess = () => {
             store.put({ ...(row.result as object), blob: new Blob([text], { type: 'application/pdf' }) });
@@ -179,8 +179,8 @@ const keepArchive = (page: Page, value: string) =>
         req.onerror = () => reject(req.error);
         req.onsuccess = () => {
           const db = req.result;
-          const tx = db.transaction('kv', 'readwrite');
-          tx.objectStore('kv').put({ key: 'pc-pre-sync-archive', value });
+          const tx = db.transaction('deviceState', 'readwrite');
+          tx.objectStore('deviceState').put({ key: 'pc-pre-sync-archive', value });
           tx.oncomplete = () => (db.close(), resolve());
           tx.onerror = () => reject(tx.error);
         };
@@ -205,9 +205,9 @@ const LEGACY_RACE = (legacy: string, other: string) => `(() => {
   let armed = true;
   IDBDatabase.prototype.transaction = function (stores, mode, options) {
     const names = typeof stores === 'string' ? [stores] : [...stores];
-    if (armed && mode === 'readwrite' && names.length === 1 && names[0] === 'kv') {
+    if (armed && mode === 'readwrite' && names.length === 1 && names[0] === 'deviceState') {
       armed = false;
-      const kv = open.call(this, ['kv'], 'readwrite').objectStore('kv');
+      const kv = open.call(this, ['deviceState'], 'readwrite').objectStore('deviceState');
       kv.put({ key: 'practice-compass', value: ${JSON.stringify(other)} });
       kv.put({ key: 'practice-compass:writer', value: 'window-b:1' });
     }
@@ -278,8 +278,9 @@ describe('snapshot installs', () => {
       await page.getByRole('button', { name: 'Start a block' }).click();
       await page.getByRole('button', { name: 'Finish' }).click();
       await page.getByRole('button', { name: 'Save without a result' }).click();
-      await page.getByRole('navigation', { name: 'Primary' }).waitFor();
+      await page.getByRole('heading', { name: 'Closing practice' }).waitFor();
       await release(page);
+      await page.getByRole('navigation', { name: 'Primary' }).waitFor();
       await persistedUntil(app, (s) => (s.state as Persisted).db.blocks.length, (n) => n === 1);
       expect(await bytes(page)).toEqual(LOCAL_BYTES);
       expect(await stored(app)).toEqual({ items: [I1], attachments: ['X', 'Y'], blocks: 1, active: null });
@@ -441,6 +442,13 @@ describe('snapshot installs', () => {
       expect(await bytes(page)).toEqual({ Y: SECOND_Y });
       expect(await stored(app)).toEqual({ items: [I1, 'item-2'], attachments: ['Y'], blocks: 0, active: null });
 
+      // Equal length and id do not make another owner's bytes this file.
+      const other = JSON.parse(INCOMING);
+      delete other.files;
+      await importBackup(app, 'same-size-other-owner.json', JSON.stringify(other));
+      expect(await importOutcome(app)).toContain('do not match its record');
+      expect(exported(await exportBackup(app))).toEqual({ described: ['Y'], files: { Y: SECOND_Y } });
+
       // 11. DELIBERATE ERASURE is the same one-transaction install: a disk that
       //     refuses the emptied envelope leaves records AND bytes; a window
       //     another one has moved past cannot erase; a sound one empties both
@@ -476,10 +484,16 @@ describe('snapshot installs', () => {
       //     offered as restorable: importing refuses such a copy.
       await installFakeGitHub(page, newFakeRemote());
       await connectSync(app);
-      await keepArchive(page, JSON.stringify({ meta: { savedAt: T, reason: 'before taking the GitHub copy', missing: ['lost.pdf'] }, backupText: LOCAL }));
+      await keepArchive(page, JSON.stringify({ meta: { savedAt: T, reason: 'before taking the GitHub copy', missing: ['lost.pdf'] }, backupText: backup([item(I1, I1_TITLE)], [meta('lost', 'lost.pdf', 'gone')], []) }));
       await reload(app);
       await openSettings(app);
       await said(page, 'It is INCOMPLETE — 1 file it describes had no contents on this device (lost.pdf) — so it cannot be restored here: importing refuses a copy without its files.');
+
+      await keepArchive(page, JSON.stringify({ meta: { savedAt: T, reason: 'older archive' }, backupText: backup([item(I1, I1_TITLE)], [meta('lost', 'lost.pdf', 'gone')], []) }));
+      await reload(app);
+      await openSettings(app);
+      await said(page, 'It cannot be restored.');
+      expect(await page.getByRole('button', { name: 'Restore it' }).count()).toBe(0);
 
       // 14. DAMAGED BYTES HERE — another size under a record's id — are never
       //     exported as that file: the export names it missing and is INCOMPLETE.
@@ -511,6 +525,29 @@ describe('snapshot installs', () => {
       await persistedUntil(first, (s) => (s.state as Persisted).active?.itemId ?? '', (id) => id === 'item-b');
       await reload(first);
       expect(await stored(first)).toEqual({ items: ['item-b'], attachments: [], blocks: 0, active: 'item-b' });
+      const isolated = await first.page.context().browser()!.newContext();
+      try {
+        const malformed = JSON.stringify({ version: 17, state: { db: { schemaVersion: 17, items: 'damaged' } } });
+        await isolated.addInitScript(text => localStorage.setItem('practice-compass', text), malformed);
+        const bad = await isolated.newPage();
+        await bad.goto(first.origin);
+        await bad.getByText('Your saved data couldn’t be loaded safely').waitFor();
+        const untouched = await bad.evaluate(async () => {
+          const db = await new Promise<IDBDatabase>(resolve => {
+            const request = indexedDB.open('practice-compass');
+            request.onsuccess = () => resolve(request.result);
+          });
+          const keys = await new Promise<IDBValidKey[]>(resolve => {
+            const get = db.transaction('deviceState').objectStore('deviceState').getAllKeys();
+            get.onsuccess = () => resolve(get.result);
+          });
+          db.close();
+          return { keys, legacy: localStorage.getItem('practice-compass') };
+        });
+        expect(untouched).toEqual({ keys: [], legacy: malformed });
+      } finally {
+        await isolated.close();
+      }
       expect(first.pageErrors.map((e) => e.message)).toEqual([]);
     } finally {
       await first.close();

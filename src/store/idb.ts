@@ -1,4 +1,5 @@
-import Dexie, { type Table } from 'dexie';
+import Dexie, { type Table, type Transaction } from 'dexie';
+import { validateDB, validateUnfinishedText, validateUnfinishedRun, type AttachmentMeta } from '../domain';
 import type { StateStorage } from 'zustand/middleware';
 
 // ---------------------------------------------------------------------------
@@ -24,8 +25,8 @@ export interface AttachmentBlob {
 }
 
 class PracticeCompassDB extends Dexie {
-  kv!: Table<KV, string>;
-  attachments!: Table<AttachmentBlob, string>;
+  deviceState!: Table<KV, string>;
+  deviceFiles!: Table<AttachmentBlob, string>;
 
   constructor() {
     super('practice-compass');
@@ -49,6 +50,25 @@ class PracticeCompassDB extends Dexie {
             delete row.itemId;
           });
       });
+    // Old windows write without a marker. Their transactions must fail even
+    // when Dexie reopens the upgraded database after a versionchange.
+    this.version(3)
+      .stores({ kv: null, attachments: null, deviceState: 'key', deviceFiles: 'id, ownerId' })
+      .upgrade((tx) => {
+        // Dexie just created the two empty destinations. Rename the originals
+        // in this versionchange transaction without copying any file bytes.
+        for (const [oldName, newName] of [['kv', 'deviceState'], ['attachments', 'deviceFiles']]) {
+          tx.idbtrans.db.deleteObjectStore(newName);
+          tx.idbtrans.objectStore(oldName).name = newName;
+        }
+      });
+    // Dexie can recreate missing tables when old code reopens. Keep its table
+    // names occupied; its records have no "retiredKey" and cannot be saved.
+    const refuseOlderBuild = (tx: Transaction) => tx.table('kv').put({
+      retiredKey: 'practice-compass', value: JSON.stringify({ version: 18, state: { db: { schemaVersion: 18 } } }),
+    });
+    this.version(4).stores({ kv: 'retiredKey', attachments: 'retiredKey, ownerId' }).upgrade(refuseOlderBuild);
+    this.on('populate', refuseOlderBuild);
   }
 }
 
@@ -139,7 +159,7 @@ export function onStaleWindow(fn: () => void): () => void {
 }
 
 async function readGeneration(): Promise<number> {
-  return Number((await idb.kv.get(GENERATION_KEY))?.value ?? 0) || 0;
+  return Number((await idb.deviceState.get(GENERATION_KEY))?.value ?? 0) || 0;
 }
 
 const ownsWriter = (w: string | null) => w === seenWriter || (w !== null && w.startsWith(`${windowId}:`));
@@ -158,7 +178,7 @@ function markStale(): void {
  * the write back.
  */
 function checkedWrite(tables: Parameters<typeof idb.transaction>[1][], captured: number | null, write: () => Promise<unknown>): Promise<void> {
-  return idb.transaction('rw', [idb.kv, ...tables.filter((t) => t !== idb.kv)], () => Promise.all([assertCurrent(captured), write()])).then(() => undefined);
+  return idb.transaction('rw', [idb.deviceState, ...tables.filter((t) => t !== idb.deviceState)], () => Promise.all([assertCurrent(captured), write()])).then(() => undefined);
 }
 
 /**
@@ -170,7 +190,7 @@ function checkedWrite(tables: Parameters<typeof idb.transaction>[1][], captured:
  */
 async function assertCurrent(captured: number | null): Promise<void> {
   if (captured === null) return;
-  const [g, w] = await Promise.all([readGeneration(), idb.kv.get(WRITER_KEY)]);
+  const [g, w] = await Promise.all([readGeneration(), idb.deviceState.get(WRITER_KEY)]);
   const otherWrote = !ownsWriter(w?.value ?? null);
   if (g === captured && !otherWrote) return;
   if (otherWrote || g !== generation) markStale();
@@ -178,8 +198,8 @@ async function assertCurrent(captured: number | null): Promise<void> {
 }
 
 /** Has another window changed storage under this one? Read-only; marks this window stale when so. */
-function probeCurrent(): Promise<void> {
-  return idb.transaction('r', idb.kv, () => assertCurrent(generation));
+export function probeCurrent(): Promise<void> {
+  return idb.transaction('r', idb.deviceState, () => assertCurrent(generation));
 }
 channel?.addEventListener('message', () => void probeCurrent().catch(() => undefined));
 
@@ -189,7 +209,7 @@ channel?.addEventListener('message', () => void probeCurrent().catch(() => undef
  */
 export const idbStorage: StateStorage = {
   getItem: async (name) => {
-    const [rec, gen, writer] = await idb.transaction('r', idb.kv, async () => [await idb.kv.get(name), await readGeneration(), await idb.kv.get(WRITER_KEY)] as const);
+    const [rec, gen, writer] = await idb.transaction('r', idb.deviceState, async () => [await idb.deviceState.get(name), await readGeneration(), await idb.deviceState.get(WRITER_KEY)] as const);
     if (name === PERSIST_KEY) {
       generation = gen;
       seenWriter = writer?.value ?? null;
@@ -210,18 +230,25 @@ export const idbStorage: StateStorage = {
     if (ls != null) {
       const legacy = ls;
       const marker = name === PERSIST_KEY ? nextWriter() : null;
-      return idb.transaction('rw', idb.kv, async () => {
-        const [now, gen, writer] = [await idb.kv.get(name), await readGeneration(), await idb.kv.get(WRITER_KEY)];
+      const restored = await idb.transaction('rw', idb.deviceState, async () => {
+        const [now, gen, writer] = [await idb.deviceState.get(name), await readGeneration(), await idb.deviceState.get(WRITER_KEY)];
+        if (now) return { value: now.value, gen, writer: writer?.value ?? null };
         if (name === PERSIST_KEY) {
-          generation = gen;
-          seenWriter = now ? (writer?.value ?? null) : marker;
-          landed = now?.value ?? legacy;
+          const { state } = JSON.parse(legacy);
+          validateDB(state?.db);
+          const refusal = validateUnfinishedText(state.active) || validateUnfinishedRun(state);
+          if (refusal) throw new Error(refusal);
         }
-        if (now) return now.value;
-        await idb.kv.put({ key: name, value: legacy });
-        if (marker) await idb.kv.put({ key: WRITER_KEY, value: marker });
-        return legacy;
+        await idb.deviceState.put({ key: name, value: legacy });
+        if (marker) await idb.deviceState.put({ key: WRITER_KEY, value: marker });
+        return { value: legacy, gen, writer: marker };
       });
+      if (name === PERSIST_KEY) {
+        generation = restored.gen;
+        seenWriter = restored.writer;
+        landed = restored.value;
+      }
+      return restored.value;
     }
     if (name === PERSIST_KEY) storageWasEmpty = true;
     return null;
@@ -244,8 +271,8 @@ export const idbStorage: StateStorage = {
     }
     const marker = name === PERSIST_KEY ? nextWriter() : null;
     inFlight++;
-    const write = checkedWrite([idb.kv], captured, () =>
-      Promise.all([idb.kv.put({ key: name, value }), marker ? idb.kv.put({ key: WRITER_KEY, value: marker }) : null]),
+    const write = checkedWrite([idb.deviceState], captured, () =>
+      Promise.all([idb.deviceState.put({ key: name, value }), marker ? idb.deviceState.put({ key: WRITER_KEY, value: marker }) : null]),
     ).then(() => {
       if (name === PERSIST_KEY) landed = value;
       channel?.postMessage('landed');
@@ -265,30 +292,30 @@ export const idbStorage: StateStorage = {
     await write.catch(() => undefined);
   },
   // Unreached today (nothing calls `persist.clearStorage`), and checked like every other write if it ever is.
-  removeItem: (name) => checkedWrite([idb.kv], name === PERSIST_KEY ? generation : null, () => idb.kv.delete(name)),
+  removeItem: (name) => checkedWrite([idb.deviceState], name === PERSIST_KEY ? generation : null, () => idb.deviceState.delete(name)),
 };
 
 // --- Attachment blob helpers -----------------------------------------------
 
 /** A blob write or deletion, refused once another window has replaced storage under this one. */
 function blobWrite(work: () => Promise<unknown>): Promise<void> {
-  return checkedWrite([idb.kv, idb.attachments], generation, work);
+  return checkedWrite([idb.deviceState, idb.deviceFiles], generation, work);
 }
 
 export async function putBlob(id: string, ownerId: string, blob: Blob): Promise<void> {
-  await blobWrite(() => idb.attachments.put({ id, ownerId, blob }));
+  await blobWrite(() => idb.deviceFiles.put({ id, ownerId, blob }));
 }
 
 export async function getBlob(id: string): Promise<Blob | undefined> {
-  return (await idb.attachments.get(id))?.blob;
+  return (await idb.deviceFiles.get(id))?.blob;
 }
 
 export async function deleteBlob(id: string): Promise<void> {
-  await blobWrite(() => idb.attachments.delete(id));
+  await blobWrite(() => idb.deviceFiles.delete(id));
 }
 
 export async function deleteBlobsForOwner(ownerId: string): Promise<void> {
-  await blobWrite(() => idb.attachments.where('ownerId').equals(ownerId).delete());
+  await blobWrite(() => idb.deviceFiles.where('ownerId').equals(ownerId).delete());
 }
 
 // --- Installing a whole database -------------------------------------------
@@ -333,7 +360,7 @@ export function installCommitting(): boolean {
  */
 export async function installSnapshot(args: {
   blobs: AttachmentBlob[] | null;
-  requireHeld: { id: string; name: string; size: number }[];
+  requireHeld: AttachmentMeta[];
   lastCheck: () => string | null;
   envelope: () => string;
   onCommitted: () => void;
@@ -344,7 +371,7 @@ export async function installSnapshot(args: {
   let next = 0;
   let envelope: string | null = null;
   try {
-    await idb.transaction('rw', idb.kv, idb.attachments, async () => {
+    await idb.transaction('rw', idb.deviceState, idb.deviceFiles, async () => {
       try {
         await assertCurrent(captured);
       } catch (e) {
@@ -352,7 +379,7 @@ export async function installSnapshot(args: {
       }
       if (args.requireHeld.length > 0) {
         // Blob handles only — their size is known without reading a byte.
-        const rows = await idb.attachments.where(':id').anyOf(args.requireHeld.map((a) => a.id)).toArray();
+        const rows = await idb.deviceFiles.where(':id').anyOf(args.requireHeld.map((a) => a.id)).toArray();
         const held = new Map(rows.map((r) => [r.id, r]));
         const absent = args.requireHeld.find((a) => !held.has(a.id));
         if (absent) {
@@ -362,7 +389,14 @@ export async function installSnapshot(args: {
           );
         }
         // An id names a record, never its bytes: bytes of another size are not this record's file.
-        const unlike = args.requireHeld.find((a) => held.get(a.id)!.blob.size !== a.size);
+        const envelope = await idb.deviceState.get(PERSIST_KEY);
+        const local: AttachmentMeta[] = envelope ? JSON.parse(envelope.value).state.db.attachments ?? [] : [];
+        const owners = new Map(local.map((a) => [a.id, a]));
+        const unlike = args.requireHeld.find((a) => {
+          const owner = owners.get(a.id);
+          return held.get(a.id)!.blob.size !== a.size || owner?.ownerType !== a.ownerType ||
+            owner.ownerId !== a.ownerId || owner.name !== a.name || owner.mime !== a.mime;
+        });
         if (unlike) {
           throw new InstallRefusal(
             'missing',
@@ -371,17 +405,17 @@ export async function installSnapshot(args: {
         }
       }
       if (args.blobs) {
-        await idb.attachments.clear();
-        if (args.blobs.length > 0) await idb.attachments.bulkPut(args.blobs);
+        await idb.deviceFiles.clear();
+        if (args.blobs.length > 0) await idb.deviceFiles.bulkPut(args.blobs);
       }
       next = (await readGeneration()) + 1;
-      await idb.kv.put({ key: GENERATION_KEY, value: String(next) });
+      await idb.deviceState.put({ key: GENERATION_KEY, value: String(next) });
       const refusal = args.lastCheck();
       if (refusal) throw new InstallRefusal('refused', refusal);
       committing = true;
       envelope = args.envelope();
-      await idb.kv.put({ key: PERSIST_KEY, value: envelope });
-      await idb.kv.put({ key: WRITER_KEY, value: nextWriter() });
+      await idb.deviceState.put({ key: PERSIST_KEY, value: envelope });
+      await idb.deviceState.put({ key: WRITER_KEY, value: nextWriter() });
     });
     generation = next;
     landed = envelope;
@@ -405,9 +439,9 @@ export async function installSnapshot(args: {
  * (its records could name bytes this window's never did).
  */
 export async function readDurableCopy(): Promise<{ envelope: string | null; blobs: AttachmentBlob[] }> {
-  return idb.transaction('r', idb.kv, idb.attachments, async () => {
+  return idb.transaction('r', idb.deviceState, idb.deviceFiles, async () => {
     await assertCurrent(generation);
-    return { envelope: (await idb.kv.get(PERSIST_KEY))?.value ?? null, blobs: await idb.attachments.toArray() };
+    return { envelope: (await idb.deviceState.get(PERSIST_KEY))?.value ?? null, blobs: await idb.deviceFiles.toArray() };
   });
 }
 
@@ -417,7 +451,7 @@ export async function readDurableCopy(): Promise<{ envelope: string | null; blob
  * it, which is what `allBlobs()` above would cost for the same question.
  */
 export async function heldBlobIds(): Promise<Set<string>> {
-  return new Set((await idb.attachments.toCollection().primaryKeys()) as string[]);
+  return new Set((await idb.deviceFiles.toCollection().primaryKeys()) as string[]);
 }
 
 // --- Pre-sync archive slot ---------------------------------------------------
@@ -436,25 +470,21 @@ export interface PreSyncArchiveMeta {
   missing?: string[];
 }
 
-export async function savePreSyncArchive(meta: PreSyncArchiveMeta, backupText: string): Promise<void> {
-  await idb.kv.put({ key: ARCHIVE_KEY, value: JSON.stringify({ meta, backupText }) });
+export async function savePreSyncArchive(meta: PreSyncArchiveMeta, backupText: string, expectedRev: number): Promise<void> {
+  const captured = generation;
+  await idb.transaction('rw', idb.deviceState, async () => {
+    await assertCurrent(captured);
+    const row = await idb.deviceState.get(PERSIST_KEY);
+    if ((row ? JSON.parse(row.value).state.rev ?? 0 : 0) !== expectedRev) throw new Error('Practice changed while saving the pre-sync archive. Compare the copies again.');
+    await idb.deviceState.put({ key: ARCHIVE_KEY, value: JSON.stringify({ meta, backupText }) });
+  });
 }
 
-export async function loadPreSyncArchiveMeta(): Promise<PreSyncArchiveMeta | null> {
-  const row = await idb.kv.get(ARCHIVE_KEY);
+export async function readPreSyncArchive(): Promise<{ meta: PreSyncArchiveMeta; backupText: string } | null> {
+  const row = await idb.deviceState.get(ARCHIVE_KEY);
   if (!row) return null;
   try {
-    return (JSON.parse(row.value) as { meta: PreSyncArchiveMeta }).meta;
-  } catch {
-    return null;
-  }
-}
-
-export async function loadPreSyncArchive(): Promise<string | null> {
-  const row = await idb.kv.get(ARCHIVE_KEY);
-  if (!row) return null;
-  try {
-    return (JSON.parse(row.value) as { backupText: string }).backupText;
+    return JSON.parse(row.value);
   } catch {
     return null;
   }

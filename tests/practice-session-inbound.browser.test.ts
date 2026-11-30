@@ -28,7 +28,7 @@ import { SCHEMA_VERSION } from '../src/domain/types';
 import { hashState } from '../src/domain/canonical';
 
 // ---------------------------------------------------------------------------
-// ac-14 — every door a database can arrive through reaches the SAME v17 model,
+// ac-14 — every door a database can arrive through reaches the current schema,
 // and none of them replaces live practice or installs what it has not checked.
 // Hydration (`migrate` AND `merge`), the Settings importer (state and full),
 // a sync pull, "Take the GitHub copy", the archive restore and the cold-start
@@ -74,7 +74,7 @@ const generation = (page: import('playwright').Page) =>
         req.onerror = () => reject(req.error);
         req.onsuccess = () => {
           const dbh = req.result;
-          const get = dbh.transaction('kv', 'readonly').objectStore('kv').get('practice-compass:generation');
+          const get = dbh.transaction('deviceState', 'readonly').objectStore('deviceState').get('practice-compass:generation');
           get.onsuccess = () => {
             dbh.close();
             resolve(Number((get.result as { value?: string } | undefined)?.value ?? 0));
@@ -92,7 +92,7 @@ const attachmentText = (page: import('playwright').Page) =>
         req.onerror = () => reject(req.error);
         req.onsuccess = () => {
           const dbh = req.result;
-          const get = dbh.transaction('attachments', 'readonly').objectStore('attachments').get('att-1');
+          const get = dbh.transaction('deviceFiles', 'readonly').objectStore('deviceFiles').get('att-1');
           get.onsuccess = () => {
             const row = get.result as { blob?: Blob } | undefined;
             if (!row?.blob) {
@@ -110,7 +110,7 @@ const attachmentText = (page: import('playwright').Page) =>
       }),
   );
 
-describe('every inbound door reaches the same v17 model', () => {
+describe('every inbound door reaches the current schema', () => {
   it('session model inbound doors preserve live practice and fail before replacing data', async () => {
     for (const engine of ['chromium', 'webkit'] as Engine[]) {
       const app = await openPracticeApp({ now: CLOCK, engine });
@@ -314,10 +314,7 @@ describe('every inbound door reaches the same v17 model', () => {
       }
     }
 
-    // --- 10. ROLLBACK to the build before this lane (4c7f610, same schema) ---
-    // Reinstalling it must read what this build writes: plan rows with keys
-    // and measured seconds, a block tagged with its row, routine keys, the
-    // install generation row — and this build's full export.
+    // A v17 client can restore its retained backup and must refuse v18.
     const prior = join(mkdtempSync(join(tmpdir(), 'pc-prior-')), 'app');
     execFileSync('git', ['worktree', 'add', '--detach', prior, '4c7f61068ee76d83e6991f5a772575f47af95f60'], { stdio: 'pipe' });
     symlinkSync(join(process.cwd(), 'node_modules'), join(prior, 'node_modules'));
@@ -334,29 +331,57 @@ describe('every inbound door reaches the same v17 model', () => {
       await now.page.getByRole('button', { name: 'Pause' }).click();
       const written = await persistedUntil(now, (s) => s.state as { activePlan: { segments: { key?: string }[] } | null; active: { plan?: unknown } | null }, (st) => !!st.active?.plan);
       expect(written.activePlan!.segments.every((seg) => typeof seg.key === 'string')).toBe(true);
-      // The prior build imports this build's export…
-      await importBackup(before, 'from-this-build.json', fullExport);
+      await importBackup(before, 'prior.json', wrap({ ...v16Db(), attachments: [] }));
       expect(await importOutcome(before)).toContain('Imported');
-      // …and hydrates this build's envelope, the plan and its open block intact.
-      await writePersistedState(before, written, SCHEMA_VERSION);
-      await before.page.evaluate(
-        () =>
-          new Promise<void>((resolve, reject) => {
-            const req = indexedDB.open('practice-compass');
-            req.onerror = () => reject(req.error);
-            req.onsuccess = () => {
-              const tx = req.result.transaction('kv', 'readwrite');
-              tx.objectStore('kv').put({ key: 'practice-compass:generation', value: '3' });
-              tx.oncomplete = () => (req.result.close(), resolve());
-              tx.onerror = () => reject(tx.error);
-            };
-          }),
-      );
+      const retained = await exportBackup(before);
+      const previous = await readPersistedState(before);
+      await importBackup(before, 'from-this-build.json', fullExport);
+      expect(await importOutcome(before)).toMatch(/newer version/i);
+      expect(await readPersistedState(before)).toEqual(previous);
+      await importBackup(before, 'retained-v17.json', retained);
+      expect(await importOutcome(before)).toContain('Imported');
       await reload(before);
-      await goTo(before, '/active');
-      await before.page.getByRole('button', { name: 'Resume' }).waitFor();
-      expect(((await readPersistedState(before)).state as { activePlan: unknown }).activePlan).toBeTruthy();
-      expect(before.pageErrors.map((e) => e.message)).toEqual([]);
+      expect((await readPersistedState(before)).version).toBe(17);
+      // Two releases open on one origin. Let the old tab acknowledge a real
+      // paused block and attachment before the new tab upgrades the stores.
+      await importBackup(before, 'with-bytes.json', wrap(v16Db(), [ATTACHMENT]));
+      expect(await importOutcome(before)).toContain('Imported');
+      await goTo(before, '/items/i-auto');
+      await before.page.getByRole('button', { name: 'Start a block' }).click();
+      await before.page.getByRole('button', { name: 'Pause' }).click();
+      const held = await persistedUntil(before, s => (s.state as { active?: { running: boolean } }).active, a => a?.running === false);
+      const upgraded = await before.page.context().newPage();
+      await upgraded.route('**/*', async route => {
+        const url = new URL(route.request().url());
+        const response = await route.fetch({ url: new URL(url.pathname + url.search, now.origin).href });
+        await route.fulfill({ response });
+      });
+      await upgraded.goto(before.origin);
+      await upgraded.getByRole('navigation', { name: 'Primary' }).waitFor();
+      const shared = { ...before, page: upgraded };
+      const durable = await readPersistedState(shared);
+      expect(durable.version).toBe(SCHEMA_VERSION);
+      expect((durable.state as { active: unknown }).active).toEqual(held);
+      expect(await attachmentText(upgraded)).toBe('practice-session attachment bytes');
+      // Exercise the shipped previous writer after Dexie's versionchange
+      // reconnect. The press is real; wait on that build's own acknowledgement.
+      await before.page.getByRole('button', { name: 'Resume' }).click();
+      const oldWrite = await before.page.evaluate(`(async () => {
+        const m = await import('/src/store/idb.ts');
+        const tx = await new Promise(resolve => {
+          const r = indexedDB.open('practice-compass');
+          r.onsuccess = () => { const db = r.result; const key = db.transaction('kv').objectStore('kv').keyPath; db.close(); resolve(key); };
+        });
+        await m.idbStorage.setItem('practice-compass', 'superseded write');
+        const answer = await m.storageSettled().then(() => 'accepted', err => err.name);
+        const file = await m.putBlob('att-1', 'other-item', new Blob(['old tab'])).then(() => 'accepted', err => err.name);
+        await m.clearBlobs();
+        return { key: tx, answer, file };
+      })()`);
+      expect(oldWrite).toMatchObject({ key: 'retiredKey', answer: expect.not.stringMatching(/^accepted$/), file: expect.not.stringMatching(/^accepted$/) });
+      expect(await readPersistedState(shared)).toEqual(durable);
+      expect(await attachmentText(upgraded)).toBe('practice-session attachment bytes');
+      await upgraded.close();
       expect(now.pageErrors.map((e) => e.message)).toEqual([]);
     } finally {
       await now.close();

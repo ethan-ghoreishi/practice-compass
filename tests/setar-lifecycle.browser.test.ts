@@ -374,7 +374,7 @@ describe('the Setar lesson lifecycle, rendered', () => {
               req.onerror = () => reject(req.error);
               req.onsuccess = () => {
                 const h = req.result;
-                const get = h.transaction('attachments', 'readonly').objectStore('attachments').get('att-mine');
+                const get = h.transaction('deviceFiles', 'readonly').objectStore('deviceFiles').get('att-mine');
                 get.onsuccess = () => {
                   const row = get.result as { blob?: Blob } | undefined;
                   if (!row?.blob) return (h.close(), resolve(null));

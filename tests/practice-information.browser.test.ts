@@ -98,7 +98,7 @@ async function blockStorage(page: Page): Promise<void> {
         req.onerror = () => reject(req.error);
         req.onsuccess = () => {
           const dbh = req.result;
-          const store = dbh.transaction('kv', 'readwrite').objectStore('kv');
+          const store = dbh.transaction('deviceState', 'readwrite').objectStore('deviceState');
           const w = window as unknown as { __releaseStorage?: boolean };
           w.__releaseStorage = false;
           const spin = () => {

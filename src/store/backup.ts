@@ -274,7 +274,7 @@ type ImportRefusal = Extract<ImportOutcome, { ok: false }>;
  * against; a different one now means practice was committed in between and
  * installing the snapshot would destroy it.
  */
-function replacementRefusal(intent: 'automatic' | 'deliberate', decidedFromRev: number): ImportRefusal | null {
+export function replacementRefusal(intent: 'automatic' | 'deliberate', decidedFromRev: number): ImportRefusal | null {
   const { active, activeRoutine, rev } = useStore.getState();
   const decision = decideReplacement({
     intent,
@@ -353,7 +353,7 @@ export async function importFullBackup(
     // attachment this database describes has bytes on this device. A
     // state-only file carries none, so it is checked against what this device
     // holds — inside the install, so a deletion meanwhile cannot slip past it.
-    requireHeld: isFullBackup ? [] : validated.db.attachments.map((a) => ({ id: a.id, name: a.name, size: a.size })),
+    requireHeld: isFullBackup ? [] : validated.db.attachments,
     lastCheck: () => {
       const late = replacementRefusal(intent, decidedFromRev);
       deferred = !!late?.deferred;
@@ -498,6 +498,16 @@ function decodeBackupFiles(
   }
 
   return { ok: true, isFullBackup: true, rows };
+}
+
+/** An archive made by any build has to pass the full-backup importer on its own contents. */
+export function archiveRestoreProblem(text: string): string | undefined {
+  const validated = parseImport(text);
+  if (!validated.ok) return validated.error;
+  const { files } = JSON.parse(text);
+  const decoded = decodeBackupFiles(files, validated.db.attachments);
+  if (!decoded.ok) return decoded.error;
+  if (!decoded.isFullBackup && validated.db.attachments.length) return 'The copy contains attachment records without their files.';
 }
 
 /**

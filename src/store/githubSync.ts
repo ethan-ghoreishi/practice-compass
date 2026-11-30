@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { decideReplacement, hashState, shortHash } from '../domain';
-import { buildFullBackupWithRev, getDeviceName, importFullBackup, unfinishedPracticeLabels } from './backup';
-import { loadPreSyncArchive, loadPreSyncArchiveMeta, savePreSyncArchive, type PreSyncArchiveMeta } from './idb';
+import { archiveRestoreProblem, buildFullBackupWithRev, getDeviceName, importFullBackup, replacementRefusal, unfinishedPracticeLabels } from './backup';
+import { probeCurrent, readPreSyncArchive, savePreSyncArchive, type PreSyncArchiveMeta } from './idb';
 import { makeGitHubRemote } from './gitRemote';
 import {
   resolveSyncConflict,
@@ -63,6 +63,7 @@ export interface SyncStatus {
   conflict?: { local: ConflictSide; remote: ConflictSide | null; reason: string };
   /** A pre-sync archive exists and can be restored. */
   archiveAvailable: boolean;
+  archiveProblem?: string;
   archiveMeta?: PreSyncArchiveMeta | null;
 }
 
@@ -80,8 +81,8 @@ function setStatus(patch: Partial<SyncStatus>) {
 
 /** Refresh the archive flag (called on init and after archive writes). */
 export async function refreshArchiveStatus(): Promise<void> {
-  const meta = await loadPreSyncArchiveMeta();
-  setStatus({ archiveAvailable: !!meta, archiveMeta: meta });
+  const archive = await readPreSyncArchive();
+  setStatus({ archiveAvailable: !!archive, archiveMeta: archive?.meta, archiveProblem: archive ? archiveRestoreProblem(archive.backupText) : undefined });
 }
 
 // ---- Config + bookkeeping (localStorage, per device) ------------------------
@@ -136,11 +137,7 @@ function loadBook(): SyncBook {
 }
 
 function saveBook(book: SyncBook): void {
-  try {
-    localStorage.setItem(BOOK_KEY, JSON.stringify(book));
-  } catch {
-    /* ignore */
-  }
+  localStorage.setItem(BOOK_KEY, JSON.stringify(book));
 }
 
 // ---- Ports ------------------------------------------------------------------
@@ -151,29 +148,11 @@ interface BackupShape {
   [k: string]: unknown;
 }
 
-/**
- * The local revision the running sync's comparison was made against. An
- * inbound snapshot is only safe to install over the database it was compared
- * with: between this snapshot and the install sit the remote fetch and the
- * pre-sync archive, and a block started AND FINISHED in that window is in
- * NEITHER the archive nor the incoming copy, with no unfinished session left
- * for the presence guard to see. Module scope is safe for the same reason
- * `running` and `pendingDeferral` are — exactly one sync runs at a time, and
- * `buildLocalSnapshot` always precedes `applySnapshot` in both engine paths.
- *
- * It comes back FROM the snapshot rather than being read here: reading the
- * store after awaiting the backup would pair the captured database with a
- * revision bumped while its attachment blobs were still being read, and that
- * pair is the whole guard.
- */
-let syncBaselineRev: number | null = null;
-
 async function buildLocalSnapshot(): Promise<LocalSnapshot> {
   const { text, rev, missing } = await buildFullBackupWithRev();
   const backup = JSON.parse(text) as BackupShape;
   const files = backup.files;
   backup.files = [];
-  syncBaselineRev = rev;
   return {
     stateText: JSON.stringify(backup),
     files,
@@ -203,25 +182,36 @@ function makePorts(cfg: SyncConfig, intent: 'automatic' | 'deliberate'): SyncPor
     remote: makeGitHubRemote(cfg),
     local: {
       buildSnapshot: buildLocalSnapshot,
-      applySnapshot: async (stateText, files) => {
+      current: async (snapshot) => {
+        await probeCurrent();
+        return useStore.getState().rev === snapshot.rev;
+      },
+      applySnapshot: async (stateText, files, rev) => {
         const backup = JSON.parse(stateText) as BackupShape;
         backup.files = files;
         // Deliberately NOT read inside `importFullBackup`: a manual Import or
         // an archive restore has no earlier decision point than its own call,
         // and a stale baseline left over from a sync run would make it refuse
         // for no reason.
-        const result = await importFullBackup(JSON.stringify(backup), intent, syncBaselineRev ?? undefined);
+        const result = await importFullBackup(JSON.stringify(backup), intent, rev);
         if (!result.ok) {
           if (result.deferred) pendingDeferral = result.error;
           throw new Error(result.error);
         }
       },
-      archivePreSync: async (reason) => {
-        const { text: backupText, missing } = await buildFullBackupWithRev();
-        await savePreSyncArchive(
-          { savedAt: new Date().toISOString(), reason, deviceName: getDeviceName() || undefined, ...(missing.length ? { missing } : {}) },
-          backupText,
-        );
+      archivePreSync: async (reason, snapshot) => {
+        const backupText = JSON.stringify({ ...JSON.parse(snapshot.stateText), files: snapshot.files });
+        const missing = snapshot.missing ?? [];
+        try {
+          await savePreSyncArchive(
+            { savedAt: new Date().toISOString(), reason, deviceName: getDeviceName() || undefined, ...(missing.length ? { missing } : {}) },
+            backupText, snapshot.rev,
+          );
+        } catch (error) {
+          const refusal = replacementRefusal(intent, snapshot.rev);
+          if (refusal?.deferred) pendingDeferral = refusal.error;
+          throw error;
+        }
         await refreshArchiveStatus();
       },
     },
@@ -276,7 +266,7 @@ async function applyOutcome(outcome: Awaited<ReturnType<typeof runSync>>): Promi
     case 'pulled':
       setStatus({
         phase: 'synced',
-        message: `Brought the GitHub copy${outcome.remote.deviceName ? ` (from “${outcome.remote.deviceName}”)` : ''} onto this device. The previous copy is archived and restorable below.`,
+        message: `Brought the GitHub copy${outcome.remote.deviceName ? ` (from “${outcome.remote.deviceName}”)` : ''} onto this device. The previous copy is archived below.`,
         lastSyncAt: at,
         conflict: undefined,
       });
@@ -376,7 +366,7 @@ export async function resolveConflict(keep: 'local' | 'remote'): Promise<void> {
 
 /** Restore the pre-sync archive (the copy preserved before the last replace). */
 export async function restorePreSyncArchive(): Promise<{ ok: boolean; error?: string }> {
-  const text = await loadPreSyncArchive();
+  const text = (await readPreSyncArchive())?.backupText;
   if (!text) return { ok: false, error: 'No archived copy exists.' };
   const result = await importFullBackup(text);
   if (!result.ok) return { ok: false, error: result.error };
