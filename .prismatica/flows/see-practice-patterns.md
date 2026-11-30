@@ -21,8 +21,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-10-29T21:07:30.533Z
-        commit: a498e122bc9c9390af46a00fdb267477aad1c9cf
+        at: 2026-11-30T23:41:01.232Z
+        commit: 8383d1ed48fe7d550d018effb0286558ccbae8f0
     - actor: The musician
       action: Taps an instrument to drop back into a real session for it.
       shows: Today, scoped to that instrument again.
@@ -30,8 +30,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-10-29T21:07:30.533Z
-        commit: a498e122bc9c9390af46a00fdb267477aad1c9cf
+        at: 2026-11-30T23:41:01.232Z
+        commit: 8383d1ed48fe7d550d018effb0286558ccbae8f0
     - actor: The musician
       action: Opens Insights and switches the window between 7 and 30 days.
       shows: Neutral observations generated from the logged blocks — patterns, not a
@@ -39,8 +39,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-10-29T21:07:30.533Z
-        commit: a498e122bc9c9390af46a00fdb267477aad1c9cf
+        at: 2026-11-30T23:41:01.232Z
+        commit: 8383d1ed48fe7d550d018effb0286558ccbae8f0
   endsWith: The musician knows where their time actually went, with no streaks,
     scores or judgement attached.
   variations: []
