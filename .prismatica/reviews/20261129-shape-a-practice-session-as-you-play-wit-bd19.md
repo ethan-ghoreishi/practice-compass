@@ -1,99 +1,10 @@
 ---
 id: 20261129-shape-a-practice-session-as-you-play-wit-bd19
 contractId: 20261129-shape-a-practice-session-as-you-play-wit-bd19
-patchId: d72fcaea94e633b8d342362a5fd950bcbfaf325b
-reviewer: codex
-state: sealed
-verdict: request_changes
-findings:
-  - family: sync-compares-complete-snapshots
-    summary: Bind comparison, archive, install, publication and bookkeeping to the
-      local copy, agreed base and remote head actually checked.
-    counterexample: Automatic pull and Keep GitHub both install SHOWN and book it
-      after GitHub advances to LATER during archival. Push and Keep this device
-      also save the book after asynchronous publication without checking whether
-      a later run advanced it.
-  - family: snapshot-write-authority
-    summary: Fence every writer that can share the device store, including an open
-      tab running the previous build, and fence the pre-sync archive at its
-      write boundary.
-    counterexample: An old tab saves an unfinished block without a writer marker. An
-      open new tab accepts the unchanged markers and overwrites the acknowledged
-      envelope. First-load migration also copies malformed legacy state before
-      validation, and the pre-sync slot write is unchecked after its durable
-      read.
-  - family: snapshot-content-and-completeness
-    summary: Require held bytes to belong to the incoming attachment and derive
-      archive restore claims from actual completeness.
-    counterexample: A state-only import accepts a same-id, same-size blob held for
-      another class, then the next export labels it as the incoming class's
-      file. Older incomplete archive slots still offer Restore, and pull or Keep
-      GitHub says an incomplete saved slot is restorable.
-  - family: operator-outcome-and-recovery
-    summary: Durably bind each pending request and recovery action to its archive
-      and journal until that operation has a definite answer.
-    counterexample: An unwritable Mac pending-note location still allows Apply. A
-      JSON error after a committed change clears the note. A rollback dialog for
-      interrupted A can undo B if another session settles A and files B before
-      confirmation.
-  - family: operator-compatible-release
-    summary: Prove publisher and private state compatibility before binding or
-      switching a release, and preserve a usable installed pair across failure.
-    counterexample: Preflight returns present for a nonexistent bare publisher
-      command. Install establishes state before publisher preflight, and app
-      rename and config replacement can fail separately. Resume does not
-      restrict its input to the two request identifiers.
-  - family: archive-decisions-reachable-and-preserving
-    summary: Refresh the outstanding premise and publication status after each
-      confirmed change, including grouped corrections, and ask roster questions
-      only as approved.
-    counterexample: After the first of two corrections files but fails publication,
-      Finder still offers confirmation of the second from the old list. Register
-      always asks whether the class taught the piece, even when there is no
-      unnamed demonstration.
-  - family: material-write-acknowledgement
-    summary: Let each acknowledgement settle only its original material, owner and
-      editor state.
-    counterexample: A delayed class-file save closes the chooser after the musician
-      has selected another class. Item-link success can clear a new draft with
-      the same words after its kind changed. The lesson-add store method returns
-      a fresh id even if the lesson no longer exists.
-  - family: class-file-identity-and-provenance
-    summary: Use the same root/path and class identity at selection, composition and
-      archive refresh.
-    counterexample: The chooser enables an archive file already composed on the item
-      and saves a pin that the earlier archive row hides. An indexed rename
-      updates the lesson resource but leaves the chosen reference opening the
-      old path.
-  - family: legacy-reference-display
-    summary: Keep legacy sign-ins out of visible and accessible reference text
-      without rewriting saved links.
-    counterexample: A URL with a raw space in its password is accepted by the URL
-      parser and passes the display regex unchanged. Refresh Technical details
-      also prints a retained recording URL verbatim when no NAS base is
-      configured.
-  - family: review-date-provenance
-    summary: Explain the existing date using recorded provenance and keep the
-      preview consistent with the explicit saved choice.
-    counterexample: An owner-entered fixed-cadence date reads as fixed cadence, and
-      a source-unknown manual date reads as yours. Explicitly re-entering the
-      displayed date can save it as user-owned while retaining the automatic
-      preview rationale.
-  - family: session-time-discloses-missing-evidence
-    summary: Keep measured clock time, saved block records and durable completion
-      separate in both runners.
-    counterexample: If the final write of an unbound or fully skipped routine fails,
-      Routine complete hides the failure and retry because there are zero
-      blocks, and reload resumes the unfinished run. Plan Close also drops its
-      draft and shows recorded credit without awaiting the write.
-  - family: flow-truth-follows-owner-visible-changes
-    summary: Update canonical Flow claims when the patch changes what a musician can
-      do or what the app promises.
-    counterexample: The Session Plan Flow still caps Give to one at the old ceiling,
-      Log a class still groups by action, and Sync still offers the archived
-      copy as restorable. The report treats all three as mechanics-only.
-createdAt: 2026-11-29T21:36:24.383Z
-sealedAt: 2026-11-30T00:10:16.089Z
+patchId: 43ad38b770f5e91bdbd431f7659fdc7465c75adb
+reviewer: supervisor
+state: draft
+createdAt: 2026-11-30T11:56:49.611Z
 ---
 
 # Review: Shape a practice session as you play, with simpler feedback and class material
@@ -107,7 +18,7 @@ sealedAt: 2026-11-30T00:10:16.089Z
 - **Contract:** 20261129-shape-a-practice-session-as-you-play-wit-bd19
 - **Issue:** https://github.com/ethan-ghoreishi/practice-compass/issues/64
 - **Risk tier:** heavy — auth, payments, saved data, schema/migrations — full checks, sealed review, a signed owner decision, and a tested rollback route
-- **Diff patch-id:** `d72fcaea94e633b8d342362a5fd950bcbfaf325b`
+- **Diff patch-id:** `43ad38b770f5e91bdbd431f7659fdc7465c75adb`
 - **Computed by:** prismatica 0.13.0 · build sha256:20755b1b381377fd · installed package, not registry-verified
 
 ## The plan the owner approved
@@ -646,63 +557,63 @@ Remove two rows, give both releases to the same row, start it, reorder the tail 
 [
   {
     "family": "sync-compares-complete-snapshots",
-    "summary": "Bind each sync decision to the local copy, agreed base and remote head it compared.",
-    "counterexample": "Window A captured OLD. B published NEW and advanced their shared book. A then pushed OLD over NEW. Two first pushes also both succeeded when the second device published between the empty-head read and initialisation."
+    "summary": "Bind comparison, archive, install, publication and bookkeeping to the local copy, agreed base and remote head actually checked.",
+    "counterexample": "Automatic pull and Keep GitHub both install SHOWN and book it after GitHub advances to LATER during archival. Push and Keep this device also save the book after asynchronous publication without checking whether a later run advanced it."
   },
   {
     "family": "snapshot-write-authority",
-    "summary": "Apply the durable writer check to legacy first-load migration.",
-    "counterexample": "After A read an empty envelope, B saved work and its writer marker. A copied its old localStorage envelope directly into IndexedDB, leaving B's marker beside A's old data."
+    "summary": "Fence every writer that can share the device store, including an open tab running the previous build, and fence the pre-sync archive at its write boundary.",
+    "counterexample": "An old tab saves an unfinished block without a writer marker. An open new tab accepts the unchanged markers and overwrites the acknowledged envelope. First-load migration also copies malformed legacy state before validation, and the pre-sync slot write is unchecked after its durable read."
   },
   {
     "family": "snapshot-content-and-completeness",
-    "summary": "Reject contradictory incoming file sizes and report incomplete copies through export, sync and restore.",
-    "counterexample": "The full decoder accepted one byte for a five-byte score. Export checks presence only. Two copies missing the same described file returned in-sync and advanced the book. A missing-file archive is described as restorable although import refuses it."
-  },
-  {
-    "family": "material-write-acknowledgement",
-    "summary": "Bind pending files, references, retries and their acknowledgement to the exact owner and operation.",
-    "counterexample": "A failed score upload selected for lesson A retried on B after changing selection. Deleting the owner during putBlob still acknowledged an orphan attachment. Reference retry checks only the path, and lesson link removal gives no failed-write feedback."
+    "summary": "Require held bytes to belong to the incoming attachment and derive archive restore claims from actual completeness.",
+    "counterexample": "A state-only import accepts a same-id, same-size blob held for another class, then the next export labels it as the incoming class's file. Older incomplete archive slots still offer Restore, and pull or Keep GitHub says an incomplete saved slot is restorable."
   },
   {
     "family": "operator-outcome-and-recovery",
-    "summary": "Recover the outstanding request using its own journal identity and publication outcome.",
-    "counterexample": "Repeating confirmed A while B was pending returned A's hash with B's pending publication. Resume can retry B. A legacy published journal was reported pending. Swift can clear an unresolved request on a failed resume handshake or overwrite it while continuing the old question list."
+    "summary": "Durably bind each pending request and recovery action to its archive and journal until that operation has a definite answer.",
+    "counterexample": "An unwritable Mac pending-note location still allows Apply. A JSON error after a committed change clears the note. A rollback dialog for interrupted A can undo B if another session settles A and files B before confirmation."
   },
   {
     "family": "operator-compatible-release",
-    "summary": "Verify the publisher and journal are usable for this archive before enabling changes.",
-    "counterexample": "The installer accepts an omitted publisher but ships no fallback runner. Apply can file a change that Retry cannot publish. The new-state override also permits binding a folder already holding a different archive's journal."
-  },
-  {
-    "family": "class-file-identity-and-provenance",
-    "summary": "Preserve which lesson the musician selected across later class changes.",
-    "counterexample": "A and B held the same file on the same date. Choosing A produced no origin. Removing A then displayed B as the chosen class in item and practice material."
-  },
-  {
-    "family": "legacy-reference-display",
-    "summary": "Keep sign-ins out of visible and accessible reference labels while preserving stored records.",
-    "counterexample": "A descriptive title followed by a sign-in URL passed unchanged into the picker and material rows. The lesson row and its Remove name also print a URL-only legacy title directly."
-  },
-  {
-    "family": "review-date-provenance",
-    "summary": "Preserve unknown date ownership in every close explanation.",
-    "counterexample": "An automatic item with tomorrow's date and no source produced Your own date in both Working focused and Keep fresh whole close summaries."
-  },
-  {
-    "family": "session-controls-own-the-shown-occurrence",
-    "summary": "Assign credit only to a demonstrably matching occurrence and preserve keyboard focus after an allocation.",
-    "counterexample": "Hydration accepted a block for B whose origin named A's pending row, and the owner lookup credited A. A key assigned during legacy hydration can create the same match. Giving all freed time removes the keyboard-focused control without a return target in both previews."
-  },
-  {
-    "family": "session-time-discloses-missing-evidence",
-    "summary": "Distinguish clock time, recorded blocks and missing evidence on completion screens.",
-    "counterexample": "A plan with 180 seconds spent and zero recorded says nothing was practised. Routine Finish displayed one item at the last render but saved two when the tap crossed a boundary. A deleted binding was displayed as recorded with no saved block."
+    "summary": "Prove publisher and private state compatibility before binding or switching a release, and preserve a usable installed pair across failure.",
+    "counterexample": "Preflight returns present for a nonexistent bare publisher command. Install establishes state before publisher preflight, and app rename and config replacement can fail separately. Resume does not restrict its input to the two request identifiers."
   },
   {
     "family": "archive-decisions-reachable-and-preserving",
-    "summary": "Refresh Finder's outstanding musical choices after a decision changes their premise.",
-    "counterexample": "A new piece appeared in two classes. After registering it in the first, Finder still offered registration in the second. Choosing taught there reaches a refusal directing the musician to a roster command."
+    "summary": "Refresh the outstanding premise and publication status after each confirmed change, including grouped corrections, and ask roster questions only as approved.",
+    "counterexample": "After the first of two corrections files but fails publication, Finder still offers confirmation of the second from the old list. Register always asks whether the class taught the piece, even when there is no unnamed demonstration."
+  },
+  {
+    "family": "material-write-acknowledgement",
+    "summary": "Let each acknowledgement settle only its original material, owner and editor state.",
+    "counterexample": "A delayed class-file save closes the chooser after the musician has selected another class. Item-link success can clear a new draft with the same words after its kind changed. The lesson-add store method returns a fresh id even if the lesson no longer exists."
+  },
+  {
+    "family": "class-file-identity-and-provenance",
+    "summary": "Use the same root/path and class identity at selection, composition and archive refresh.",
+    "counterexample": "The chooser enables an archive file already composed on the item and saves a pin that the earlier archive row hides. An indexed rename updates the lesson resource but leaves the chosen reference opening the old path."
+  },
+  {
+    "family": "legacy-reference-display",
+    "summary": "Keep legacy sign-ins out of visible and accessible reference text without rewriting saved links.",
+    "counterexample": "A URL with a raw space in its password is accepted by the URL parser and passes the display regex unchanged. Refresh Technical details also prints a retained recording URL verbatim when no NAS base is configured."
+  },
+  {
+    "family": "review-date-provenance",
+    "summary": "Explain the existing date using recorded provenance and keep the preview consistent with the explicit saved choice.",
+    "counterexample": "An owner-entered fixed-cadence date reads as fixed cadence, and a source-unknown manual date reads as yours. Explicitly re-entering the displayed date can save it as user-owned while retaining the automatic preview rationale."
+  },
+  {
+    "family": "session-time-discloses-missing-evidence",
+    "summary": "Keep measured clock time, saved block records and durable completion separate in both runners.",
+    "counterexample": "If the final write of an unbound or fully skipped routine fails, Routine complete hides the failure and retry because there are zero blocks, and reload resumes the unfinished run. Plan Close also drops its draft and shows recorded credit without awaiting the write."
+  },
+  {
+    "family": "flow-truth-follows-owner-visible-changes",
+    "summary": "Update canonical Flow claims when the patch changes what a musician can do or what the app promises.",
+    "counterexample": "The Session Plan Flow still caps Give to one at the old ceiling, Log a class still groups by action, and Sync still offers the archived copy as restorable. The report treats all three as mechanics-only."
   }
 ]
 ```
@@ -737,15 +648,19 @@ Review the whole current patch, including behaviour outside those findings.
 - src/components/direction.test.ts
 - src/components/ui.tsx
 - src/domain/courseSeed.test.ts
+- src/domain/io.ts
 - src/domain/itemFiles.test.ts
 - src/domain/itemFiles.ts
 - src/domain/lessonReconcile.ts
+- src/domain/migrations.ts
 - src/domain/plan.test.ts
 - src/domain/plan.ts
 - src/domain/practiceSessionModel.ts
 - src/domain/recordings.ts
 - src/domain/routines.ts
 - src/domain/scheduling.ts
+- src/domain/sourceReconcile.test.ts
+- src/domain/sourceReconcile.ts
 - src/domain/types.ts
 - src/pages/ActiveBlock.tsx
 - src/pages/CloseBlock.tsx
@@ -754,6 +669,7 @@ Review the whole current patch, including behaviour outside those findings.
 - src/pages/RoutineRunner.tsx
 - src/pages/SessionPlan.tsx
 - src/pages/Settings.tsx
+- src/store/archiveIndex.test.ts
 - src/store/attachments.ts
 - src/store/backup.ts
 - src/store/githubSync.ts
@@ -774,8 +690,10 @@ Review the whole current patch, including behaviour outside those findings.
 - tests/practice-session-inbound.browser.test.ts
 - tests/practice-session.browser.test.ts
 - tests/practiceBrowser.ts
+- tests/repertoire-experience.browser.test.ts
 - tests/review-ownership.browser.test.ts
 - tests/setar-lifecycle.browser.test.ts
+- tests/setar-lifecycle.test.ts
 - tests/setar-operator.test.ts
 - tests/setar-practice.browser.test.ts
 - tests/setar-review-ui.browser.test.ts
@@ -806,22 +724,23 @@ Review the whole current patch, including behaviour outside those findings.
 **Detected from the diff:**
 
 - **adjust-how-scheduling-works** — touched via src/pages/Settings.tsx, src/pages/CloseBlock.tsx, src/domain/scheduling.ts, src/domain/plan.ts, src/domain/types.ts, src/store/useStore.ts
-- **back-up-and-restore** — touched via src/store/backup.ts, src/store/idb.ts, src/pages/Settings.tsx, src/store/useStore.ts
+- **back-up-and-restore** — touched via src/store/backup.ts, src/store/idb.ts, src/domain/io.ts, src/pages/Settings.tsx, src/store/useStore.ts
 - **browse-my-repertoire** — touched via src/pages/ItemDetail.tsx
 - **capture-a-practice-item** — touched via src/components/ItemForm.tsx, src/pages/ItemDetail.tsx, src/store/useStore.ts
 - **clear-a-due-review** — touched via src/store/useStore.ts, src/domain/scheduling.ts
 - **install-the-app-and-keep-it-current** — touched via src/components/Layout.tsx, src/pages/Settings.tsx
-- **log-a-class** — touched via src/pages/Lessons.tsx, src/components/Attachments.tsx, src/components/ArchiveRefresh.tsx, src/domain/recordings.ts, src/domain/lessonReconcile.ts, src/store/useStore.ts
+- **log-a-class** — touched via src/pages/Lessons.tsx, src/components/Attachments.tsx, src/components/ArchiveRefresh.tsx, src/domain/recordings.ts, src/domain/sourceReconcile.ts, src/domain/lessonReconcile.ts, src/store/useStore.ts
 - **point-this-device-at-the-nas** — touched via src/pages/Settings.tsx, src/pages/Lessons.tsx, src/domain/recordings.ts, src/store/backup.ts
 - **practise-todays-recommendation** — touched via src/pages/ActiveBlock.tsx, src/pages/CloseBlock.tsx, src/store/useStore.ts, src/domain/scheduling.ts, src/domain/practiceSessionModel.ts
 - **prepare-for-the-next-class** — touched via src/pages/Lessons.tsx, src/pages/CloseBlock.tsx, src/pages/ActiveBlock.tsx, src/pages/RoutineRunner.tsx
 - **run-a-session-plan** — touched via src/pages/SessionPlan.tsx, src/pages/ActiveBlock.tsx, src/domain/plan.ts, src/store/useStore.ts, src/components/ui.tsx
+- **see-practice-patterns** — touched via src/domain/io.ts
 - **sync-devices-via-github** — touched via src/store/syncEngine.ts, src/store/githubSync.ts, src/pages/Settings.tsx
 - **work-a-pathway-stage** — touched via src/pages/RoutineRunner.tsx, src/domain/routines.ts, src/store/useStore.ts
 
 **Possibly affected (shares a mechanic with a detected flow):**
 
-- **see-practice-patterns** — shares entity "PracticeItem" with "adjust-how-scheduling-works"
+_none_
 
 **What the agent reported:**
 
@@ -841,10 +760,6 @@ Mapped implementation touched: touchpoint(s) src/store/useStore.ts matched chang
 
 Mapped implementation touched: touchpoint(s) src/components/Layout.tsx, src/pages/Settings.tsx matched changed file(s) src/components/Layout.tsx, src/pages/Settings.tsx. Derived from the diff alone — this says nothing about whether any test ran or whether behaviour changed.
 
-## log-a-class — mechanics-updated
-
-Mapped implementation touched: touchpoint(s) src/pages/Lessons.tsx, src/components/Attachments.tsx, src/components/ArchiveRefresh.tsx, src/domain/recordings.ts, src/store/useStore.ts matched changed file(s) src/components/ArchiveRefresh.tsx, src/components/Attachments.tsx, src/domain/recordings.ts, src/pages/Lessons.tsx, src/store/useStore.ts. Derived from the diff alone — this says nothing about whether any test ran or whether behaviour changed.
-
 ## point-this-device-at-the-nas — mechanics-updated
 
 Mapped implementation touched: touchpoint(s) src/pages/Settings.tsx, src/pages/Lessons.tsx, src/domain/recordings.ts, src/store/backup.ts matched changed file(s) src/domain/recordings.ts, src/pages/Lessons.tsx, src/pages/Settings.tsx, src/store/backup.ts. Derived from the diff alone — this says nothing about whether any test ran or whether behaviour changed.
@@ -856,14 +771,6 @@ Mapped implementation touched: touchpoint(s) src/pages/ActiveBlock.tsx, src/page
 ## prepare-for-the-next-class — mechanics-updated
 
 Mapped implementation touched: touchpoint(s) src/pages/Lessons.tsx, src/pages/CloseBlock.tsx, src/pages/ActiveBlock.tsx, src/pages/RoutineRunner.tsx matched changed file(s) src/pages/ActiveBlock.tsx, src/pages/CloseBlock.tsx, src/pages/Lessons.tsx, src/pages/RoutineRunner.tsx. Derived from the diff alone — this says nothing about whether any test ran or whether behaviour changed.
-
-## run-a-session-plan — mechanics-updated
-
-Mapped implementation touched: touchpoint(s) src/pages/SessionPlan.tsx, src/pages/ActiveBlock.tsx, src/domain/plan.ts, src/store/useStore.ts, src/components/ui.tsx matched changed file(s) src/components/ui.tsx, src/domain/plan.ts, src/pages/ActiveBlock.tsx, src/pages/SessionPlan.tsx, src/store/useStore.ts. Derived from the diff alone — this says nothing about whether any test ran or whether behaviour changed.
-
-## sync-devices-via-github — mechanics-updated
-
-Mapped implementation touched: touchpoint(s) src/store/syncEngine.ts, src/pages/Settings.tsx matched changed file(s) src/pages/Settings.tsx, src/store/syncEngine.ts. Derived from the diff alone — this says nothing about whether any test ran or whether behaviour changed.
 
 ## work-a-pathway-stage — mechanics-updated
 
@@ -880,6 +787,24 @@ Mapped implementation touched, and the one stale step (the form's ending) is pro
 ## back-up-and-restore — truth-proposed
 
 Mapped implementation touched, and two truth changes are proposed in this lane: step 4 (files and data install in ONE transaction after the last check, memory only after commit; bytes contradicting their record's size are refused) and a new 'Incomplete copy' variation (an export or pre-sync archive lacking a file says so and is never offered as restorable) — ac-12.
+
+## run-a-session-plan — truth-proposed
+
+Explicit grants, live reorder, durable credit and elapsed time change what the runner shows.
+
+Steps: 2, 3, 5, 6
+
+## log-a-class — truth-proposed
+
+Class-level decisions and a chosen class file have visible scope and provenance.
+
+Steps: 3, 7
+
+## sync-devices-via-github — truth-proposed
+
+Restore depends on a complete archive and a conflict choice belongs to the copies shown.
+
+Steps: 4, 5
 
 
 **Gaps between detected and reported:**
@@ -955,7 +880,39 @@ Touchpoints: src/components/Layout.tsx, src/pages/Settings.tsx, vite.config.ts
 
 Evidence: 4 steps: 4 manually verified
 
-### log-a-class — Works now
+### log-a-class — Works now (update proposed)
+
+Proposed step changes:
+  The musician Accepts the pre-filled class number and picks the date.
+    Shows: The class appears as 'Class N · date', newest first, with 'upcoming' while it is still ahead.
+    Changes: A Lesson is stored for that instrument; the number is optional and editable.
+  The musician Rewatches the class and types the notes, in Farsi or English.
+    Shows: A direction-aware notes field; the list shows 'notes ✓' once there is text, and 'Saved.' only once the device has stored them.
+    Changes: Notes save themselves after a short pause and whenever the musician leaves the class — never merely because the field loses focus; Done is optional. Words still unsaved when the page reloads are written to that class afterwards, and a class whose notes changed meanwhile keeps both texts.
+− The musician Adds a link to the class recording and to any scores — a NAS path or a full https link.
+−   Shows: The links listed video-first, then PDFs and documents, each with its kind icon and 'Stored on NAS'.
+−   Changes: Only a reference (title, path, kind, notes) is stored — never the file itself.
++ The musician Adds a link to the class recording and to any scores — a NAS path or a full https link.
++   Shows: The links listed video-first, then PDFs and documents, each with its kind icon and 'Stored on NAS'. An item can also use one chosen class file. It keeps its class identity through Combine and a published archive rename.
++   Changes: Only a reference (title, path, kind, notes) is stored — never the file itself.
+  The musician Taps 'Open' on a link.
+    Shows: The file opens in a new tab, resolved against the NAS base URL from Settings.
+    Changes: Nothing is stored or downloaded into the app; removing a link never touches the NAS file.
+    Only if: A NAS base URL is set in Settings and the NAS is reachable from this device
+  The musician Links or quick-adds the practice items that came out of the class, and commits the ones to be ready for a class with 'Prepare for Class N · date'.
+    Shows: Each linked item with its status; a piece the class’s Setar archive lists appears too, labelled '· in this class’s archive'; the item’s own page names the same classes.
+    Changes: The lesson keeps a link to the item (never ownership — unlinking keeps the item); unlinking an archive-listed piece records only that one decision; a preparation names that one class, whose date is the deadline that raises the item’s priority as it nears.
+  The musician Optionally attaches small hand-outs (a PDF, a photo, a short audio).
+    Shows: Files over 10 MB and any video are warned about; over 40 MB is refused with a clear message.
+    Changes: Small blobs are stored on the device and travel with backups and sync.
+− The musician After the class, puts its recording and material in the ordinary session-N-DD-MM-YYYY folder on the NAS; the scheduled job publishes the index; Refresh Setar archive asks whether that session is the class planned in Compass.
+−   Shows: 'Is this the class you planned in Compass?' with Link / Create separately / Skip, and anything the archive could not read grouped by the one action it needs (register, roster, rename, file type).
+−   Changes: Link binds the session to the SAME lesson: its id, commitments, questions and notes stay; the archive’s files are composed onto it; it stays upcoming until its date. Repeating Refresh changes nothing.
+−   Only if: The NAS job has published the session
++ The musician After the class, puts its recording and material in the ordinary session-N-DD-MM-YYYY folder on the NAS; the scheduled job publishes the index; Refresh Setar archive asks whether that session is the class planned in Compass.
++   Shows: 'Is this the class you planned in Compass?' offers Link, Create separately or Skip. Each class lists its outstanding decisions. Technical details shows the file-level evidence.
++   Changes: Link binds the session to the SAME lesson: its id, commitments, questions and notes stay; the archive’s files are composed onto it; it stays upcoming until its date. Repeating Refresh changes nothing.
++   Only if: The NAS job has published the session
 
 Touchpoints: src/pages/Lessons.tsx, src/components/Attachments.tsx, src/domain/setarClasses.ts, src/components/ArchiveRefresh.tsx, src/components/LessonReconcile.tsx, src/domain/recordings.ts, src/domain/sourceReconcile.ts, src/domain/lessonReconcile.ts, src/domain/files.ts, src/domain/selectors.ts, src/store/useStore.ts
 
@@ -979,13 +936,74 @@ Touchpoints: src/pages/TeacherReport.tsx, src/components/ClassQuestions.tsx, src
 
 Evidence: 4 steps: 4 manually verified
 
-### run-a-session-plan — Works now
+### run-a-session-plan — Works now (update proposed)
+
+Proposed step changes:
+  Practice Compass Builds a plan from the same priority numbers the recommendation uses, laid out as warm-up, class work, review, focus and cool-down segments; a whole work (gusheh, piece, anything with dastgāh/form/composer) gets at least the 10-minute standard block beside other work, drills at least 2, and a segment is seated only while every seated segment can still reach its floor. Before anything optional it seats every item prepared for the nearest upcoming class — practised earlier today included — at its floor; when they cannot all fit it seats the subset that does by ranking, holds class work only, and names the rest.
+    Shows: The plan preview: each segment with its minutes, bucket, item and a one-sentence reason. The total equals the chosen budget unless every segment that may take minutes is at its 25-minute ceiling; the warm-up and cool-down never exceed their shares or take leftover minutes. A class-coverage card says how much of the next class's work is in, names anything left out and why (does not fit, or removed or swapped by the musician), offers the length that holds it all ('Use N min', never past 120), and lists resting class work as resting.
+− The musician Reorders (Move earlier / Move later, by keyboard or touch), swaps, removes or regenerates segments until the shape looks right.
+−   Shows: A move carries the whole segment — item, minutes, role, reason — and nothing else changes. A removal leaves every other segment's minutes as they were and shows the freed minutes as unused, offering 'Spread over the rest' or 'Give to one…' — each entry only up to its own ceiling, a cancelled choice changing nothing, leaving them needing no tap; Regenerate or a new length reallocates. A swap keeps the slot's minutes and offers only material whose floor fits it — the next class's work too, even in a one-row plan.
+−   Changes: Only a local copy of the plan — nothing is saved yet.
+− The musician Taps 'Start plan' — or, when class work is left out, 'Start without N class items', a choice bound to exactly that coverage.
+−   Shows: The runner: the whole list in the musician's order, the current segment highlighted, with time left, unused and recorded shown separately. Start refuses visibly when the day, the data or the class coverage moved since the preview, and never starts a class item below its useful minutes.
+−   Changes: The running plan is held in app state (never in the database, never synced), and the chosen length is remembered for this instrument.
++ The musician Reorders (Move earlier / Move later, by keyboard or touch), swaps, removes or regenerates segments until the shape looks right.
++   Shows: A move carries the whole segment — item, minutes, role, reason — and nothing else changes. A removal leaves every other segment's minutes as they were and shows the freed minutes as unused, offering 'Spread over the rest' or 'Give to one…'. Spread respects the automatic ceilings. Give to one adds the chosen minutes to that row, including a warm-up or cool-down, a cancelled choice changing nothing, leaving them needing no tap; Regenerate or a new length reallocates. A swap keeps the slot's minutes and offers only material whose floor fits it — the next class's work too, even in a one-row plan.
++   Changes: Only a local copy of the plan — nothing is saved yet.
++ The musician Taps 'Start plan' — or, when class work is left out, 'Start without N class items', a choice bound to exactly that coverage.
++   Shows: The runner: the whole list in the musician's order, the current segment highlighted, with time left, unused and recorded shown separately. Start refuses visibly when the day, the data or the class coverage moved since the preview, and never starts a class item below its useful minutes. Upcoming rows can move while practising. The open row keeps its identity and its clock.
++   Changes: The running plan is held in app state (never in the database, never synced), and the chosen length is remembered for this instrument.
+  The musician Taps 'Start' on the current segment.
+    Shows: The ordinary active-block screen, with the segment's minutes as the target — identical behaviour to an unplanned block, including the screen staying awake while it runs and is visible, and a durable 'Target reached' state with a growing overtime figure if the segment runs past its minutes without the musician tapping Finish.
+    Changes: A real practice block opens for that segment's item.
+− The musician Finishes and saves the block as usual.
+−   Shows: Back on the plan, that segment reads 'done' with the minutes actually recorded, and the pointer moves to the next one; overtime is recorded as practised and charged to no other segment.
+−   Changes: The block, item stats and review schedule update exactly as in an unplanned block.
+− The musician Skips any segment not yet started, skips the running one with 'Skip this one — save nothing', or ends the plan at any time; Finish (then Save, with or without a result) is how a shortened segment keeps what was practised.
+−   Shows: 'Session complete' once the last segment is passed — saying so plainly when nothing was practised.
+−   Changes: A skipped segment logs nothing at all, even after time passed in it, and lengthens nothing else; ending the plan discards it and leaves every logged block untouched.
++ The musician Finishes and saves the block as usual.
++   Shows: Back on the plan, that segment reads 'done' with the minutes actually recorded, and the pointer moves to the next one; overtime is recorded as practised and charged to no other segment. A failed save keeps the close inputs and offers a retry before the plan shows credit.
++   Changes: The block, item stats and review schedule update exactly as in an unplanned block.
++ The musician Skips any segment not yet started, skips the running one with 'Skip this one — save nothing', or ends the plan at any time; Finish (then Save, with or without a result) is how a shortened segment keeps what was practised.
++   Shows: Session complete separates measured session time from recorded blocks and identifies incomplete timing evidence.
++   Changes: A skipped segment logs nothing at all, even after time passed in it, and lengthens nothing else; ending the plan discards it and leaves every logged block untouched.
 
 Touchpoints: src/pages/SessionPlan.tsx, src/pages/Today.tsx, src/pages/ActiveBlock.tsx, src/domain/plan.ts, src/domain/practiceSignal.ts, src/components/useScreenAwake.ts, src/components/screenAwake.ts, src/store/useStore.ts, src/domain/lessonAgenda.ts, src/components/ui.tsx, src/components/metronome.ts
 
 Evidence: 6 steps: 6 manually verified
 
-### sync-devices-via-github — Works now
+### see-practice-patterns — Works now
+
+Touchpoints: src/pages/Insights.tsx, src/pages/Today.tsx, src/domain/insights.ts, src/domain/io.ts
+
+Evidence: 3 steps: 3 manually verified
+
+### sync-devices-via-github — Works now (update proposed)
+
+Proposed step changes:
+  The musician Enters owner/name and a token scoped to that one repo with Contents read/write.
+    Shows: The connection state, with the token kept in this browser only — never in backups or synced data.
+    Changes: The configuration is written to this device's local storage.
+  Practice Compass Builds a whole snapshot of the device's data and files, hashes it, and compares it three ways against the repo and the last synced hash.
+    Shows: Plain status: in sync, pushed, pulled, or a conflict — with the device name, last sync time and short content hash.
+  Practice Compass Publishes the snapshot atomically when this device is ahead — blobs, then tree, then commit, then a fast-forward-only reference update.
+    Shows: A brand-new empty repo is bootstrapped first; a failed bootstrap says so and leaves no partial snapshot.
+    Changes: One commit holds the manifest, the state and the attachments; a race is reported as a conflict rather than overwriting anyone.
+    Only if: The device is online and the token is valid for that repo
+− Practice Compass Archives the current copy on this device before applying an incoming snapshot.
+−   Changes: Local data is replaced only after everything has been fetched and validated.
+− The musician Chooses a side when both copies changed.
+−   Shows: A two-button choice; which side is newer is shown only as a hint, never applied automatically.
+−   Changes: Keeping this device pushes with the GitHub copy as the parent commit, so it stays in history; taking the GitHub copy archives this device's copy both in the app and on an archive branch first.
++ Practice Compass Archives the current copy on this device before applying an incoming snapshot.
++   Shows: Settings offers Restore it when the archived records and files can be restored together. An incomplete copy identifies its problem.
++   Changes: Local data is replaced only after everything has been fetched and validated.
++ The musician Chooses a side when both copies changed.
++   Shows: A two-button choice; which side is newer is shown only as a hint, never applied automatically. A choice applies to the copies shown. If either copy or their agreed base moves, compare again.
++   Changes: Keeping this device pushes with the GitHub copy as the parent commit, so it stays in history; taking the GitHub copy archives this device's copy both in the app and on an archive branch first.
+  Practice Compass Syncs again on its own when the app opens, 30 quiet seconds after changes, and when the device comes back online.
+    Shows: Unconfigured or offline, every trigger is simply a no-op.
 
 Touchpoints: src/store/syncEngine.ts, src/store/githubSync.ts, src/store/gitRemote.ts, src/domain/sync.ts, src/domain/canonical.ts, src/store/revision.ts, src/pages/Settings.tsx, src/App.tsx
 
@@ -1031,22 +1049,11 @@ End your reply with exactly `SAFE TO SEAL` or `DO NOT SEAL` on its own
 final line, and say why. That is a recommendation to the owner, who records
 the outcome — sealing is never the reviewer's to do.
 
-If your verdict is `DO NOT SEAL`, your session is repository-read-only and cannot write the findings file itself — the owner does, from what you print. These are THREE separate copy actions, never one shell script: the JSON is DATA and must never be pasted at a normal shell prompt. Do not reconstruct or alter the path, the contract id or either command below — both commands come verbatim from Prismatica; you supply only the structured findings JSON, and it must parse as strict JSON before you present it here. End your reply with exactly these three steps, in this order, each its own fenced code block:
+If your verdict is `DO NOT SEAL`, make the hand-off self-contained: save your findings as ONE JSON array to EXACTLY this reserved file — if you are a Claude Code session, this lane's own scope hook allows writing only this one path outside the lane, so it is also the only place you CAN write it (a reviewer on a different provider's own sandbox is not covered by this):
 
-**1. Run this exact command** — one fenced `bash` code block containing only this command, on one logical line:
+`/var/folders/js/7jld3v1s7nq3fb8rnh6fl3h80000gn/T/prismatica-review-d8c8e126e0997c57-20261129-shape-a-practice-session-as-you-play-wit-bd19/findings.json`
 
-```bash
-cat > '/var/folders/js/7jld3v1s7nq3fb8rnh6fl3h80000gn/T/prismatica-review-d8c8e126e0997c57-20261129-shape-a-practice-session-as-you-play-wit-bd19/findings.json'
-```
-
-**2. Paste this data, then press Ctrl-D** — one fenced `json` code block containing ONE valid, compact JSON array, with each entry shaped exactly `{ "family": "...", "summary": "...", "counterexample": "..." }`. Strict JSON only: no literal newline inside a quoted string — escape multi-line finding text — and keep the array on one logical line so no viewer's word-wrap can be mistaken for a real line break.
-
-**3. Run this exact command** — one fenced `bash` code block containing only this command, on one logical line:
-
-```bash
-prismatica seal '20261129-shape-a-practice-session-as-you-play-wit-bd19' --request-changes --findings '/var/folders/js/7jld3v1s7nq3fb8rnh6fl3h80000gn/T/prismatica-review-d8c8e126e0997c57-20261129-shape-a-practice-session-as-you-play-wit-bd19/findings.json'
-```
-
-You remain `--sandbox read-only` throughout: no `--add-dir`, no workspace-write, no heredoc, no shell interpolation, and no other findings transport. The findings file is `/var/folders/js/7jld3v1s7nq3fb8rnh6fl3h80000gn/T/prismatica-review-d8c8e126e0997c57-20261129-shape-a-practice-session-as-you-play-wit-bd19/findings.json`. Never put any of your findings inside either command: they are data the owner pastes, not shell text.
+with each entry shaped exactly `{ "family": "...", "summary": "...", "counterexample": "..." }`. Then report two things verbatim: the exact temporary file path, and the exact command, using this change's own contract id (shown above as **Contract**): `prismatica seal <id> --request-changes --findings <that path>`. The owner should never have to reconstruct that JSON from your prose by hand.
 
 Current policy: acceptance evidence is the exact NAMED test, never a whole test file. After a rejection, rework is judged by the invariant FAMILY a finding named, not by matching its exact wording. A Check already bound to the reviewed head is proof — it is not to be rerun wholesale. Use the stored rejection findings from the sealed review record, verbatim, rather than re-deriving them from memory. A finding names an invariant: sweep the repository for every instance of it and list each one found plus the consumers checked clean, in one round — not one counterexample at a time.
+
