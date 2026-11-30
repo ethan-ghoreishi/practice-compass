@@ -4,7 +4,7 @@ title: Shape a practice session as you play, with simpler feedback and class mat
 issue: https://github.com/ethan-ghoreishi/practice-compass/issues/64
 intent: 20261129-shape-a-practice-session-as-you-play-wit-bd19
 tier: heavy
-stage: review
+stage: accept
 baseline:
   commit: 4c7f61068ee76d83e6991f5a772575f47af95f60
   branch: main
