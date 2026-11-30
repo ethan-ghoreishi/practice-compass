@@ -1,6 +1,6 @@
 ---
 contractId: 20261129-shape-a-practice-session-as-you-play-wit-bd19
-at: 2026-11-29T21:10:57.324Z
+at: 2026-11-30T05:29:20.414Z
 by: agent
 none: false
 entries:
@@ -42,18 +42,6 @@ entries:
     steps: []
     reverify: []
     truthHash: 7a858934f7458dcbd4ffae16c4650740661a980dbd01c19aa26b800cebdbeddb
-  - flowId: log-a-class
-    status: mechanics-updated
-    reason: "Mapped implementation touched: touchpoint(s) src/pages/Lessons.tsx,
-      src/components/Attachments.tsx, src/components/ArchiveRefresh.tsx,
-      src/domain/recordings.ts, src/store/useStore.ts matched changed file(s)
-      src/components/ArchiveRefresh.tsx, src/components/Attachments.tsx,
-      src/domain/recordings.ts, src/pages/Lessons.tsx, src/store/useStore.ts.
-      Derived from the diff alone — this says nothing about whether any test ran
-      or whether behaviour changed."
-    steps: []
-    reverify: []
-    truthHash: 759ca1a121c29dc607e64028432fb88f0a92bc63fb3a6ac71e44e54896b0b86e
   - flowId: point-this-device-at-the-nas
     status: mechanics-updated
     reason: "Mapped implementation touched: touchpoint(s) src/pages/Settings.tsx,
@@ -89,26 +77,6 @@ entries:
     steps: []
     reverify: []
     truthHash: 262d8e4de9d74d6251fe2501337a77079229235aa10c936dda4676fb82c90395
-  - flowId: run-a-session-plan
-    status: mechanics-updated
-    reason: "Mapped implementation touched: touchpoint(s) src/pages/SessionPlan.tsx,
-      src/pages/ActiveBlock.tsx, src/domain/plan.ts, src/store/useStore.ts,
-      src/components/ui.tsx matched changed file(s) src/components/ui.tsx,
-      src/domain/plan.ts, src/pages/ActiveBlock.tsx, src/pages/SessionPlan.tsx,
-      src/store/useStore.ts. Derived from the diff alone — this says nothing
-      about whether any test ran or whether behaviour changed."
-    steps: []
-    reverify: []
-    truthHash: 1326a0f62c7e2ad0500829785c62b363e743d83d051eec907b995a5c1f5a4ff2
-  - flowId: sync-devices-via-github
-    status: mechanics-updated
-    reason: "Mapped implementation touched: touchpoint(s) src/store/syncEngine.ts,
-      src/pages/Settings.tsx matched changed file(s) src/pages/Settings.tsx,
-      src/store/syncEngine.ts. Derived from the diff alone — this says nothing
-      about whether any test ran or whether behaviour changed."
-    steps: []
-    reverify: []
-    truthHash: 1daeee8d1caa83a783184683bf72e73009118fe586b674a184f098d351510b5d
   - flowId: work-a-pathway-stage
     status: mechanics-updated
     reason: "Mapped implementation touched: touchpoint(s)
@@ -147,6 +115,35 @@ entries:
     steps: []
     reverify: []
     truthHash: 0ec576d7c25b79efb580481021a0d46b3870781626f4bf4bcae0a10eaeca4e59
+  - flowId: run-a-session-plan
+    status: truth-proposed
+    reason: Explicit grants, live reorder, durable credit and elapsed time change
+      what the runner shows.
+    steps:
+      - 2
+      - 3
+      - 5
+      - 6
+    reverify: []
+    truthHash: 1326a0f62c7e2ad0500829785c62b363e743d83d051eec907b995a5c1f5a4ff2
+  - flowId: log-a-class
+    status: truth-proposed
+    reason: Class-level decisions and a chosen class file have visible scope and
+      provenance.
+    steps:
+      - 3
+      - 7
+    reverify: []
+    truthHash: 759ca1a121c29dc607e64028432fb88f0a92bc63fb3a6ac71e44e54896b0b86e
+  - flowId: sync-devices-via-github
+    status: truth-proposed
+    reason: Restore depends on a complete archive and a conflict choice belongs to
+      the copies shown.
+    steps:
+      - 4
+      - 5
+    reverify: []
+    truthHash: 1daeee8d1caa83a783184683bf72e73009118fe586b674a184f098d351510b5d
 ---
 
 ## adjust-how-scheduling-works — mechanics-updated
@@ -165,10 +162,6 @@ Mapped implementation touched: touchpoint(s) src/store/useStore.ts matched chang
 
 Mapped implementation touched: touchpoint(s) src/components/Layout.tsx, src/pages/Settings.tsx matched changed file(s) src/components/Layout.tsx, src/pages/Settings.tsx. Derived from the diff alone — this says nothing about whether any test ran or whether behaviour changed.
 
-## log-a-class — mechanics-updated
-
-Mapped implementation touched: touchpoint(s) src/pages/Lessons.tsx, src/components/Attachments.tsx, src/components/ArchiveRefresh.tsx, src/domain/recordings.ts, src/store/useStore.ts matched changed file(s) src/components/ArchiveRefresh.tsx, src/components/Attachments.tsx, src/domain/recordings.ts, src/pages/Lessons.tsx, src/store/useStore.ts. Derived from the diff alone — this says nothing about whether any test ran or whether behaviour changed.
-
 ## point-this-device-at-the-nas — mechanics-updated
 
 Mapped implementation touched: touchpoint(s) src/pages/Settings.tsx, src/pages/Lessons.tsx, src/domain/recordings.ts, src/store/backup.ts matched changed file(s) src/domain/recordings.ts, src/pages/Lessons.tsx, src/pages/Settings.tsx, src/store/backup.ts. Derived from the diff alone — this says nothing about whether any test ran or whether behaviour changed.
@@ -180,14 +173,6 @@ Mapped implementation touched: touchpoint(s) src/pages/ActiveBlock.tsx, src/page
 ## prepare-for-the-next-class — mechanics-updated
 
 Mapped implementation touched: touchpoint(s) src/pages/Lessons.tsx, src/pages/CloseBlock.tsx, src/pages/ActiveBlock.tsx, src/pages/RoutineRunner.tsx matched changed file(s) src/pages/ActiveBlock.tsx, src/pages/CloseBlock.tsx, src/pages/Lessons.tsx, src/pages/RoutineRunner.tsx. Derived from the diff alone — this says nothing about whether any test ran or whether behaviour changed.
-
-## run-a-session-plan — mechanics-updated
-
-Mapped implementation touched: touchpoint(s) src/pages/SessionPlan.tsx, src/pages/ActiveBlock.tsx, src/domain/plan.ts, src/store/useStore.ts, src/components/ui.tsx matched changed file(s) src/components/ui.tsx, src/domain/plan.ts, src/pages/ActiveBlock.tsx, src/pages/SessionPlan.tsx, src/store/useStore.ts. Derived from the diff alone — this says nothing about whether any test ran or whether behaviour changed.
-
-## sync-devices-via-github — mechanics-updated
-
-Mapped implementation touched: touchpoint(s) src/store/syncEngine.ts, src/pages/Settings.tsx matched changed file(s) src/pages/Settings.tsx, src/store/syncEngine.ts. Derived from the diff alone — this says nothing about whether any test ran or whether behaviour changed.
 
 ## work-a-pathway-stage — mechanics-updated
 
@@ -204,4 +189,22 @@ Mapped implementation touched, and the one stale step (the form's ending) is pro
 ## back-up-and-restore — truth-proposed
 
 Mapped implementation touched, and two truth changes are proposed in this lane: step 4 (files and data install in ONE transaction after the last check, memory only after commit; bytes contradicting their record's size are refused) and a new 'Incomplete copy' variation (an export or pre-sync archive lacking a file says so and is never offered as restorable) — ac-12.
+
+## run-a-session-plan — truth-proposed
+
+Explicit grants, live reorder, durable credit and elapsed time change what the runner shows.
+
+Steps: 2, 3, 5, 6
+
+## log-a-class — truth-proposed
+
+Class-level decisions and a chosen class file have visible scope and provenance.
+
+Steps: 3, 7
+
+## sync-devices-via-github — truth-proposed
+
+Restore depends on a complete archive and a conflict choice belongs to the copies shown.
+
+Steps: 4, 5
 

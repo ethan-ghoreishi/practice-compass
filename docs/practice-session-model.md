@@ -1,4 +1,4 @@
-# The practice session model (schema v17)
+# The practice session model (schema v18)
 
 What a block's result means, when an item comes back, and what the Plan and
 Routine controls do with time. Every number below is a constant in the code;
@@ -200,7 +200,7 @@ editor opened on a replacement therefore replay the newest words exactly once.
 
 ## 9. Data and compatibility
 
-Schema **17**. The migration converts nothing: legacy blocks keep no scope,
+Schema **18** keeps v17 data intact and records the chosen class on new references. Earlier practice history retains its original meaning: legacy blocks keep no scope,
 items derive their intention, long legacy dates stay exactly as stored (made
 reachable by §4, never rewritten on hydration). `validateDB` refuses an
 unknown `scope` or `returnIntent`; hydration (`migrate` AND `merge`) refuses an
@@ -477,3 +477,24 @@ On the phone or the Mac, with any Setar data:
 
 Optional: after a long idle, Test the sound and start the beat — an
 observation only, never a pass condition.
+
+### Rework after the 30 November rejection
+
+The preceding tables describe earlier patches. This table records what their tests missed and where the new evidence lives. AC numbers refer to the named tests in the current contract.
+
+| Family | Gap in the previous proof | Repair and contrasting case |
+| --- | --- | --- |
+| Sync comparison | The remote moved before a decision, never during archival or after publication. | AC13 moves the remote during automatic pull and Keep GitHub, and advances the book during push and Keep this device. Pull, publication and bookkeeping recheck the same comparison. The GitHub browser fixture advances main only when its ref changes. |
+| Snapshot write authority | Both tabs ran the new writer. First load used a valid legacy envelope. | AC12 checks migration races and malformed localStorage. The inbound journey opens the shipped v17 writer beside v18 on one origin. Envelope and file writes from the older adapter refuse. Its file clear leaves the upgraded bytes intact. Archive-slot writes check the durable revision and writer in their transaction. |
+| Attachment identity and restore | Equal sizes were accepted across owners. Missing-file warnings depended on newer archive metadata. | AC12 substitutes another owner's same-size record and opens an older incomplete slot. Import checks the local attachment record. Settings checks the archived data and file inventory before offering restore. |
+| Operator recovery | A request was inspected after a network failure, but an older confirmation could still act on the next journal. | AC8 tries stale recovery and duplicate request IDs with different previews. The native app records its destination and request before Apply. The writer compares the recovery token under its lock. |
+| Operator release | Existence checks missed bare commands and directories. App and settings switched separately. | AC8 exercises missing and non-runnable publishers and restricted resume input. Installation checks private state and publisher, then swaps a bundle carrying its own release binding. Native evidence is in the NAS runbook. |
+| Archive decisions | Re-reading after a group still offered its second correction on the first preview. Registration always offered a roster choice. | Finder confirms one file per visit to the outstanding list, checks publication again, and offers a taught-in-class choice at registration only for an unnamed demonstration. AC8 exercises separate registrations, corrections and publication recovery. |
+| Material acknowledgement | Matching field values missed a changed kind or newly selected class. The original class could disappear. | AC11 holds a write while changing a class or just a kind. Item and lesson editors bind successful writes to their draft. The lesson reconciliation test sends a late add to a class removed by Combine and checks the revision. |
+| Class file identity | The picker looked only at pins. Combine had coverage, a published rename did not. | The material composition test checks an automatically supplied correction at the chooser and store boundary. The rename-consumers test follows a chosen pin while retaining an identical typed path and a pin from another class. |
+| Legacy reference display | The earlier fixture used a password without spaces and skipped the Refresh details. | AC11 reads a descriptive button name containing a legacy URL. The archive metadata journey opens Technical details without a media base, checks the displayed address and reads the original back from storage. |
+| Review date provenance | The prior test tried an automatic-mode unknown date and never explicitly re-entered the suggested date. | AC7 checks the retained date in fixed and manual modes, and distinguishes a type change from explicitly entering the same date before saving and reopening. |
+| Durable completion | Successful writes covered both clocks, but the refusal case had recorded routine blocks. | AC4 refuses the final write of a zero-block routine and a plan close. Both retain a retry. Plan credit and routine completion wait for acknowledgement. |
+| Flow truth | The previous report described implementation while three owner-visible claims were stale. | The Session Plan, Log a class and Sync proposals amend the affected steps. AC1/2/4, AC9/11 and AC12/13 exercise those claims respectively. Canonical adoption belongs to the owner. |
+
+Schema v18 stores the class selected for a reference. V17 data upgrades without inferring provenance. The inbound journey also restores a retained v17 backup in the shipped v17 client and verifies that client refuses a v18 export. Mandatory instructions remain in the root AGENTS.md. The agent-context tests check the baseline prohibitions, file references and 32 KiB reading budget.
