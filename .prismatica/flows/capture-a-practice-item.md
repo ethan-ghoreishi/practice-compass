@@ -23,8 +23,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-01T19:45:00.315Z
-        commit: ef85279ecb02d1f77d7cf3444d1764010433e286
+        at: 2026-11-30T23:38:52.676Z
+        commit: b1af9e6d5fcc8289c355fdf5a915e3d0026105f1
     - actor: The musician
       action: Or chooses 'Add practice item' for the full one-step form.
       shows: "A kind-first form: what you are adding (gusheh / composed piece / piece
@@ -34,10 +34,9 @@ truth:
         reminders) showing the defaults it will use."
       assumes: []
       evidence:
-        method: inferred
-        at: 2026-11-29T09:55:04.466Z
-        note: Restated by the builder of lane 20261129-…-bd19 from the code it changed;
-          only this step differs.
+        method: manual
+        at: 2026-11-30T23:38:52.676Z
+        commit: b1af9e6d5fcc8289c355fdf5a915e3d0026105f1
     - actor: The musician
       action: Fills in identity, and optionally connects a study source (creatable
         inline), a pathway stage, a lesson and a parent work — all at creation.
@@ -50,8 +49,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-01T19:45:00.315Z
-        commit: ef85279ecb02d1f77d7cf3444d1764010433e286
+        at: 2026-11-30T23:38:52.676Z
+        commit: b1af9e6d5fcc8289c355fdf5a915e3d0026105f1
     - actor: The musician
       action: Saves.
       shows: The item's own page, with a 'Connected to' summary near the top.
@@ -60,8 +59,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-01T19:45:00.315Z
-        commit: ef85279ecb02d1f77d7cf3444d1764010433e286
+        at: 2026-11-30T23:38:52.676Z
+        commit: b1af9e6d5fcc8289c355fdf5a915e3d0026105f1
   endsWith: The thing to practise exists and can be started immediately; details
     can be filled in later, or never.
   variations:
@@ -180,4 +179,3 @@ The thing to practise exists and can be started immediately; details can be fill
 ## Involves
 
 - The musician
-
