@@ -388,7 +388,10 @@ is kept whole; every release folder stays. Before EVERY change (apply, retry,
 resume, rollback-change) the launcher asks the configured release for its
 `version` and sends nothing unless it is exactly the recorded one.
 `setar-operator.sh rollback` restores the most recent kept app AND its own
-release folder, after checking that release still answers as recorded. A
+release folder, after checking that release still answers as recorded. The app
+it replaces is set aside as `(rolled back …)`, and a candidate whose install
+never switched as `(not installed …)`. Neither is a kept app, so a later
+rollback goes further back and never forward. A
 state folder other than the established one is refused for every journal
 command, so an empty one can never read as "nothing filed" beside a pending
 change. A lost reply to a change is reported as unknown; the next launch
@@ -498,7 +501,7 @@ A separate Swift controller test compiled the current `run`, `questions`, `confi
 
 #### Named native test: a pending receipt survives a failed release handshake
 
-**Run 2026‑11‑30, 18:48–19:10 UTC, by the builder.** The Mac side used a temporary home in which the Keychain login and the host-verified SSH both worked. The NAS side was a new owner-only family, `pc-operator-rehearsal-20261129/family-native-20261130` (mode 700, no ACL). It held a copy of the synthetic archive with its registry reset to the pre-registration bytes (`c425843c…`), new state and releases folders, and the substitute publisher `publish.sh`. That publisher stores the digest it receives, and a `drop` marker makes it lose its reply once. Everything was installed from the lane's `scripts/` and driven through the INSTALLED launcher, with the arguments and stdin the app passes. Substitutes: the GUI dialogs. The receipt was written in `notePending`'s exact format and later removed the way `clearPending` removes it. Each row's values were read after the step, with the journal and request book read directly on the NAS. The comparison values are receipt `4698f7d0bc68`, journal `9ba205f7f897`, request book `1ed5b1e1bb6b` and published digest `29315b2483e2`.
+**Run 2026‑11‑30, 18:48–19:10 UTC, by the builder.** The Mac side used a temporary home in which the Keychain login and the host-verified SSH both worked. The NAS side was a new owner-only family, `pc-operator-rehearsal-20261129/family-native-20261130` (mode 700, no ACL). It held a copy of the synthetic archive with its registry reset to the pre-registration bytes (`c425843c…`), new state and releases folders, and the substitute publisher `publish.sh`. That publisher stores the digest it receives, and a `drop` marker makes it lose its reply once. Every row up to the last three ran launcher `f8bc249f2b70`, as installed from the lane's `scripts/` and as committed in `0459b47`. The last two rows ran the final launcher. Each step was driven through the INSTALLED launcher, with the arguments and stdin the app passes. Substitutes: the GUI dialogs. The receipt was written in `notePending`'s exact format and later removed the way `clearPending` removes it. Each row's values were read after the step, with the journal and request book read directly on the NAS. The comparison values are receipt `4698f7d0bc68`, journal `9ba205f7f897`, request book `1ed5b1e1bb6b` and published digest `29315b2483e2`.
 
 | step | observed |
 | --- | --- |
@@ -515,8 +518,11 @@ A separate Swift controller test compiled the current `run`, `questions`, `confi
 | the same `resume` again | `resumed: already-known`, `state: confirmed` |
 | receipt cleared, `rollback` while `hRmf`'s module is still changed | "The kept app's NAS release no longer answers as recorded; nothing was changed." |
 | that module restored, `rollback` | restored the `hRmf` pair; the `not installed` candidate was not considered |
+| `rollback` again | **went forward** to `0rOT`: the swap had left the pair it replaced at the newest kept path |
+| with the final launcher (`0d76199e7167`): `rollback` | restored `hRmf`; the replaced `0rOT` app is now `Setar classes (rolled back …).app` |
+| `rollback` again | "There is no kept Setar classes app to put back."; nothing changed |
 
-**What it found.** Before this run a failed swap left the never-installed candidate at the newest `kept` path, which is the one `rollback` selects. Rolling back would then have installed that candidate, never the prior pair. That is the 30 November reinstall failure above, still on disk. `install` now renames such a candidate to `Setar classes (not installed …)`, and the run shows `rollback` choosing the true prior pair. The NAS also twice closed an SSH connection after a stall of about three minutes, and both times the launcher refused safely, before any switch.
+**What it found.** `rollback` takes the newest `kept` path, and two things could put a pair there that was never the prior one. A failed install swap left its never-installed candidate there; that is the 30 November reinstall failure above, still on disk. A rollback's own swap left the pair it had just replaced there, so a second rollback went forward again. That has been true since `7c6a4bc` replaced the earlier `(rolled back …)` rename with the atomic swap. `install` now renames a candidate that never switched to `(not installed …)`, and `rollback` renames the replaced pair to `(rolled back …)`. Both renames were observed above, along with the rollbacks that followed. The NAS also twice closed an SSH connection after a stall of about three minutes, and both times the launcher refused safely, before any switch.
 
 **Recovered earlier attempt.** `family-y45oldps` (16:58–17:17, 30 November) and the Mac home `$TMPDIR/bd19-operator-home-lz6iria1` hold an earlier, unrecorded attempt at this test. It has a changed scanner in its first release, a different-digest release and three matching ones, and its journal is `published`. Its receipt was never cleared, and nothing it observed was recorded, so the run above is the evidence.
 

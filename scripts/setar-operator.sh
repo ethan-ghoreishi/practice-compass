@@ -5,7 +5,7 @@
 #   setar-operator.sh apply|retry|resume|rollback-change     a change: checked against this release first
 #   setar-operator.sh check      read the configuration and say whether it is complete (no connection)
 #   setar-operator.sh install    install a NAS release and "Setar classes.app" TOGETHER (the ones replaced are kept)
-#   setar-operator.sh rollback   put the most recent kept app AND its NAS release back (the current ones are kept)
+#   setar-operator.sh rollback   put the most recent kept app AND its NAS release back (the current app is set aside as "rolled back")
 #
 # Nothing is ever deleted: every replaced app is renamed aside with its time,
 # and every NAS release stays in its own folder.
@@ -241,6 +241,8 @@ PLIST
     fi
     switcher="$app/Contents/MacOS/Setar classes"
     "$switcher" --switch-app "$kept" "$app" || refuse "The installed app could not be switched. Its previous release is still active."
+    # The pair just replaced is newer, not a prior one: off the kept name, so the next rollback goes further back.
+    [ ! -e "$kept" ] || mv "$kept" "$apps/Setar classes (rolled back $stamp-$$).app" || :
     printf '{"restored":"%s","release":"%s"}\n' "$app" "$prev"
     ;;
   *) refuse "Use outstanding, preview, status, version, apply, retry, resume, rollback-change, check, install or rollback." ;;
