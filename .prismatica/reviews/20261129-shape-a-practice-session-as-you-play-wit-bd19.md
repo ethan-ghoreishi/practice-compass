@@ -2,9 +2,11 @@
 id: 20261129-shape-a-practice-session-as-you-play-wit-bd19
 contractId: 20261129-shape-a-practice-session-as-you-play-wit-bd19
 patchId: 6c53fcb66a58e0bcb69da5dc3649016a4c638cd5
-reviewer: supervisor
-state: draft
-createdAt: 2026-11-30T22:33:09.617Z
+reviewer: claude
+state: sealed
+verdict: approve
+createdAt: 2026-11-30T22:36:05.826Z
+sealedAt: 2026-11-30T22:49:26.884Z
 ---
 
 # Review: Shape a practice session as you play, with simpler feedback and class material
@@ -505,6 +507,10 @@ index 95d2e9cbfba323b790b99bfa9865b34cf1fda57b..86a343c894de17d2d3ebbdcf5e8183e3
 Rework operator-compatible-release. Preserve the atomic predecessor record, add a Mac payload fingerprint, and remove the shared configuration write. A legacy launcher can roll back only with its existing release setting already aligned.
 
 Extend the named test a release rollback restores only the pair the live app replaced. The previous launcher let a changed payload switch. Cover missing and linked paths, self-reference, old records, an altered NAS module, and a real failed legacy swap with both trees and config preserved. The current runbook records native SSH proof using a genuine pre-record app and the supported rollback route.
+
+4b29e66 Record passing Check and draft independent Setar rollback review
+
+Check passed on 41e9002 with all 15 automated acceptance checks traced. The new draft binds patch 6c53fcb6 and carries forward the sole sealed finding for the independent reviewer.
 ```
 
 **Findings from the previous review:**
@@ -879,4 +885,3 @@ If your verdict is `DO NOT SEAL`, make the hand-off self-contained: save your fi
 with each entry shaped exactly `{ "family": "...", "summary": "...", "counterexample": "..." }`. Then report two things verbatim: the exact temporary file path, and the exact command, using this change's own contract id (shown above as **Contract**): `prismatica seal <id> --request-changes --findings <that path>`. The owner should never have to reconstruct that JSON from your prose by hand.
 
 Current policy: acceptance evidence is the exact NAMED test, never a whole test file. After a rejection, rework is judged by the invariant FAMILY a finding named, not by matching its exact wording. A Check already bound to the reviewed head is proof — it is not to be rerun wholesale. Use the stored rejection findings from the sealed review record, verbatim, rather than re-deriving them from memory. A finding names an invariant: sweep the repository for every instance of it and list each one found plus the consumers checked clean, in one round — not one counterexample at a time.
-
