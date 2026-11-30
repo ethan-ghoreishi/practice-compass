@@ -2,9 +2,60 @@
 id: 20261129-shape-a-practice-session-as-you-play-wit-bd19
 contractId: 20261129-shape-a-practice-session-as-you-play-wit-bd19
 patchId: 43ad38b770f5e91bdbd431f7659fdc7465c75adb
-reviewer: supervisor
-state: draft
-createdAt: 2026-11-30T11:56:49.611Z
+reviewer: claude
+state: sealed
+verdict: request_changes
+findings:
+  - family: sync-retry-is-bounded
+    summary: A sync that ends in 'moved' must compare again, but never loop without
+      a bound. The rework returns rerun whenever the in-memory rev differs from
+      the durable envelope's, and syncNow reruns with no limit.
+    counterexample: "A persist write fails without a stale window (quota or abort,
+      as ac-12 injects), so the in-memory rev stays ahead of the stored
+      envelope. buildFullBackupWithRev swallows the rejected storageSettled()
+      and snapshots the durable rev. local.current() is false, so runSync
+      returns MOVED: from the in-sync branch, or from push after publish has
+      already uploaded blobs, a tree and a commit. applyOutcome sets
+      rerunWanted, and the do/while loop in syncNow repeats at once and never
+      stops. Every lap re-reads, base64-encodes and SHA-1s every attachment and
+      calls GitHub, and the status stays 'Comparing again.', never an error. The
+      githubSync comment 'It cannot spin' is false. syncEngine tests assert only
+      that one run returns rerun; nothing tests that the loop ends."
+  - family: rollback-route-after-storage-upgrade
+    summary: At heavy tier, the rollback route must be stated truthfully and tested
+      on a device that has run this build. The decision record must not claim
+      the opposite.
+    counterexample: The Dexie v3/v4 upgrade puts a version-18 envelope under the old
+      kv table name (keyPath retiredKey), so the prior build 4c7f610 on the same
+      origin would read data it treats as too new, with no recovery door, and
+      its writes are refused (asserted in
+      practice-session-inbound.browser.test.ts). That test restores the retained
+      v17 backup only BEFORE the origin is upgraded, and never cold-loads
+      4c7f610 after the upgrade. DECISIONS.md still says 'an older build reads
+      past it, so there is no schema bump' and 'Rollback is reinstalling the
+      previous build… hydrates this build's persisted state… imports its full
+      export'. Both contradict the v18 entry, io.ts validating lessonId, and the
+      test's /newer version/ refusal. docs/product-spec.md's 'an older build can
+      only restore a backup taken before the upgrade' no longer holds on an
+      upgraded origin. The only route that might still work (export, clear site
+      data, restore in the old build) is neither stated nor tested.
+  - family: operator-compatible-release
+    summary: An outstanding operator request must keep a usable recovery path when
+      the installed release stops answering its handshake. Today the two
+      refusals point at each other.
+    counterexample: A pending note exists, from a lost reply or a publication still
+      unconfirmed. The installed pair's version then fails with a non-255 exit,
+      for example after PC_REMOTE_NODE moves in a DSM Node update (exit 127), or
+      when a release module changes. Resume and apply then refuse with 'not the
+      one this Mac app was installed with… Install again or roll back', and the
+      Swift app keeps the note. Install and rollback refuse while that note
+      exists ('Finish the pending change in the installed app before switching
+      releases'), so the only way out is deleting ~/Library/Application
+      Support/PracticeCompass/setar-operator-pending.json by hand. The 30
+      November native rehearsal also records 'The first reinstall returned an
+      error' without saying why or what it left switched.
+createdAt: 2026-11-30T12:38:59.892Z
+sealedAt: 2026-11-30T13:53:38.594Z
 ---
 
 # Review: Shape a practice session as you play, with simpler feedback and class material
@@ -1056,4 +1107,3 @@ If your verdict is `DO NOT SEAL`, make the hand-off self-contained: save your fi
 with each entry shaped exactly `{ "family": "...", "summary": "...", "counterexample": "..." }`. Then report two things verbatim: the exact temporary file path, and the exact command, using this change's own contract id (shown above as **Contract**): `prismatica seal <id> --request-changes --findings <that path>`. The owner should never have to reconstruct that JSON from your prose by hand.
 
 Current policy: acceptance evidence is the exact NAMED test, never a whole test file. After a rejection, rework is judged by the invariant FAMILY a finding named, not by matching its exact wording. A Check already bound to the reviewed head is proof — it is not to be rerun wholesale. Use the stored rejection findings from the sealed review record, verbatim, rather than re-deriving them from memory. A finding names an invariant: sweep the repository for every instance of it and list each one found plus the consumers checked clean, in one round — not one counterexample at a time.
-
