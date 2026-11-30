@@ -22,8 +22,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-01T19:45:36.392Z
-        commit: cd3402f4527254cdbded8f8bf605ba4ef4aba786
+        at: 2026-11-30T23:39:30.772Z
+        commit: a67d270949b4f109763cc6516c0d5659e04a18d1
     - actor: The musician
       action: Practises with no network at all.
       shows: Everything works — recommendations, blocks, reviews, notes.
@@ -32,8 +32,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-01T19:45:36.392Z
-        commit: cd3402f4527254cdbded8f8bf605ba4ef4aba786
+        at: 2026-11-30T23:39:30.772Z
+        commit: a67d270949b4f109763cc6516c0d5659e04a18d1
     - actor: Practice Compass
       action: Registers its worker once per page and checks for a new build every
         hour, whenever the app returns to the foreground and on reconnect.
@@ -49,8 +49,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-01T19:45:36.392Z
-        commit: cd3402f4527254cdbded8f8bf605ba4ef4aba786
+        at: 2026-11-30T23:39:30.772Z
+        commit: a67d270949b4f109763cc6516c0d5659e04a18d1
     - actor: The musician
       action: Taps Reload when it suits them.
       shows: This window — only this one — restarts once on the newest build found;
@@ -60,8 +60,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-01T19:45:36.392Z
-        commit: cd3402f4527254cdbded8f8bf605ba4ef4aba786
+        at: 2026-11-30T23:39:30.772Z
+        commit: a67d270949b4f109763cc6516c0d5659e04a18d1
   endsWith: Both devices run the current version, neither needed reinstalling, and
     neither needs a network to practise.
   variations:
