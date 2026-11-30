@@ -1,89 +1,99 @@
 ---
 id: 20261129-shape-a-practice-session-as-you-play-wit-bd19
 contractId: 20261129-shape-a-practice-session-as-you-play-wit-bd19
-patchId: e6d8d3545caa786a6228fbb4311a1dd43f8eea41
+patchId: d72fcaea94e633b8d342362a5fd950bcbfaf325b
 reviewer: codex
 state: sealed
 verdict: request_changes
 findings:
   - family: sync-compares-complete-snapshots
-    summary: Bind each sync decision to the local copy, agreed base and remote head
-      it compared.
-    counterexample: Window A captured OLD. B published NEW and advanced their shared
-      book. A then pushed OLD over NEW. Two first pushes also both succeeded
-      when the second device published between the empty-head read and
-      initialisation.
+    summary: Bind comparison, archive, install, publication and bookkeeping to the
+      local copy, agreed base and remote head actually checked.
+    counterexample: Automatic pull and Keep GitHub both install SHOWN and book it
+      after GitHub advances to LATER during archival. Push and Keep this device
+      also save the book after asynchronous publication without checking whether
+      a later run advanced it.
   - family: snapshot-write-authority
-    summary: Apply the durable writer check to legacy first-load migration.
-    counterexample: After A read an empty envelope, B saved work and its writer
-      marker. A copied its old localStorage envelope directly into IndexedDB,
-      leaving B's marker beside A's old data.
+    summary: Fence every writer that can share the device store, including an open
+      tab running the previous build, and fence the pre-sync archive at its
+      write boundary.
+    counterexample: An old tab saves an unfinished block without a writer marker. An
+      open new tab accepts the unchanged markers and overwrites the acknowledged
+      envelope. First-load migration also copies malformed legacy state before
+      validation, and the pre-sync slot write is unchecked after its durable
+      read.
   - family: snapshot-content-and-completeness
-    summary: Reject contradictory incoming file sizes and report incomplete copies
-      through export, sync and restore.
-    counterexample: The full decoder accepted one byte for a five-byte score. Export
-      checks presence only. Two copies missing the same described file returned
-      in-sync and advanced the book. A missing-file archive is described as
-      restorable although import refuses it.
-  - family: material-write-acknowledgement
-    summary: Bind pending files, references, retries and their acknowledgement to
-      the exact owner and operation.
-    counterexample: A failed score upload selected for lesson A retried on B after
-      changing selection. Deleting the owner during putBlob still acknowledged
-      an orphan attachment. Reference retry checks only the path, and lesson
-      link removal gives no failed-write feedback.
+    summary: Require held bytes to belong to the incoming attachment and derive
+      archive restore claims from actual completeness.
+    counterexample: A state-only import accepts a same-id, same-size blob held for
+      another class, then the next export labels it as the incoming class's
+      file. Older incomplete archive slots still offer Restore, and pull or Keep
+      GitHub says an incomplete saved slot is restorable.
   - family: operator-outcome-and-recovery
-    summary: Recover the outstanding request using its own journal identity and
-      publication outcome.
-    counterexample: Repeating confirmed A while B was pending returned A's hash with
-      B's pending publication. Resume can retry B. A legacy published journal
-      was reported pending. Swift can clear an unresolved request on a failed
-      resume handshake or overwrite it while continuing the old question list.
+    summary: Durably bind each pending request and recovery action to its archive
+      and journal until that operation has a definite answer.
+    counterexample: An unwritable Mac pending-note location still allows Apply. A
+      JSON error after a committed change clears the note. A rollback dialog for
+      interrupted A can undo B if another session settles A and files B before
+      confirmation.
   - family: operator-compatible-release
-    summary: Verify the publisher and journal are usable for this archive before
-      enabling changes.
-    counterexample: The installer accepts an omitted publisher but ships no fallback
-      runner. Apply can file a change that Retry cannot publish. The new-state
-      override also permits binding a folder already holding a different
-      archive's journal.
-  - family: class-file-identity-and-provenance
-    summary: Preserve which lesson the musician selected across later class changes.
-    counterexample: A and B held the same file on the same date. Choosing A produced
-      no origin. Removing A then displayed B as the chosen class in item and
-      practice material.
-  - family: legacy-reference-display
-    summary: Keep sign-ins out of visible and accessible reference labels while
-      preserving stored records.
-    counterexample: A descriptive title followed by a sign-in URL passed unchanged
-      into the picker and material rows. The lesson row and its Remove name also
-      print a URL-only legacy title directly.
-  - family: review-date-provenance
-    summary: Preserve unknown date ownership in every close explanation.
-    counterexample: An automatic item with tomorrow's date and no source produced
-      Your own date in both Working focused and Keep fresh whole close
-      summaries.
-  - family: session-controls-own-the-shown-occurrence
-    summary: Assign credit only to a demonstrably matching occurrence and preserve
-      keyboard focus after an allocation.
-    counterexample: Hydration accepted a block for B whose origin named A's pending
-      row, and the owner lookup credited A. A key assigned during legacy
-      hydration can create the same match. Giving all freed time removes the
-      keyboard-focused control without a return target in both previews.
-  - family: session-time-discloses-missing-evidence
-    summary: Distinguish clock time, recorded blocks and missing evidence on
-      completion screens.
-    counterexample: A plan with 180 seconds spent and zero recorded says nothing was
-      practised. Routine Finish displayed one item at the last render but saved
-      two when the tap crossed a boundary. A deleted binding was displayed as
-      recorded with no saved block.
+    summary: Prove publisher and private state compatibility before binding or
+      switching a release, and preserve a usable installed pair across failure.
+    counterexample: Preflight returns present for a nonexistent bare publisher
+      command. Install establishes state before publisher preflight, and app
+      rename and config replacement can fail separately. Resume does not
+      restrict its input to the two request identifiers.
   - family: archive-decisions-reachable-and-preserving
-    summary: Refresh Finder's outstanding musical choices after a decision changes
-      their premise.
-    counterexample: A new piece appeared in two classes. After registering it in the
-      first, Finder still offered registration in the second. Choosing taught
-      there reaches a refusal directing the musician to a roster command.
-createdAt: 2026-11-29T19:09:39.760Z
-sealedAt: 2026-11-29T19:38:06.251Z
+    summary: Refresh the outstanding premise and publication status after each
+      confirmed change, including grouped corrections, and ask roster questions
+      only as approved.
+    counterexample: After the first of two corrections files but fails publication,
+      Finder still offers confirmation of the second from the old list. Register
+      always asks whether the class taught the piece, even when there is no
+      unnamed demonstration.
+  - family: material-write-acknowledgement
+    summary: Let each acknowledgement settle only its original material, owner and
+      editor state.
+    counterexample: A delayed class-file save closes the chooser after the musician
+      has selected another class. Item-link success can clear a new draft with
+      the same words after its kind changed. The lesson-add store method returns
+      a fresh id even if the lesson no longer exists.
+  - family: class-file-identity-and-provenance
+    summary: Use the same root/path and class identity at selection, composition and
+      archive refresh.
+    counterexample: The chooser enables an archive file already composed on the item
+      and saves a pin that the earlier archive row hides. An indexed rename
+      updates the lesson resource but leaves the chosen reference opening the
+      old path.
+  - family: legacy-reference-display
+    summary: Keep legacy sign-ins out of visible and accessible reference text
+      without rewriting saved links.
+    counterexample: A URL with a raw space in its password is accepted by the URL
+      parser and passes the display regex unchanged. Refresh Technical details
+      also prints a retained recording URL verbatim when no NAS base is
+      configured.
+  - family: review-date-provenance
+    summary: Explain the existing date using recorded provenance and keep the
+      preview consistent with the explicit saved choice.
+    counterexample: An owner-entered fixed-cadence date reads as fixed cadence, and
+      a source-unknown manual date reads as yours. Explicitly re-entering the
+      displayed date can save it as user-owned while retaining the automatic
+      preview rationale.
+  - family: session-time-discloses-missing-evidence
+    summary: Keep measured clock time, saved block records and durable completion
+      separate in both runners.
+    counterexample: If the final write of an unbound or fully skipped routine fails,
+      Routine complete hides the failure and retry because there are zero
+      blocks, and reload resumes the unfinished run. Plan Close also drops its
+      draft and shows recorded credit without awaiting the write.
+  - family: flow-truth-follows-owner-visible-changes
+    summary: Update canonical Flow claims when the patch changes what a musician can
+      do or what the app promises.
+    counterexample: The Session Plan Flow still caps Give to one at the old ceiling,
+      Log a class still groups by action, and Sync still offers the archived
+      copy as restorable. The report treats all three as mechanics-only.
+createdAt: 2026-11-29T21:36:24.383Z
+sealedAt: 2026-11-30T00:10:16.089Z
 ---
 
 # Review: Shape a practice session as you play, with simpler feedback and class material
@@ -97,7 +107,7 @@ sealedAt: 2026-11-29T19:38:06.251Z
 - **Contract:** 20261129-shape-a-practice-session-as-you-play-wit-bd19
 - **Issue:** https://github.com/ethan-ghoreishi/practice-compass/issues/64
 - **Risk tier:** heavy — auth, payments, saved data, schema/migrations — full checks, sealed review, a signed owner decision, and a tested rollback route
-- **Diff patch-id:** `e6d8d3545caa786a6228fbb4311a1dd43f8eea41`
+- **Diff patch-id:** `d72fcaea94e633b8d342362a5fd950bcbfaf325b`
 - **Computed by:** prismatica 0.13.0 · build sha256:20755b1b381377fd · installed package, not registry-verified
 
 ## The plan the owner approved
@@ -635,69 +645,64 @@ Remove two rows, give both releases to the same row, start it, reorder the tail 
 ```json
 [
   {
+    "family": "sync-compares-complete-snapshots",
+    "summary": "Bind each sync decision to the local copy, agreed base and remote head it compared.",
+    "counterexample": "Window A captured OLD. B published NEW and advanced their shared book. A then pushed OLD over NEW. Two first pushes also both succeeded when the second device published between the empty-head read and initialisation."
+  },
+  {
     "family": "snapshot-write-authority",
-    "summary": "Replacement and cleanup must preserve acknowledged work from every window and use the durable state they were decided against.",
-    "counterexample": "B persists an unfinished block. A still has the same generation and locally idle state. A installs successfully and reopening loses B's block. Reset and clear also separate the envelope write from byte erasure and fencing."
+    "summary": "Apply the durable writer check to legacy first-load migration.",
+    "counterexample": "After A read an empty envelope, B saved work and its writer marker. A copied its old localStorage envelope directly into IndexedDB, leaving B's marker beside A's old data."
   },
   {
     "family": "snapshot-content-and-completeness",
-    "summary": "Every export, publication and losing archive must pair compatible bytes with one database and report missing content accurately.",
-    "counterexample": "The stale exporter labelled new same-id bytes with the old filename and owner and returned missing=[]. Sync and pre-sync archive discard missing-file information. State-only admission checks ID presence even when the byte size contradicts the record."
-  },
-  {
-    "family": "sync-compares-complete-snapshots",
-    "summary": "Both sides' attachment content must participate in the three-way decision before either side wins.",
-    "counterexample": "After a common OLD attachment, one device changes only its bytes to NEW while the other changes a note. runSync returns pulled and replaces NEW with OLD without asking. Reversing the sides allows an automatic push."
+    "summary": "Reject contradictory incoming file sizes and report incomplete copies through export, sync and restore.",
+    "counterexample": "The full decoder accepted one byte for a five-byte score. Export checks presence only. Two copies missing the same described file returned in-sync and advanced the book. A missing-file archive is described as restorable although import refuses it."
   },
   {
     "family": "material-write-acknowledgement",
-    "summary": "File and reference controls must acknowledge the intended durable operation and retain newer input through failure or delay.",
-    "counterexample": "A file blob succeeds and its metadata write fails, yet addAttachment resolves and both pickers clear. Lesson recording entry also clears before acknowledgement. In ReferenceEditor an earlier acknowledgement clears a later draft, and retry persists whatever state is current."
-  },
-  {
-    "family": "session-controls-own-the-shown-occurrence",
-    "summary": "Start, move, skip, remove and keyboard focus must act on the occurrence shown to the musician.",
-    "counterexample": "An unfitted reorder-only routine previews B,A and Start submits A,B. A boundary-crossing Skip acts on B while A was displayed. Routine Remove uses an index, plan Begin takes no expected key, duplicate routine keys hydrate, and duplicate move labels focus another occurrence."
-  },
-  {
-    "family": "session-time-discloses-missing-evidence",
-    "summary": "Legacy or discarded elapsed time must stay measured or visibly partial, including when no practice was recorded.",
-    "counterexample": "A legacy row skipped after playing plus a pending four-minute row yields zero spent, four left and partial=false. Deleting an actively practised plan item also clears its clock without accounting for elapsed time."
-  },
-  {
-    "family": "review-date-provenance",
-    "summary": "Show one next-practice answer and preserve uncertainty about who set a legacy date.",
-    "counterexample": "An automatic-mode item with a stored date and no source is described as You chose that date. Review scheduling repeats the date alongside Next practice. The named test checks only the stats grid for duplication."
-  },
-  {
-    "family": "class-file-identity-and-provenance",
-    "summary": "A chosen file must retain its actual class and root, while a typed path alone must not assert a choice.",
-    "counterexample": "Picking the older of two classes sharing a path displays the newer one. Typing the same path also claims a class choice, and a course file can suppress a different archive-root pin with the same relative path."
-  },
-  {
-    "family": "legacy-reference-display",
-    "summary": "Every new visible and accessible label must safely display retained legacy references.",
-    "counterexample": "The class-file picker prints a legacy credential-bearing URL used as a recording title in both its row and its Use button name. The named test covers the item list only."
-  },
-  {
-    "family": "archive-decisions-reachable-and-preserving",
-    "summary": "Finder and Refresh must expose each musical decision and preserve file identity during a correction.",
-    "counterexample": "Roster-only classes produce no Finder choice. Unnamed demos offer only OK. Refresh groups by action across classes and does not name the installed app. Correcting numbered demo part 2 drops its part and multiple files can converge on the same destination."
+    "summary": "Bind pending files, references, retries and their acknowledgement to the exact owner and operation.",
+    "counterexample": "A failed score upload selected for lesson A retried on B after changing selection. Deleting the owner during putBlob still acknowledged an orphan attachment. Reference retry checks only the path, and lesson link removal gives no failed-write feedback."
   },
   {
     "family": "operator-outcome-and-recovery",
-    "summary": "A missing Apply or Retry reply must stay unknown until inspected, and reopening must recover the actual publication state.",
-    "counterexample": "Swift reports Nothing was changed when a mutating SSH call loses its reply. Reopening ignores interrupted or confirmed status, the CLI reads only the journal, and the portable test expects unconfirmed after its fake branch already holds the intended digest."
+    "summary": "Recover the outstanding request using its own journal identity and publication outcome.",
+    "counterexample": "Repeating confirmed A while B was pending returned A's hash with B's pending publication. Resume can retry B. A legacy published journal was reported pending. Swift can clear an unresolved request on a failed resume handshake or overwrite it while continuing the old question list."
   },
   {
     "family": "operator-compatible-release",
-    "summary": "The installed and rehearsed launcher, NAS release and recovery journal must be compatible before mutation.",
-    "counterexample": "The installed launcher hash differs from HEAD and rejects the documented publisher configuration. The installer and rollback switch only the Mac app. An existing empty alternative state directory reports nothing filed despite an outstanding operation in the original directory."
+    "summary": "Verify the publisher and journal are usable for this archive before enabling changes.",
+    "counterexample": "The installer accepts an omitted publisher but ships no fallback runner. Apply can file a change that Retry cannot publish. The new-state override also permits binding a folder already holding a different archive's journal."
   },
   {
-    "family": "audit-evidence-for-performance-changes",
-    "summary": "The cache change needs the representative measurement required by the contract.",
-    "counterexample": "The audit records one-second renders but provides no reproducible representative dataset or measured composition delay that justified caching itemFiles. The route conformance test measures layout and accessible controls."
+    "family": "class-file-identity-and-provenance",
+    "summary": "Preserve which lesson the musician selected across later class changes.",
+    "counterexample": "A and B held the same file on the same date. Choosing A produced no origin. Removing A then displayed B as the chosen class in item and practice material."
+  },
+  {
+    "family": "legacy-reference-display",
+    "summary": "Keep sign-ins out of visible and accessible reference labels while preserving stored records.",
+    "counterexample": "A descriptive title followed by a sign-in URL passed unchanged into the picker and material rows. The lesson row and its Remove name also print a URL-only legacy title directly."
+  },
+  {
+    "family": "review-date-provenance",
+    "summary": "Preserve unknown date ownership in every close explanation.",
+    "counterexample": "An automatic item with tomorrow's date and no source produced Your own date in both Working focused and Keep fresh whole close summaries."
+  },
+  {
+    "family": "session-controls-own-the-shown-occurrence",
+    "summary": "Assign credit only to a demonstrably matching occurrence and preserve keyboard focus after an allocation.",
+    "counterexample": "Hydration accepted a block for B whose origin named A's pending row, and the owner lookup credited A. A key assigned during legacy hydration can create the same match. Giving all freed time removes the keyboard-focused control without a return target in both previews."
+  },
+  {
+    "family": "session-time-discloses-missing-evidence",
+    "summary": "Distinguish clock time, recorded blocks and missing evidence on completion screens.",
+    "counterexample": "A plan with 180 seconds spent and zero recorded says nothing was practised. Routine Finish displayed one item at the last render but saved two when the tap crossed a boundary. A deleted binding was displayed as recorded with no saved block."
+  },
+  {
+    "family": "archive-decisions-reachable-and-preserving",
+    "summary": "Refresh Finder's outstanding musical choices after a decision changes their premise.",
+    "counterexample": "A new piece appeared in two classes. After registering it in the first, Finder still offered registration in the second. Choosing taught there reaches a refusal directing the musician to a roster command."
   }
 ]
 ```
@@ -718,6 +723,7 @@ Review the whole current patch, including behaviour outside those findings.
 - docs/setar-lesson-lifecycle.md
 - package-lock.json
 - scripts/scan-setar-classes.mjs
+- scripts/setar-archive-maintenance.mjs
 - scripts/setar-operator.mjs
 - scripts/setar-operator.sh
 - scripts/setar-operator.swift
@@ -733,11 +739,14 @@ Review the whole current patch, including behaviour outside those findings.
 - src/domain/courseSeed.test.ts
 - src/domain/itemFiles.test.ts
 - src/domain/itemFiles.ts
+- src/domain/lessonReconcile.ts
 - src/domain/plan.test.ts
 - src/domain/plan.ts
 - src/domain/practiceSessionModel.ts
 - src/domain/recordings.ts
 - src/domain/routines.ts
+- src/domain/scheduling.ts
+- src/domain/types.ts
 - src/pages/ActiveBlock.tsx
 - src/pages/CloseBlock.tsx
 - src/pages/ItemDetail.tsx
@@ -755,8 +764,11 @@ Review the whole current patch, including behaviour outside those findings.
 - src/store/useStore.ts
 - tests/agent-context.test.ts
 - tests/fixtures/live-practice-expectations.json
+- tests/fixtures/practice-session-expectations.json
+- tests/fixtures/practice-session-v16.json
 - tests/live-practice-families.test.ts
 - tests/live-practice.browser.test.ts
+- tests/practice-information-inbound.browser.test.ts
 - tests/practice-information.browser.test.ts
 - tests/practice-session-families.test.ts
 - tests/practice-session-inbound.browser.test.ts
@@ -793,15 +805,15 @@ Review the whole current patch, including behaviour outside those findings.
 
 **Detected from the diff:**
 
-- **adjust-how-scheduling-works** — touched via src/pages/Settings.tsx, src/pages/CloseBlock.tsx, src/domain/plan.ts, src/store/useStore.ts
+- **adjust-how-scheduling-works** — touched via src/pages/Settings.tsx, src/pages/CloseBlock.tsx, src/domain/scheduling.ts, src/domain/plan.ts, src/domain/types.ts, src/store/useStore.ts
 - **back-up-and-restore** — touched via src/store/backup.ts, src/store/idb.ts, src/pages/Settings.tsx, src/store/useStore.ts
 - **browse-my-repertoire** — touched via src/pages/ItemDetail.tsx
 - **capture-a-practice-item** — touched via src/components/ItemForm.tsx, src/pages/ItemDetail.tsx, src/store/useStore.ts
-- **clear-a-due-review** — touched via src/store/useStore.ts
+- **clear-a-due-review** — touched via src/store/useStore.ts, src/domain/scheduling.ts
 - **install-the-app-and-keep-it-current** — touched via src/components/Layout.tsx, src/pages/Settings.tsx
-- **log-a-class** — touched via src/pages/Lessons.tsx, src/components/Attachments.tsx, src/components/ArchiveRefresh.tsx, src/domain/recordings.ts, src/store/useStore.ts
+- **log-a-class** — touched via src/pages/Lessons.tsx, src/components/Attachments.tsx, src/components/ArchiveRefresh.tsx, src/domain/recordings.ts, src/domain/lessonReconcile.ts, src/store/useStore.ts
 - **point-this-device-at-the-nas** — touched via src/pages/Settings.tsx, src/pages/Lessons.tsx, src/domain/recordings.ts, src/store/backup.ts
-- **practise-todays-recommendation** — touched via src/pages/ActiveBlock.tsx, src/pages/CloseBlock.tsx, src/store/useStore.ts, src/domain/practiceSessionModel.ts
+- **practise-todays-recommendation** — touched via src/pages/ActiveBlock.tsx, src/pages/CloseBlock.tsx, src/store/useStore.ts, src/domain/scheduling.ts, src/domain/practiceSessionModel.ts
 - **prepare-for-the-next-class** — touched via src/pages/Lessons.tsx, src/pages/CloseBlock.tsx, src/pages/ActiveBlock.tsx, src/pages/RoutineRunner.tsx
 - **run-a-session-plan** — touched via src/pages/SessionPlan.tsx, src/pages/ActiveBlock.tsx, src/domain/plan.ts, src/store/useStore.ts, src/components/ui.tsx
 - **sync-devices-via-github** — touched via src/store/syncEngine.ts, src/store/githubSync.ts, src/pages/Settings.tsx
@@ -867,7 +879,7 @@ Mapped implementation touched, and the one stale step (the form's ending) is pro
 
 ## back-up-and-restore — truth-proposed
 
-Mapped implementation touched, and step 4 is proposed in this lane: files and data install in ONE transaction after the last check, memory only after commit, so a refused or interrupted install changes nothing (ac-12).
+Mapped implementation touched, and two truth changes are proposed in this lane: step 4 (files and data install in ONE transaction after the last check, memory only after commit; bytes contradicting their record's size are refused) and a new 'Incomplete copy' variation (an export or pre-sync archive lacking a file says so and is never offered as restorable) — ac-12.
 
 
 **Gaps between detected and reported:**
@@ -896,7 +908,7 @@ Proposed step changes:
 −   Shows: A corrupt file aborts the whole import with a clear message and nothing changed.
 −   Changes: Only once everything decodes do the files get replaced in one transaction, and only then the data — attachment records can never end up pointing at missing files.
 + Practice Compass Decodes every attachment before touching anything.
-+   Shows: A corrupt file aborts the whole import with a clear message and nothing changed.
++   Shows: A corrupt file, or one whose bytes contradict its record's size, aborts the whole import with a clear message and nothing changed.
 +   Changes: Only once everything decodes, and practice and edits are checked again, are the files AND the data installed together in one transaction — the app changes only after it commits, so attachment records can never end up pointing at missing or different files, and a refused or interrupted install changes nothing.
   Practice Compass Leaves existing files alone when the file has no attachments section at all.
     Changes: A state-only export is never mistaken for 'zero attachments' and never wipes the device's files.
