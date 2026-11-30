@@ -1,31 +1,10 @@
 ---
 id: 20261129-shape-a-practice-session-as-you-play-wit-bd19
 contractId: 20261129-shape-a-practice-session-as-you-play-wit-bd19
-patchId: 6dee59beb269912c353221bdee8b8e48252ca728
-reviewer: codex
-state: sealed
-verdict: request_changes
-findings:
-  - family: operator-compatible-release
-    summary: Release rollback must restore the exact immediately preceding Mac/NAS
-      pair, or refuse before changing the live bundle or its release
-      configuration.
-    counterexample: At scripts/setar-operator.sh:211-214 and :231-253 the record
-      binds a pathname and NAS release folder. Removing or replacing the kept
-      Mac launcher while retaining Info.plist, release-dir and release.json
-      passes the ownership and NAS checks. A missing launcher is even treated as
-      legacy by the negated grep. Linked and self-referential slots also reach
-      --switch-app. At :247-253 a genuine config-dependent predecessor changes
-      PC_REMOTE_DIR before the swap. A failed swap or interruption leaves B live
-      with the shared setting changed to A. The named test 'a release rollback
-      restores only the pair the live app replaced' covers a mismatched NAS
-      folder and a successful legacy switch. Extend it to prove refusal for a
-      changed or missing Mac payload, linked and self-referential paths, and
-      equality of both bundle trees and configuration after a failed legacy
-      switch. Exercise the supported rollback entry after restoring a pre-record
-      app so legacy filename selection cannot be mistaken for the safe route.
-createdAt: 2026-11-30T21:33:26.980Z
-sealedAt: 2026-11-30T22:08:15.258Z
+patchId: 6c53fcb66a58e0bcb69da5dc3649016a4c638cd5
+reviewer: supervisor
+state: draft
+createdAt: 2026-11-30T22:33:09.617Z
 ---
 
 # Review: Shape a practice session as you play, with simpler feedback and class material
@@ -39,7 +18,7 @@ sealedAt: 2026-11-30T22:08:15.258Z
 - **Contract:** 20261129-shape-a-practice-session-as-you-play-wit-bd19
 - **Issue:** https://github.com/ethan-ghoreishi/practice-compass/issues/64
 - **Risk tier:** heavy — auth, payments, saved data, schema/migrations — full checks, sealed review, a signed owner decision, and a tested rollback route
-- **Diff patch-id:** `6dee59beb269912c353221bdee8b8e48252ca728`
+- **Diff patch-id:** `6c53fcb66a58e0bcb69da5dc3649016a4c638cd5`
 - **Computed by:** prismatica 0.13.0 · build sha256:20755b1b381377fd · installed package, not registry-verified
 
 ## The Delta this change was framed from
@@ -83,324 +62,434 @@ wholesale.
 **What changed since the previously reviewed head:**
 
 ```diff
+diff --git a/DECISIONS.md b/DECISIONS.md
+index 591dbc9c1c2b353d398e0d4f9e30ad36f1e47c95..7d1ebc0e76e7aad7d8a5dd92d2c12038b27da231 100644
+--- a/DECISIONS.md
++++ b/DECISIONS.md
+@@ -127,8 +127,9 @@ Lane `20261129-shape-a-practice-session-as-you-play-wit-bd19` (issue #64).
+   writer's journal (filed / unconfirmed → retry only / confirmed at digest).
+ - **Rolling back the web app requires a separate browser profile** and a full
+   pre-upgrade backup. The previous build refuses an upgraded origin. Follow
+-  the v18 route in `docs/product-spec.md`. The Mac operator keeps each replaced
+-  app and its NAS release for `setar-operator.sh rollback`.
++  the v18 route in `docs/product-spec.md`. The current Mac operator package
++  restores a predecessor only when its recorded app fingerprint and NAS release
++  still match. Rollback leaves the shared configuration unchanged.
+ 
+ ## Setar maintenance stops and asks rather than recover on a guess (2026-10-31)
+ 
 diff --git a/docs/nas-topology.md b/docs/nas-topology.md
-index 5b97e64b3a03f65cfc6235cc8261353f91ccaec2..80d7ef65b2a2f24d44e230e386b2df321f1e1fc1 100644
+index 80d7ef65b2a2f24d44e230e386b2df321f1e1fc1..68a122b137a90af9de83c28cd8c907ebd089f808 100644
 --- a/docs/nas-topology.md
 +++ b/docs/nas-topology.md
-@@ -387,11 +387,22 @@ its release folder from that bundle. The replaced app
+@@ -387,23 +387,28 @@ its release folder from that bundle. The replaced app
  is kept whole; every release folder stays. Before EVERY change (apply, retry,
  resume, rollback-change) the launcher asks the configured release for its
  `version` and sends nothing unless it is exactly the recorded one.
--`setar-operator.sh rollback` restores the most recent kept app AND its own
--release folder, after checking that release still answers as recorded. The app
--it replaces is set aside as `(rolled back …)`, and a candidate whose install
--never switched as `(not installed …)`. Neither is a kept app, so a later
--rollback goes further back and never forward. A
-+`setar-operator.sh rollback` restores the pair the INSTALLED app replaced, and
-+nothing else. Before the swap, `install` writes into the candidate
-+(`Contents/Resources/replaced`) the kept path the current app will move to and
-+that app's release folder. The one atomic swap that makes the candidate live
-+therefore also makes that record true. A swap that never happens leaves the
-+live app and its own record as they were. Rollback reads only the live app's
-+record. It refuses when there is no record: a first install, or an app installed
-+by an earlier launcher (before `8b0c6a1`), including the owner's walkthrough app
-+installed at 05:32 on 2026‑11‑30. It also refuses when the kept bundle is gone,
-+is not this action, or records another release folder. Only then does it ask that release to answer as
-+recorded. The restored app's own record names the pair before it, so a second
-+rollback goes further back and never forward. Bundle names (`(kept …)`,
-+`(rolled back …)`, `(not installed …)`), their times, the clock and matching
-+NAS digests decide nothing, so failed or interrupted relabels cannot mislead
-+rollback. Run rollback from the current launcher: an older installed launcher
-+still picks the newest kept name. A
- state folder other than the established one is refused for every journal
+-`setar-operator.sh rollback` restores the pair the INSTALLED app replaced, and
+-nothing else. Before the swap, `install` writes into the candidate
+-(`Contents/Resources/replaced`) the kept path the current app will move to and
+-that app's release folder. The one atomic swap that makes the candidate live
+-therefore also makes that record true. A swap that never happens leaves the
+-live app and its own record as they were. Rollback reads only the live app's
+-record. It refuses when there is no record: a first install, or an app installed
+-by an earlier launcher (before `8b0c6a1`), including the owner's walkthrough app
+-installed at 05:32 on 2026‑11‑30. It also refuses when the kept bundle is gone,
+-is not this action, or records another release folder. Only then does it ask that release to answer as
+-recorded. The restored app's own record names the pair before it, so a second
+-rollback goes further back and never forward. Bundle names (`(kept …)`,
+-`(rolled back …)`, `(not installed …)`), their times, the clock and matching
+-NAS digests decide nothing, so failed or interrupted relabels cannot mislead
+-rollback. Run rollback from the current launcher: an older installed launcher
+-still picks the newest kept name. A
+-state folder other than the established one is refused for every journal
++Run `sh scripts/setar-operator.sh rollback` from the current reviewed package,
++including after restoring an older app. `install` puts the predecessor record in
++the candidate bundle at `Contents/Resources/replaced`. It records the kept name,
++the pinned NAS release folder and a SHA-256 fingerprint of the Mac bundle's
++relative paths, modes and file contents. The same atomic swap makes the candidate
++and its record live.
++
++Rollback follows that record and requires both the recorded Mac payload and the
++recorded NAS module digests. It also checks that the NAS release can use the
++archive and publisher. A missing fingerprint, a linked or changed bundle, or an
++unavailable release causes refusal. This includes two-line predecessor records
++from previous installers. A first install and an app installed before `8b0c6a1`
++have no predecessor record. The supported command refuses in either case, even
++with other `(kept …)` bundles available. A restored app can support a further
++rollback when its own record is complete.
++
++The private configuration stays byte-for-byte as it was through either outcome.
++A predecessor that reads the shared `PC_REMOTE_DIR` is eligible only when that
++setting already names its recorded release. The version of the command shipped
++inside older apps may still select by filename. Keep using the current package.
++
++A state folder other than the established one is refused for every journal
  command, so an empty one can never read as "nothing filed" beside a pending
  change. A lost reply to a change is reported as unknown; the next launch
-@@ -529,3 +540,31 @@ A separate Swift controller test compiled the current `run`, `questions`, `confi
- **Not covered.** The owner-walkthrough app in the real home still runs the launcher installed at 05:32 on 30 November. Reinstalling it from the lane needs the owner's go-ahead. The real GUI dialogs were not driven here; the Swift controller test above covers the receipt logic. Production was not touched.
+ inspects that request first (`resume`) and does only what is left.
+@@ -568,3 +573,28 @@ Portable proof: "a pending recovery note survives every refused release switch b
+ **The owner's real home** was read only. Its live app (installed 05:32) has no `replaced` record, so this launcher's `rollback` there refuses. Neither `(kept 20261130-052709-42826)`, the never-installed bundle, nor any older kept bundle can be reached. Rollback becomes available after the next owner-approved `install`.
  
- Portable proof: "a pending recovery note survives every refused release switch before any connection" (`tests/setar-operator.test.ts`) runs the four pending-note gates of the shell, plus a control that reaches the NAS step. It needs macOS's `lockf` and `plutil`, so it runs in the Mac Check and is skipped on ubuntu CI.
+ **Not repeated:** the clock reversal, an older-launcher predecessor and an undone relabel after a rollback. The named test covers them with the same swap, and the SSH hop does not change which bundle is chosen.
 +
-+#### Named test and native run: a release rollback restores only the pair the live app replaced
++#### Native rollback verification after binding the Mac payload
 +
-+**What was wrong.** Rollback chose the newest `(kept …)` name. Best-effort steps wrote those names, before the swap or after it. An interrupted or failed install, or a relabel after a rollback that failed, could put a pair that was never the prior one at that name. Moving the clock back could rank an older pair first. Matching NAS digests prove nothing, because every release built from the same files answers `version` identically. The rule is now in the rollback paragraph above: the live app's own record, committed by the swap.
++On 30 November 2026, 22:24–22:27 UTC, the builder ran launcher
++`614cea8f12d3` from this lane in a temporary Mac home. Its unmodified
++SSH command used strict host-key checking and the existing Keychain login.
++The existing authenticated socket was used to stage and independently check
++`pc-operator-rehearsal-20261129/rollback-payload-6BOE2E5y`. The stage,
++state and release directories were owned by the operator, mode 700, with
++Linux permissions and no Synology ACL. The archive was a synthetic copy.
++The substitute publisher was checked by preflight and was never invoked.
 +
-+**Portable proof.** The named test “a release rollback restores only the pair the live app replaced” (`tests/setar-operator.test.ts`) runs in the Mac Check and is skipped on ubuntu CI. Substitute: the launcher copy's `/usr/bin/ssh` runs each remote command locally, against releases holding the real four modules under the real Node. The swap is the real compiled `--switch-app`. It also writes records naming another release, a path, a gone bundle and a foreign bundle; each is refused with nothing changed. Run against the 7902aa0 launcher, the first rollback activated the never-installed candidate.
-+
-+**Native run, 2026‑11‑30, 20:19–20:20 UTC, by the builder.**
-+
-+- **Launcher.** This lane's `scripts/setar-operator.sh` (sha256 `5b7dc68f4234`), with real `/usr/bin/ssh` and the Keychain login.
-+- **Mac.** A temporary home whose `Library/Keychains` links to the owner's. The first attempt, without that link, waited at the Keychain lookup before any NAS step. It was stopped, and nothing had switched.
-+- **NAS.** A new owner-only family, `pc-operator-rehearsal-20261129/family-rollback-20261130` (mode 700, no ACL), with a copy of the synthetic archive, new state and releases folders, and the substitute `publish.sh`. No change was applied, so the substitute was only checked, never run.
-+- **Tree.** The sha256 of every file in a bundle.
-+
-+| step | observed |
++| Step | Observed |
 +| --- | --- |
-+| `install` (A, first, `PC_NEW_STATE=1`) | release `201932-SY9QpoWN`; tree `77affae98f2b`; no `replaced` record (nothing before it) |
-+| `install` (B) | release `201937-WEcdEfT2`. B's record names `Setar classes (kept 20261130-201937-12252).app` and A's release. **The real swap left A there unchanged, tree `77affae98f2b`.** |
-+| `install` (D) with the live app `chflags uchg` | "The installed app could not be switched…". B stayed live. D's candidate (release `201945-NstImLi1`) was relabelled `(not installed …)`, then moved by hand to `(kept 99991231-235959-1)`, the newest kept name, as an interrupted install leaves it |
-+| the three releases' `version`, read on the NAS | identical (`2b6998778de4`): D's never-installed release passes every NAS check |
-+| `rollback` | restored A (`{"release":"…201932-SY9QpoWN"}`), live tree `77affae98f2b`. B was relabelled `(rolled back …)`. D was not considered. |
-+| `rollback` again | "The installed app records no pair it replaced…; nothing was changed." All three bundles were unchanged. |
++| Install pre-record A from `7902aa0`, then install B from this rework | A was `20261130-222408-dgfXFw6k`, B was `20261130-222547-ld5mPg4U`. Their NAS `version` responses matched (`2b6998778de4`). B's installed launcher reached its release over SSH. A's kept tree matched its original paths, modes and bytes. |
++| Change A's kept launcher, leaving its identifier and release files intact | A brief connection failure refused without a switch. On resuming with the same pair, rollback refused the changed Mac payload. Both trees and the config matched the pre-attempt snapshot (`f3c7472fb94c`). |
++| Restore A's launcher bytes, then make live B immutable with `chflags uchg` | The real rename failed. Both trees and config matched the pre-attempt snapshot (`dacd5ffa7430`). |
++| Clear the flag and roll back | A was restored. The independently measured live tree matched A before the upgrade (`fded85848716`), and A's installed launcher reached its recorded NAS release over SSH. The shared config hash stayed `5ee51d778e60` for the entire run. |
++| Put B at a newer `(kept …)` path and invoke rollback from the current package again | The supported entry refused because restored A had no predecessor record. The full shelf matched before and after (`a3a8438510d6`). |
 +
-+**Production**, read-only, the same day: the four runtime files still hash `f3f15f9f3517`, `e00454df18c8`, `a60a573597c1` and `a398054a5d07`, and the operator is not deployed there.
-+
-+**The owner's real home** was read only. Its live app (installed 05:32) has no `replaced` record, so this launcher's `rollback` there refuses. Neither `(kept 20261130-052709-42826)`, the never-installed bundle, nor any older kept bundle can be reached. Rollback becomes available after the next owner-approved `install`.
-+
-+**Not repeated:** the clock reversal, an older-launcher predecessor and an undone relabel after a rollback. The named test covers them with the same swap, and the SSH hop does not change which bundle is chosen.
++This run exercised the genuine pre-record launcher with an embedded NAS binding.
++The named Mac test covers the config-dependent predecessor and linked paths.
++The earlier production read-only hand-off and pending-publication rehearsals
++remain the evidence for those boundaries. All writes in this run were confined
++to the disposable Mac home and NAS stage.
 diff --git a/docs/practice-session-model.md b/docs/practice-session-model.md
-index 7089f5bd5eede8441b3ec7a639d3caeb29fdc793..84a2fc4f1372f2a3a810b9718e28277b2240ae98 100644
+index 84a2fc4f1372f2a3a810b9718e28277b2240ae98..1ce35d1e40dcc1033469a324cc8a7c95e00eec63 100644
 --- a/docs/practice-session-model.md
 +++ b/docs/practice-session-model.md
-@@ -509,3 +509,27 @@ The Check also exposed a distinction in the class-file family. Choosing a class
- | `sync-retry-is-bounded` | The engine test stopped at one moved outcome. It never waited for Settings to finish. | “sync stops on a failed save, bounds moving copies and honours the next request” injects a real IndexedDB quota failure. Sync makes zero GitHub calls and export recovers the durable copy. After a successful edit, the test counts remote head reads for persistent movement, a settled retry and a new online request during the last comparison. |
- | `rollback-route-after-storage-upgrade` | AC14 restored the backup before upgrading the origin. | “session model inbound doors preserve live practice and fail before replacing data” cold-loads the previous build on the upgraded origin, then restores the pre-upgrade export on that Mac in a fresh profile. It compares all restored records and file bytes and reads back the original upgraded profile. |
- | `operator-compatible-release` | AC8 proved request recovery through a healthy release. The earlier native rehearsal switched releases with no pending receipt. Its procedure was then committed with no recorded run, and no test ran the shell's pending-note gates. | AC8 checks the four-module handshake and reads the same request through a restored release. “a pending recovery note survives every refused release switch before any connection” runs the shell's lock, destination, release-record and rollback gates in the Mac Check (skipped on ubuntu CI). The 30 November native run in `docs/nas-topology.md` records what was observed over SSH. It also found two ways a pair that was never the prior one could end up at the newest kept path `rollback` chooses: a failed install swap, and a rollback's own swap. Both are fixed and the fixes observed. |
+@@ -533,3 +533,40 @@ The Check also exposed a distinction in the class-file family. Choosing a class
+ - a record naming another release, a path, a gone bundle or a foreign bundle, each refused with nothing changed.
+ 
+ Run against the 7902aa0 launcher, it fails at the first rollback, which activates the never-installed candidate. The native run over SSH is in `docs/nas-topology.md`.
 +
-+### Rework of the `operator-compatible-release` finding sealed on 30 November (19:45)
++### Rework of `operator-compatible-release` sealed on 30 November (22:08)
 +
-+**Invariant.** A release rollback restores the pair that the live app replaced, or nothing. The live app's own record names that pair. `install` writes the record into the candidate before the one atomic swap, so the swap commits the record with the app. No later step can corrupt it. Bundle names, their times, the clock and NAS digests that match are never evidence.
++Rollback must restore the immediately preceding Mac bundle and its NAS release,
++or leave the live bundle, kept bundle and shared configuration untouched.
 +
-+**What 7902aa0 and its test missed.** That fix kept choosing by the newest `(kept …)` name. It made correctness depend on two best-effort relabels after a swap, so an interruption or a failed relabel undid it. It was proved only by one happy-path native sequence, with no named test.
++`8b0c6a1` bound the correct kept slot and NAS directory. The named test extended
++in `e0e1384` covered a mismatched directory and a successful config-dependent
++rollback. It left the kept Mac payload intact and exercised the config rewrite
++only when the rename succeeded. The extended test failed against that launcher
++when a changed kept launcher was successfully installed with the original NAS
++folder and module digests still in place.
 +
-+**Consumers.**
++- `install` records the eligible predecessor's Mac fingerprint in the same
++  record that the atomic swap already carried. `rollback` verifies it after the
++  NAS checks and refuses linked and self-referential slots. Old two-line
++  records cannot prove the Mac payload, so rollback refuses them.
++- The config-dependent branch can use an already matching shared setting.
++  Both paths through rollback leave the config file untouched. The named test
++  observes a mismatch refusal, then a real immutable-bundle swap failure with
++  the correct setting. It compares the live and kept trees and config bytes
++  after each attempt and verifies the legacy launcher reads its release after
++  the successful swap.
++- The NAS handshake is a separate check. The named test changes a module in
++  the exact recorded release folder while leaving the Mac bundle intact, and
++  observes a refusal with both Mac trees and config unchanged.
++- The compiled `--switch-app` still owns the single atomic rename. Pending
++  note gates, shelf relabels and the distinct archive `rollback-change`
++  operation keep their existing evidence. The current package's `rollback`
++  is the supported entry after restoring a pre-record app. The new native
++  evidence in `docs/nas-topology.md` runs it beside a NAS-valid decoy.
 +
-+- `install`, fixed: it writes the record before staging.
-+- `rollback`, fixed: it reads only the live app's record, and the glob and sort are gone.
-+- The `(not installed …)` and `(rolled back …)` relabels are now labels only.
-+- Checked clean: the Swift `--switch-app`, which is the swap itself, and Swift line 266, a human instruction. Also the pending-note gate, which still refuses first, and the older-launcher `PC_REMOTE_DIR` branch, which is unchanged.
-+
-+**Proof.** The named test “a release rollback restores only the pair the live app replaced” runs in the Mac Check and is skipped on ubuntu CI. It drives the real `install` and `rollback` with the real compiled swap in a temporary home. A local stand-in NAS runs each release's real four modules, so every release answers `version` identically. The test covers:
-+
-+- a clock set back a year;
-+- a never-installed candidate under the newest kept name;
-+- a relabel undone after a rollback;
-+- an older-launcher predecessor;
-+- a live app with no record beside kept apps the NAS would accept;
-+- a record naming another release, a path, a gone bundle or a foreign bundle, each refused with nothing changed.
-+
-+Run against the 7902aa0 launcher, it fails at the first rollback, which activates the never-installed candidate. The native run over SSH is in `docs/nas-topology.md`.
++The Mac Check runs “a release rollback restores only the pair the live app
++replaced” in `tests/setar-operator.test.ts`. Its local transport substitute
++runs the real four NAS modules. AC8's named archive-decision test still covers
++the maintenance writer and publication recovery. The native run covers the
++actual Mac bundle and host-verified SSH connection.
 diff --git a/scripts/setar-operator.sh b/scripts/setar-operator.sh
-index e0ceebd2501f4176c2c09b603323456d67b0c620..580117ef714637556f3cbcc14ffd1615c23aa7fc 100755
+index 580117ef714637556f3cbcc14ffd1615c23aa7fc..b4612de8cc0cbf23a7d842b22fd388b800472845 100755
 --- a/scripts/setar-operator.sh
 +++ b/scripts/setar-operator.sh
-@@ -5,10 +5,12 @@
- #   setar-operator.sh apply|retry|resume|rollback-change     a change: checked against this release first
- #   setar-operator.sh check      read the configuration and say whether it is complete (no connection)
- #   setar-operator.sh install    install a NAS release and "Setar classes.app" TOGETHER (the ones replaced are kept)
--#   setar-operator.sh rollback   put the most recent kept app AND its NAS release back (the current app is set aside as "rolled back")
-+#   setar-operator.sh rollback   put back the app AND NAS release the installed app replaced (the current app is set aside as "rolled back")
- #
- # Nothing is ever deleted: every replaced app is renamed aside with its time,
--# and every NAS release stays in its own folder.
-+# and every NAS release stays in its own folder. Those names are labels for
-+# people: rollback follows only the installed app's own record of the pair it
-+# replaced, written inside it before the one swap that made it live.
- #
- # It runs ONE fixed command on the NAS — setar-operator.mjs in this release's
- # own owner-only folder, with the maintenance writer, scanner and publisher
-@@ -207,10 +209,12 @@ PLIST
-     [ ! -e "$kept" ] || refuse "The rollback path already exists. Try the install again."
+@@ -33,7 +33,7 @@
+ # Private configuration (owner-controlled, never committed), one KEY=value per line:
+ #   ~/Library/Application Support/PracticeCompass/setar-operator.conf
+ #   PC_NAS_HOST  PC_NAS_ACCOUNT  PC_KEYCHAIN_ACCOUNT  PC_REMOTE_NODE  PC_REMOTE_DIR  PC_ARCHIVE_ROOT  PC_STATE_DIR
+-#   PC_REMOTE_RELEASES (the owner-only NAS folder that holds one folder per release; install sets PC_REMOTE_DIR inside it)
++#   PC_REMOTE_RELEASES (the owner-only NAS folder that holds one folder per release; each app pins its own folder)
+ #   PC_REMOTE_PUBLISH (the publish command, e.g. the one-command sudo rule — required by install and every change:
+ #     a release folder holds only the four modules, never a runner of its own)
+ set -eu
+@@ -59,6 +59,7 @@ load_conf() {
+   for k in $KEYS; do
+     eval "[ -n \"\${$k:-}\" ]" || refuse "The operator configuration lacks $k."
+   done
++  configured_release=$PC_REMOTE_DIR
+   if [ -f "$(dirname "$SELF")/release-dir" ]; then
+     PC_REMOTE_DIR=$(cat "$(dirname "$SELF")/release-dir") || refuse "The installed release could not be read."
+   fi
+@@ -86,15 +87,29 @@ nas() {
+ # The operator command for release folder $1.
+ operator() { printf '%s %s --root %s --state %s' "$(q "$PC_REMOTE_NODE")" "$(q "$1/setar-operator.mjs")" "$(q "$PC_ARCHIVE_ROOT")" "$(q "$PC_STATE_DIR")"; }
+ 
+-# Rewrite ONE key of the private configuration in place; every other line is kept.
+-set_conf() {
+-  tmp="$CONF.tmp.$$"
+-  { grep -v "^$1=" "$CONF" || true; printf '%s=%s\n' "$1" "$2"; } > "$tmp"
+-  chmod 600 "$tmp"
+-  mv -f "$tmp" "$CONF"
+-}
+-
+ ours() { [ "$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$1/Contents/Info.plist" 2>/dev/null)" = local.practice-compass.setar-classes ]; }
++plain_bundle() (
++  [ -d "$1" ] && [ ! -L "$1" ] || exit 1
++  special=$(/usr/bin/find "$1" ! -type d \( ! -type f -o -links +1 \) -print -quit) || exit 1
++  [ -z "$special" ]
++)
++bundle_digest() (
++  plain_bundle "$1" && cd "$1" || exit 1
++  for executable in 'Contents/MacOS/Setar classes' Contents/Resources/setar-operator.sh; do
++    [ -f "$executable" ] && [ -x "$executable" ] || exit 1
++  done
++  [ -s Contents/Resources/release.json ] || exit 1
++  # Relative paths, modes and bytes survive the swap. Timestamps and the bundle's shelf name can change.
++  manifest=$(LC_ALL=C /usr/sbin/mtree -c -n -k type,mode,sha256digest) || exit 1
++  digest=$(printf '%s\n' "$manifest" | /usr/bin/shasum -a 256) || exit 1
++  printf '%s\n' "${digest%% *}"
++)
++bundle_uses_release() {
++  # Recognise the shipped binding assignment by its full line, including in pre-record installers.
++  [ "$configured_release" = "$2" ] ||
++    grep -Fqx '    PC_REMOTE_DIR=$(cat "$(dirname "$SELF")/release-dir") || refuse "The installed release could not be read."' \
++      "$1/Contents/Resources/setar-operator.sh"
++}
+ apps="$HOME/Applications"; app="$apps/Setar classes.app"
+ note="$HOME/Library/Application Support/PracticeCompass/setar-operator-pending.json"
+ lock_app() {
+@@ -148,6 +163,7 @@ case "$cmd" in
+     # A release folder holds only the four modules: without its publisher a change could be filed but never published.
+     [ -n "${PC_REMOTE_PUBLISH:-}" ] || refuse "The operator configuration lacks PC_REMOTE_PUBLISH, the command that publishes the archive index; nothing was installed."
+     lock_app
++    [ ! -L "$apps" ] && [ ! -L "$app" ] || refuse "The installed app is linked; nothing was changed."
+     if [ -e "$note" ]; then
+       target=$(/usr/bin/plutil -extract destination raw -o - "$note" 2>/dev/null) && [ "$target" = "$destination" ] ||
+         refuse "Restore the pending change's original archive connection and use its matching installer. The recovery note was kept."
+@@ -206,11 +222,14 @@ case "$cmd" in
+ PLIST
+     # Stage at the future rollback path. A failed swap leaves the live app and its binding intact.
+     kept="$apps/Setar classes (kept $stamp-$$).app"
+-    [ ! -e "$kept" ] || refuse "The rollback path already exists. Try the install again."
++    [ ! -e "$kept" ] && [ ! -L "$kept" ] || refuse "The rollback path already exists. Try the install again."
      candidate="$work/Setar classes.app"
      if [ -d "$app" ]; then
-+      # What this candidate replaces travels inside it, so the swap that makes it live is the one commit of that history.
-+      { printf '%s\n' "${kept##*/}"; cat "$app/Contents/Resources/release-dir" 2>/dev/null || :; } > "$candidate/Contents/Resources/replaced"
+       # What this candidate replaces travels inside it, so the swap that makes it live is the one commit of that history.
+-      { printf '%s\n' "${kept##*/}"; cat "$app/Contents/Resources/release-dir" 2>/dev/null || :; } > "$candidate/Contents/Resources/replaced"
++      if digest=$(bundle_digest "$app") && prev=$(cat "$app/Contents/Resources/release-dir" 2>/dev/null) &&
++        [ -n "$prev" ] && bundle_uses_release "$app" "$prev"; then
++        printf '%s\n' "${kept##*/}" "$prev" "$digest" > "$candidate/Contents/Resources/replaced"
++      fi
        mv "$candidate" "$kept"
        candidate="$kept"
      fi
--    # A candidate that never switched is not a pair to roll back to: move it off the kept name.
-+    # A label only: nothing records this candidate as replaced, so no rollback can reach it.
-     "$candidate/Contents/MacOS/Setar classes" --switch-app "$candidate" "$app" || {
-       [ "$candidate" != "$kept" ] || mv "$kept" "$apps/Setar classes (not installed $stamp-$$).app" || :
-       refuse "The installed app could not be switched. Its previous release is still active."
-@@ -222,13 +226,19 @@ PLIST
+@@ -226,15 +245,25 @@ PLIST
      lock_app
      [ ! -e "$note" ] || refuse "A change is pending. Repair the installed pair with its matching installer and reopen Setar classes before rolling back."
      stamp=$(date +%Y%m%d-%H%M%S)
--    kept=$(ls -d "$apps"/"Setar classes (kept "*").app" 2>/dev/null | sort | tail -n 1)
--    [ -n "$kept" ] || refuse "There is no kept Setar classes app to put back."
--    ours "$kept" || refuse "The kept copy is not this action; nothing was changed."
++    [ ! -L "$apps" ] && [ ! -L "$app" ] || refuse "The installed app is linked; nothing was changed."
      if [ -d "$app" ]; then ours "$app" || refuse "Something else is installed as Setar classes.app; it was left as it is."; fi
--    # The kept app names its own NAS release; it must still answer exactly as recorded before anything switches.
-+    # Only the installed app's own record names the pair it replaced; a bundle's name, time or NAS answer never does.
-+    record="$app/Contents/Resources/replaced"
-+    [ -f "$record" ] || refuse "The installed app records no pair it replaced (it was the first, or installed before this record existed), so there is nothing to put back; nothing was changed."
-+    name=$(sed -n 1p "$record"); was=$(sed -n 2p "$record")
-+    case "$name" in ''|*/*) refuse "The installed app's record of the pair it replaced is not readable; nothing was changed." ;; esac
-+    kept="$apps/$name"
-+    [ -d "$kept" ] || refuse "The pair the installed app replaced is no longer where it was kept; nothing was changed."
-+    ours "$kept" || refuse "The kept copy is not this action; nothing was changed."
-+    # The kept app names its own NAS release; it must be the one replaced, and still answer exactly as recorded, before anything switches.
+     # Only the installed app's own record names the pair it replaced; a bundle's name, time or NAS answer never does.
+     record="$app/Contents/Resources/replaced"
+     [ -f "$record" ] || refuse "The installed app records no pair it replaced (it was the first, or installed before this record existed), so there is nothing to put back; nothing was changed."
+-    name=$(sed -n 1p "$record"); was=$(sed -n 2p "$record")
+-    case "$name" in ''|*/*) refuse "The installed app's record of the pair it replaced is not readable; nothing was changed." ;; esac
++    plain_bundle "$app" || refuse "The installed app is linked or unreadable; nothing was changed."
++    name=$(sed -n 1p "$record"); was=$(sed -n 2p "$record"); digest=$(sed -n 3p "$record")
++    case "$name" in
++      */*) name='' ;;
++      'Setar classes (kept '*').app') ;;
++      *) name='' ;;
++    esac
++    [ -n "$name" ] || refuse "The installed app's record of the pair it replaced is not readable; nothing was changed."
+     kept="$apps/$name"
++    [ ! -L "$kept" ] || refuse "The kept app is linked; nothing was changed."
+     [ -d "$kept" ] || refuse "The pair the installed app replaced is no longer where it was kept; nothing was changed."
+     ours "$kept" || refuse "The kept copy is not this action; nothing was changed."
++    mismatch='The kept Mac app no longer matches the one the installed app replaced; nothing was changed.'
++    [ -n "$digest" ] && plain_bundle "$kept" || refuse "$mismatch"
+     # The kept app names its own NAS release; it must be the one replaced, and still answer exactly as recorded, before anything switches.
      prev=$(cat "$kept/Contents/Resources/release-dir" 2>/dev/null) || prev=''
      [ -n "$prev" ] || refuse "The kept app records no NAS release, so app and NAS cannot be put back together; nothing was changed."
-+    [ "$prev" = "$was" ] || refuse "The kept app is not the pair the installed app replaced; nothing was changed."
-     rc=0; have=$(nas "$(operator "$prev") version" </dev/null) || rc=$?
-     [ "$rc" != 255 ] || refuse "The NAS could not be reached, or it refused this Mac's login. Nothing was changed."
+@@ -244,11 +273,10 @@ PLIST
      [ "$rc" = 0 ] && [ "$have" = "$(cat "$kept/Contents/Resources/release.json")" ] || refuse "The kept app's NAS release no longer answers as recorded; nothing was changed."
-@@ -241,7 +251,7 @@ PLIST
-     fi
+     ready=$(nas "PC_MAINT_PUBLISH=$(q "$PC_REMOTE_PUBLISH") $(operator "$prev") preflight" </dev/null) || :
+     case "$ready" in *'"ready":true'*) ;; *) refuse "The kept release cannot use this archive and publisher. The current pair is still active." ;; esac
+-    # Older launchers read the external release setting. A new launcher uses its embedded binding.
+-    if ! grep -q -- '--switch-app' "$kept/Contents/Resources/setar-operator.sh"; then
+-      grep -q -- '--switch-app' "$app/Contents/Resources/setar-operator.sh" || refuse "Use the installed release to roll back its own pair."
+-      set_conf PC_REMOTE_DIR "$prev"
+-    fi
++    actual=$(bundle_digest "$kept") && [ "$actual" = "$digest" ] || refuse "$mismatch"
++    # A launcher from before embedded bindings can use only an already matching shared setting.
++    bundle_uses_release "$kept" "$prev" ||
++      refuse "The kept app needs a different shared NAS release setting; nothing was changed."
      switcher="$app/Contents/MacOS/Setar classes"
      "$switcher" --switch-app "$kept" "$app" || refuse "The installed app could not be switched. Its previous release is still active."
--    # The pair just replaced is newer, not a prior one: off the kept name, so the next rollback goes further back.
-+    # A label only: the restored app's own record already names the pair before it, so the next rollback goes further back.
-     [ ! -e "$kept" ] || mv "$kept" "$apps/Setar classes (rolled back $stamp-$$).app" || :
-     printf '{"restored":"%s","release":"%s"}\n' "$app" "$prev"
-     ;;
+     # A label only: the restored app's own record already names the pair before it, so the next rollback goes further back.
 diff --git a/tests/setar-operator.test.ts b/tests/setar-operator.test.ts
-index 3d2909e6744dbb61a57613a95358ef2565e7f4fb..95d2e9cbfba323b790b99bfa9865b34cf1fda57b 100644
+index 95d2e9cbfba323b790b99bfa9865b34cf1fda57b..86a343c894de17d2d3ebbdcf5e8183e3b7166b39 100644
 --- a/tests/setar-operator.test.ts
 +++ b/tests/setar-operator.test.ts
-@@ -1,8 +1,8 @@
+@@ -1,6 +1,6 @@
  import { execFile } from 'node:child_process';
  import { createHash } from 'node:crypto';
--import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
++import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
  import { tmpdir } from 'node:os';
--import { dirname, join } from 'node:path';
-+import { dirname, join, relative } from 'node:path';
+ import { dirname, join, relative } from 'node:path';
  import { promisify } from 'node:util';
- import { describe, expect, it } from 'vitest';
- import { applyDecision, outstanding, previewDecision, publisherReady, requestStatus, resumeRequest, retryPublication } from '../scripts/setar-operator.mjs';
-@@ -483,4 +483,136 @@ describe('the Mac launcher', () => {
-     expect(await sh('install')).toEqual({ refused: true, error: 'Could not create a new release in the owner-only NAS releases folder. The installed app is unchanged.' });
-     expect(untouched()).toEqual(bound);
-   });
-+
-+  // The REAL install and rollback, with the REAL compiled --switch-app swap, in a temporary home on this Mac.
-+  // The one substitute, said so: the launcher copy's /usr/bin/ssh runs each remote command line here, so the
-+  // "NAS" is this Mac running each release's real four modules under the real Node. Every release is built from
-+  // the same files and answers `version` identically, so no name, time or digest tells them apart; only the
-+  // release folder does. The SSH hop itself is the native run in docs/nas-topology.md.
-+  it.runIf(process.platform === 'darwin')('a release rollback restores only the pair the live app replaced', async () => {
-+    const base = mkdtempSync(join(tmpdir(), 'setar-release-'));
-+    const home = join(base, 'home');
-+    const support = join(home, 'Library', 'Application Support', 'PracticeCompass');
-+    mkdirSync(support, { recursive: true });
-+    const apps = join(home, 'Applications');
-+    const live = join(apps, 'Setar classes.app');
-+    const [src, bin, nasBin, releases] = ['release', 'bin', 'nas-bin', 'releases'].map((d) => join(base, d));
-+    for (const d of [src, bin, nasBin, releases]) mkdirSync(d, { mode: 0o700 });
-+    chmodSync(releases, 0o700);
-+    for (const f of ['setar-operator.mjs', 'setar-archive-maintenance.mjs', 'scan-setar-classes.mjs', 'publish-setar-index.mjs', 'setar-operator.swift']) {
-+      copyFileSync(join(process.cwd(), 'scripts', f), join(src, f));
-+    }
-+    const exe = (path: string, body: string) => (writeFileSync(path, `#!/bin/sh\n${body}\n`), chmodSync(path, 0o755));
-+    writeFileSync(join(src, 'setar-operator.sh'), readFileSync(join(process.cwd(), 'scripts', 'setar-operator.sh'), 'utf8').replaceAll('/usr/bin/ssh', join(bin, 'ssh')));
-+    exe(join(bin, 'ssh'), `for a; do last=$a; done\nPATH='${nasBin}':"$PATH" exec /bin/sh -c "$last"`);
-+    exe(join(nasBin, 'stat'), 'exec /usr/bin/stat -f %Lp "$3"'); // the NAS's GNU `stat -c %a <path>`
-+    const clock = join(base, 'clock');
-+    exe(join(bin, 'date'), `exec cat '${clock}'`); // the launcher's only clock, set per step below
-+    const { root, state } = scratch();
-+    const publisher = join(base, 'publish.sh');
-+    writeFileSync(publisher, 'exit 1\n'); // checked as present, never run here
-+    const conf = join(support, 'setar-operator.conf');
-+    writeFileSync(
-+      conf,
-+      [
-+        'PC_NAS_HOST=nas.invalid',
-+        'PC_NAS_ACCOUNT=operator',
-+        'PC_KEYCHAIN_ACCOUNT=Operator',
-+        `PC_REMOTE_NODE=${process.execPath}`,
-+        `PC_REMOTE_DIR=${join(releases, 'none')}`,
-+        `PC_REMOTE_RELEASES=${releases}`,
-+        `PC_ARCHIVE_ROOT=${root}`,
-+        `PC_STATE_DIR=${state}`,
-+        `PC_REMOTE_PUBLISH=/bin/sh ${publisher}`,
-+        '',
-+      ].join('\n'),
-+    );
-+    const sh = (cmd: string, at: string) => {
-+      writeFileSync(clock, `${at}\n`);
-+      const env = { ...process.env, HOME: home, PC_OPERATOR_CONF: conf, PC_NEW_STATE: '1', PATH: `${bin}:${process.env.PATH}` };
-+      return run('sh', [join(src, 'setar-operator.sh'), cmd], { encoding: 'utf8', env }).then(
-+        (r) => JSON.parse(r.stdout.trim().split('\n').pop()!),
-+        (e: { stdout: string }) => JSON.parse(e.stdout.trim().split('\n').pop()!),
-+      );
+@@ -539,17 +539,32 @@ describe('the Mac launcher', () => {
+     const releaseOf = (bundle: string) => readFileSync(join(resources(bundle), 'release-dir'), 'utf8').trim();
+     const tree = (dir: string) =>
+       readdirSync(dir, { recursive: true, withFileTypes: true })
+-        .filter((e) => e.isFile())
+-        .map((e) => `${relative(dir, join(e.parentPath, e.name))} ${sha(readFileSync(join(e.parentPath, e.name)))}`)
++        .map((e) => {
++          const path = join(e.parentPath, e.name);
++          const payload = e.isFile() ? sha(readFileSync(path)) : e.isSymbolicLink() ? readlinkSync(path) : '';
++          return [relative(dir, path), lstatSync(path).mode, payload];
++        })
+         .sort();
+-    const shelf = () => Object.fromEntries(readdirSync(apps).filter((n) => n.endsWith('.app')).map((n) => [n, tree(join(apps, n))]));
++    const shelf = () => Object.fromEntries(readdirSync(apps, { withFileTypes: true }).filter((e) => e.name.endsWith('.app')).map((e) => {
++      const path = join(apps, e.name);
++      return [e.name, e.isSymbolicLink() ? readlinkSync(path) : tree(path)];
++    }));
+     const named = (prefix: string) => readdirSync(apps).filter((n) => n.startsWith(prefix));
++    const snapshot = () => [shelf(), readFileSync(conf)];
++    const rollbackRefused = async (error: string) => {
++      const before = snapshot();
++      expect(await sh('rollback', '20261204-090000')).toEqual({ refused: true, error });
++      expect(snapshot()).toEqual(before);
 +    };
-+    const resources = (bundle: string) => join(bundle, 'Contents', 'Resources');
-+    const releaseOf = (bundle: string) => readFileSync(join(resources(bundle), 'release-dir'), 'utf8').trim();
-+    const tree = (dir: string) =>
-+      readdirSync(dir, { recursive: true, withFileTypes: true })
-+        .filter((e) => e.isFile())
-+        .map((e) => `${relative(dir, join(e.parentPath, e.name))} ${sha(readFileSync(join(e.parentPath, e.name)))}`)
-+        .sort();
-+    const shelf = () => Object.fromEntries(readdirSync(apps).filter((n) => n.endsWith('.app')).map((n) => [n, tree(join(apps, n))]));
-+    const named = (prefix: string) => readdirSync(apps).filter((n) => n.startsWith(prefix));
-+    try {
-+      // A: the first install, so nothing before it; then given an OLDER launcher (no --switch-app), which reads
-+      // its release from the configuration.
-+      expect(await sh('install', '20261201-090000')).toMatchObject({ installed: live });
-+      const rA = releaseOf(live);
-+      writeFileSync(join(resources(live), 'setar-operator.sh'), '#!/bin/sh\n# an older launcher: its release is the configuration\'s PC_REMOTE_DIR\n');
-+      const treeA = tree(live);
-+      // B replaces A. The real swap leaves A whole, byte for byte, at its kept path.
-+      expect(await sh('install', '20261202-090000')).toMatchObject({ installed: live });
-+      const rB = releaseOf(live);
-+      const [keptA] = named('Setar classes (kept ');
-+      expect([keptA.startsWith('Setar classes (kept 20261202-090000-'), tree(join(apps, keptA))]).toEqual([true, treeA]);
-+      const treeB = tree(live);
-+      // C replaces B with the clock set back a year: B's kept name now sorts BEFORE A's.
-+      expect(await sh('install', '20260101-090000')).toMatchObject({ installed: live });
-+      const rC = releaseOf(live);
-+      const [keptB] = named('Setar classes (kept ').filter((n) => n !== keptA);
-+      expect([keptB < keptA, tree(join(apps, keptB))]).toEqual([true, treeB]);
-+      // D never switches (the live app made unswappable). Its candidate, valid on the NAS, is then left under
-+      // the NEWEST kept name, as an interrupted install or a failed relabel leaves it.
-+      await run('chflags', ['uchg', live]);
-+      expect(await sh('install', '20261203-090000')).toEqual({ refused: true, error: 'The installed app could not be switched. Its previous release is still active.' });
-+      await run('chflags', ['nouchg', live]);
-+      expect(releaseOf(live)).toBe(rC);
-+      const [neverInstalled] = named('Setar classes (not installed ');
-+      const rD = releaseOf(join(apps, neverInstalled));
-+      renameSync(join(apps, neverInstalled), join(apps, 'Setar classes (kept 99991231-235959-1).app'));
-+      const version = (rel: string) => run(process.execPath, [join(rel, 'setar-operator.mjs'), 'version'], { encoding: 'utf8' }).then((r) => r.stdout);
-+      expect(new Set(await Promise.all([rA, rB, rC, rD].map(version))).size).toBe(1);
+     try {
+       // A: the first install, so nothing before it; then given an OLDER launcher (no --switch-app), which reads
+       // its release from the configuration.
+       expect(await sh('install', '20261201-090000')).toMatchObject({ installed: live });
+       const rA = releaseOf(live);
+-      writeFileSync(join(resources(live), 'setar-operator.sh'), '#!/bin/sh\n# an older launcher: its release is the configuration\'s PC_REMOTE_DIR\n');
++      const wrongConf = readFileSync(conf, 'utf8');
++      const alignedConf = wrongConf.replace(`PC_REMOTE_DIR=${join(releases, 'none')}\n`, `PC_REMOTE_DIR=${rA}\n`);
++      writeFileSync(conf, alignedConf);
++      writeFileSync(join(resources(live), 'setar-operator.sh'), '#!/bin/sh\nsed -n "s/^PC_REMOTE_DIR=//p" "$PC_OPERATOR_CONF"\n');
+       const treeA = tree(live);
+       // B replaces A. The real swap leaves A whole, byte for byte, at its kept path.
+       expect(await sh('install', '20261202-090000')).toMatchObject({ installed: live });
+@@ -574,41 +589,89 @@ describe('the Mac launcher', () => {
+       const version = (rel: string) => run(process.execPath, [join(rel, 'setar-operator.mjs'), 'version'], { encoding: 'utf8' }).then((r) => r.stdout);
+       expect(new Set(await Promise.all([rA, rB, rC, rD].map(version))).size).toBe(1);
+ 
++      // A valid bundle identifier and an identical NAS answer cannot authenticate a changed Mac payload.
++      const prior = join(apps, keptB);
++      const launcher = join(resources(prior), 'setar-operator.sh');
++      const original = readFileSync(launcher);
++      const macRefusal = 'The kept Mac app no longer matches the one the installed app replaced; nothing was changed.';
++      writeFileSync(launcher, Buffer.concat([original, Buffer.from('\n# changed after install\n')]));
++      await rollbackRefused(macRefusal);
++      writeFileSync(launcher, original);
++      renameSync(launcher, join(base, 'kept-launcher'));
++      await rollbackRefused(macRefusal);
++      symlinkSync(join(base, 'kept-launcher'), launcher);
++      await rollbackRefused(macRefusal);
++      rmSync(launcher);
++      renameSync(join(base, 'kept-launcher'), launcher);
++      chmodSync(launcher, 0o700);
++      await rollbackRefused(macRefusal);
++      chmodSync(launcher, 0o755);
 +
-+      // Rollback 1 follows C's record to B: never the newest name (D), never the newest time (A).
-+      expect(await sh('rollback', '20261204-090000')).toEqual({ restored: live, release: rB });
-+      expect(tree(live)).toEqual(treeB);
-+      // C, just replaced, is then put back under a newer kept name still, as a failed relabel or an interrupted
-+      // rollback leaves it.
-+      const [rolledBack] = named('Setar classes (rolled back ');
-+      expect(releaseOf(join(apps, rolledBack))).toBe(rC);
-+      renameSync(join(apps, rolledBack), join(apps, 'Setar classes (kept 99991231-235959-2).app'));
-+      // Rollback 2 follows B's record further back to A, never forward to C; A's older launcher gets its
-+      // release through the configuration.
-+      expect(await sh('rollback', '20261205-090000')).toEqual({ restored: live, release: rA });
-+      expect(tree(live)).toEqual(treeA);
-+      expect(readFileSync(conf, 'utf8')).toContain(`PC_REMOTE_DIR=${rA}\n`);
-+      // Rollback 3: A records nothing before it, so nothing moves, beside kept apps for C and D the NAS would accept.
-+      const before = [shelf(), readFileSync(conf, 'utf8')];
-+      expect(named('Setar classes (kept ').map((n) => releaseOf(join(apps, n))).sort()).toEqual([rC, rD].sort());
-+      expect(await sh('rollback', '20261206-090000')).toEqual({
-+        refused: true,
-+        error: 'The installed app records no pair it replaced (it was the first, or installed before this record existed), so there is nothing to put back; nothing was changed.',
-+      });
-+      expect([shelf(), readFileSync(conf, 'utf8')]).toEqual(before);
-+      // A record still has to hold: the kept bundle it names must be there, be this action and record the release
-+      // folder written beside its name. Each refusal changes nothing.
-+      mkdirSync(join(apps, 'Something else.app', 'Contents'), { recursive: true });
-+      const record = join(resources(live), 'replaced');
-+      for (const [text, error] of [
-+        [`Setar classes (kept 99991231-235959-1).app\n${rA}\n`, 'The kept app is not the pair the installed app replaced; nothing was changed.'],
-+        [`../Applications/Setar classes (kept 99991231-235959-1).app\n${rD}\n`, "The installed app's record of the pair it replaced is not readable; nothing was changed."],
-+        [`Setar classes (kept 20261130-052709-42826).app\n${rA}\n`, 'The pair the installed app replaced is no longer where it was kept; nothing was changed.'],
-+        [`Something else.app\n${rA}\n`, 'The kept copy is not this action; nothing was changed.'],
++      const saved = join(base, 'held-bundle');
++      for (const [slot, error] of [
++        [prior, 'The kept app is linked; nothing was changed.'],
++        [live, 'The installed app is linked; nothing was changed.'],
 +      ]) {
-+        writeFileSync(record, text);
-+        const unchanged = [shelf(), readFileSync(conf, 'utf8')];
-+        expect(await sh('rollback', '20261207-090000')).toEqual({ refused: true, error });
-+        expect([shelf(), readFileSync(conf, 'utf8')]).toEqual(unchanged);
++        renameSync(slot, saved);
++        symlinkSync(saved, slot);
++        await rollbackRefused(error);
++        rmSync(slot);
++        renameSync(saved, slot);
 +      }
-+    } finally {
-+      await run('chflags', ['-R', 'nouchg', base]).catch(() => undefined);
-+      rmSync(base, { recursive: true, force: true });
-+    }
-+  }, 120_000);
- });
++      const liveRecord = join(resources(live), 'replaced');
++      const recordB = readFileSync(liveRecord, 'utf8');
++      const [, , digestB] = recordB.trimEnd().split('\n');
++      writeFileSync(liveRecord, `Setar classes.app\n${rC}\n${digestB}\n`);
++      await rollbackRefused("The installed app's record of the pair it replaced is not readable; nothing was changed.");
++      writeFileSync(liveRecord, `${keptB}\n${rB}\n`);
++      await rollbackRefused(macRefusal);
++      writeFileSync(liveRecord, recordB);
++
++      // Sibling: credible Mac bytes cannot make up for a changed module in the exact NAS folder.
++      const remoteModule = join(rB, 'setar-operator.mjs');
++      const moduleBytes = readFileSync(remoteModule);
++      writeFileSync(remoteModule, Buffer.concat([moduleBytes, Buffer.from('\n// changed after install\n')]));
++      await rollbackRefused("The kept app's NAS release no longer answers as recorded; nothing was changed.");
++      writeFileSync(remoteModule, moduleBytes);
++
+       // Rollback 1 follows C's record to B: never the newest name (D), never the newest time (A).
+       expect(await sh('rollback', '20261204-090000')).toEqual({ restored: live, release: rB });
+       expect(tree(live)).toEqual(treeB);
++      expect(readFileSync(conf, 'utf8')).toBe(alignedConf);
+       // C, just replaced, is then put back under a newer kept name still, as a failed relabel or an interrupted
+       // rollback leaves it.
+       const [rolledBack] = named('Setar classes (rolled back ');
+       expect(releaseOf(join(apps, rolledBack))).toBe(rC);
+       renameSync(join(apps, rolledBack), join(apps, 'Setar classes (kept 99991231-235959-2).app'));
+-      // Rollback 2 follows B's record further back to A, never forward to C; A's older launcher gets its
+-      // release through the configuration.
++      // A's older launcher needs the shared setting. A refusal with a different setting and a real
++      // rename failure with the right setting both preserve the live and kept trees and config bytes.
++      await run('chflags', ['uchg', live]);
++      writeFileSync(conf, wrongConf);
++      await rollbackRefused('The kept app needs a different shared NAS release setting; nothing was changed.');
++      writeFileSync(conf, alignedConf);
++      await rollbackRefused('The installed app could not be switched. Its previous release is still active.');
++      await run('chflags', ['nouchg', live]);
++      // Rollback 2 follows B's record further back to A, with the release setting already aligned.
+       expect(await sh('rollback', '20261205-090000')).toEqual({ restored: live, release: rA });
+       expect(tree(live)).toEqual(treeA);
+-      expect(readFileSync(conf, 'utf8')).toContain(`PC_REMOTE_DIR=${rA}\n`);
+-      // Rollback 3: A records nothing before it, so nothing moves, beside kept apps for C and D the NAS would accept.
+-      const before = [shelf(), readFileSync(conf, 'utf8')];
++      expect(readFileSync(conf, 'utf8')).toBe(alignedConf);
++      const legacy = await run(join(resources(live), 'setar-operator.sh'), { env: { ...process.env, PC_OPERATOR_CONF: conf } });
++      expect(legacy.stdout.trim()).toBe(rA);
++      // The supported installer entry still refuses beside C and D, even after restoring a pre-record launcher.
+       expect(named('Setar classes (kept ').map((n) => releaseOf(join(apps, n))).sort()).toEqual([rC, rD].sort());
+-      expect(await sh('rollback', '20261206-090000')).toEqual({
+-        refused: true,
+-        error: 'The installed app records no pair it replaced (it was the first, or installed before this record existed), so there is nothing to put back; nothing was changed.',
+-      });
+-      expect([shelf(), readFileSync(conf, 'utf8')]).toEqual(before);
++      await rollbackRefused('The installed app records no pair it replaced (it was the first, or installed before this record existed), so there is nothing to put back; nothing was changed.');
+       // A record still has to hold: the kept bundle it names must be there, be this action and record the release
+       // folder written beside its name. Each refusal changes nothing.
+-      mkdirSync(join(apps, 'Something else.app', 'Contents'), { recursive: true });
++      mkdirSync(join(apps, 'Setar classes (kept foreign).app', 'Contents'), { recursive: true });
+       const record = join(resources(live), 'replaced');
+       for (const [text, error] of [
+-        [`Setar classes (kept 99991231-235959-1).app\n${rA}\n`, 'The kept app is not the pair the installed app replaced; nothing was changed.'],
++        [`Setar classes (kept 99991231-235959-1).app\n${rA}\n${digestB}\n`, 'The kept app is not the pair the installed app replaced; nothing was changed.'],
+         [`../Applications/Setar classes (kept 99991231-235959-1).app\n${rD}\n`, "The installed app's record of the pair it replaced is not readable; nothing was changed."],
+         [`Setar classes (kept 20261130-052709-42826).app\n${rA}\n`, 'The pair the installed app replaced is no longer where it was kept; nothing was changed.'],
+-        [`Something else.app\n${rA}\n`, 'The kept copy is not this action; nothing was changed.'],
++        [`Setar classes (kept foreign).app\n${rA}\n`, 'The kept copy is not this action; nothing was changed.'],
+       ]) {
+         writeFileSync(record, text);
+-        const unchanged = [shelf(), readFileSync(conf, 'utf8')];
+-        expect(await sh('rollback', '20261207-090000')).toEqual({ refused: true, error });
+-        expect([shelf(), readFileSync(conf, 'utf8')]).toEqual(unchanged);
++        await rollbackRefused(error);
+       }
+     } finally {
+       await run('chflags', ['-R', 'nouchg', base]).catch(() => undefined);
 ```
 
 **Paths the rework touched:**
 
+- `DECISIONS.md`
 - `docs/nas-topology.md`
 - `docs/practice-session-model.md`
 - `scripts/setar-operator.sh`
@@ -409,50 +498,13 @@ index 3d2909e6744dbb61a57613a95358ef2565e7f4fb..95d2e9cbfba323b790b99bfa9865b34c
 **The builder's rework commit messages — claims and references for independent verification:**
 
 ```
-8b0c6a1 operator-compatible-release: rollback follows only the live app's record of the pair it replaced
+186f631 Select Codex to build the practice session rework
 
-Invariant: a release rollback restores the pair the live app replaced, or
-nothing. install writes that pair (its kept path and release folder) into the
-candidate BEFORE the one atomic --switch-app swap, so the swap commits the
-record with the app; a swap that never happens leaves the live app's own
-record untouched. Bundle names, their times, the clock and matching NAS
-digests decide nothing.
+41e9002 Bind Setar release rollback to the exact predecessor bundle
 
-What 7902aa0 missed: it still chose the newest "(kept …)" name and made
-correctness depend on best-effort relabels after a swap; it had no named
-test, only a happy-path native sequence.
+Rework operator-compatible-release. Preserve the atomic predecessor record, add a Mac payload fingerprint, and remove the shared configuration write. A legacy launcher can roll back only with its existing release setting already aligned.
 
-Consumers: install (fixed: writes the record), rollback (fixed: glob and
-sort removed, refuses with no record, a gone/foreign kept bundle or another
-release folder), the (not installed)/(rolled back) relabels (now labels
-only). Clean: Swift --switch-app, Swift line 266 (human text), the
-pending-note gate, the older-launcher PC_REMOTE_DIR branch.
-
-Proof: named test "a release rollback restores only the pair the live app
-replaced" (Mac Check) drives real install/rollback and the real swap over a
-local stand-in NAS running the real modules: clock set back, never-installed
-candidate under the newest kept name, a relabel undone after a rollback, an
-older-launcher predecessor, a recordless live app beside NAS-valid kept apps.
-Against the 7902aa0 launcher it fails at the first rollback (activates the
-never-installed candidate). Native run over SSH recorded in
-docs/nas-topology.md.
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-
-e0e1384 operator-compatible-release: prove each refusal of a rollback record and correct which apps lack one
-
-The named test "a release rollback restores only the pair the live app
-replaced" now also writes records naming another release folder, a path, a
-gone bundle and a foreign bundle; each is refused with the shelf and the
-configuration unchanged. The runbook no longer says every pre-30-November
-bundle lacks a record: every app installed before 8b0c6a1 does, including
-the owner's 05:32 walkthrough app.
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-
-b362c94 Record passing Check for the operator-compatible-release rollback-record rework
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Extend the named test a release rollback restores only the pair the live app replaced. The previous launcher let a changed payload switch. Cover missing and linked paths, self-reference, old records, an altered NAS module, and a real failed legacy swap with both trees and config preserved. The current runbook records native SSH proof using a genuine pre-record app and the supported rollback route.
 ```
 
 **Findings from the previous review:**
@@ -461,8 +513,8 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 [
   {
     "family": "operator-compatible-release",
-    "summary": "Release rollback must select the immediately preceding successfully replaced Mac/NAS pair across interrupted switches, failed cleanup, older installed launchers and changes to the system clock. Bundle identity and matching NAS digests do not establish that a bundle was ever active or that it is the prior pair.",
-    "counterexample": "scripts/setar-operator.sh:206-216 puts an uninstalled candidate under kept before the swap and ignores a failed move to not installed. Lines 242-246 swap A into the live path and ignore a failed move of B out of kept, then report success. A read-only fault probe made two rollbacks report A then B, and made a failed install of C followed by rollback activate C. Interruption before either cleanup leaves the same states. Lines 224-236 select by filename and still admit the documented never-installed 20261130-052709-42826 bundle after newer entries are consumed, if its NAS checks pass. A clock reversal can also make a valid older entry sort ahead of the immediate predecessor. Exercise these cases through the named release rollback test and record what the actual Mac switch preserves."
+    "summary": "Release rollback must restore the exact immediately preceding Mac/NAS pair, or refuse before changing the live bundle or its release configuration.",
+    "counterexample": "At scripts/setar-operator.sh:211-214 and :231-253 the record binds a pathname and NAS release folder. Removing or replacing the kept Mac launcher while retaining Info.plist, release-dir and release.json passes the ownership and NAS checks. A missing launcher is even treated as legacy by the negated grep. Linked and self-referential slots also reach --switch-app. At :247-253 a genuine config-dependent predecessor changes PC_REMOTE_DIR before the swap. A failed swap or interruption leaves B live with the shared setting changed to A. The named test 'a release rollback restores only the pair the live app replaced' covers a mismatched NAS folder and a successful legacy switch. Extend it to prove refusal for a changed or missing Mac payload, linked and self-referential paths, and equality of both bundle trees and configuration after a failed legacy switch. Exercise the supported rollback entry after restoring a pre-record app so legacy filename selection cannot be mistaken for the safe route."
   }
 ]
 ```
@@ -820,22 +872,11 @@ End your reply with exactly `SAFE TO SEAL` or `DO NOT SEAL` on its own
 final line, and say why. That is a recommendation to the owner, who records
 the outcome — sealing is never the reviewer's to do.
 
-If your verdict is `DO NOT SEAL`, your session is repository-read-only and cannot write the findings file itself — the owner does, from what you print. These are THREE separate copy actions, never one shell script: the JSON is DATA and must never be pasted at a normal shell prompt. Do not reconstruct or alter the path, the contract id or either command below — both commands come verbatim from Prismatica; you supply only the structured findings JSON, and it must parse as strict JSON before you present it here. End your reply with exactly these three steps, in this order, each its own fenced code block:
+If your verdict is `DO NOT SEAL`, make the hand-off self-contained: save your findings as ONE JSON array to EXACTLY this reserved file — if you are a Claude Code session, this lane's own scope hook allows writing only this one path outside the lane, so it is also the only place you CAN write it (a reviewer on a different provider's own sandbox is not covered by this):
 
-**1. Run this exact command** — one fenced `bash` code block containing only this command, on one logical line:
+`/var/folders/js/7jld3v1s7nq3fb8rnh6fl3h80000gn/T/prismatica-review-d8c8e126e0997c57-20261129-shape-a-practice-session-as-you-play-wit-bd19/findings.json`
 
-```bash
-cat > '/var/folders/js/7jld3v1s7nq3fb8rnh6fl3h80000gn/T/prismatica-review-d8c8e126e0997c57-20261129-shape-a-practice-session-as-you-play-wit-bd19/findings.json'
-```
-
-**2. Paste this data, then press Ctrl-D** — one fenced `json` code block containing ONE valid, compact JSON array, with each entry shaped exactly `{ "family": "...", "summary": "...", "counterexample": "..." }`. Strict JSON only: no literal newline inside a quoted string — escape multi-line finding text — and keep the array on one logical line so no viewer's word-wrap can be mistaken for a real line break.
-
-**3. Run this exact command** — one fenced `bash` code block containing only this command, on one logical line:
-
-```bash
-prismatica seal '20261129-shape-a-practice-session-as-you-play-wit-bd19' --request-changes --findings '/var/folders/js/7jld3v1s7nq3fb8rnh6fl3h80000gn/T/prismatica-review-d8c8e126e0997c57-20261129-shape-a-practice-session-as-you-play-wit-bd19/findings.json'
-```
-
-You remain `--sandbox read-only` throughout: no `--add-dir`, no workspace-write, no heredoc, no shell interpolation, and no other findings transport. The findings file is `/var/folders/js/7jld3v1s7nq3fb8rnh6fl3h80000gn/T/prismatica-review-d8c8e126e0997c57-20261129-shape-a-practice-session-as-you-play-wit-bd19/findings.json`. Never put any of your findings inside either command: they are data the owner pastes, not shell text.
+with each entry shaped exactly `{ "family": "...", "summary": "...", "counterexample": "..." }`. Then report two things verbatim: the exact temporary file path, and the exact command, using this change's own contract id (shown above as **Contract**): `prismatica seal <id> --request-changes --findings <that path>`. The owner should never have to reconstruct that JSON from your prose by hand.
 
 Current policy: acceptance evidence is the exact NAMED test, never a whole test file. After a rejection, rework is judged by the invariant FAMILY a finding named, not by matching its exact wording. A Check already bound to the reviewed head is proof — it is not to be rerun wholesale. Use the stored rejection findings from the sealed review record, verbatim, rather than re-deriving them from memory. A finding names an invariant: sweep the repository for every instance of it and list each one found plus the consumers checked clean, in one round — not one counterexample at a time.
+
