@@ -1,33 +1,31 @@
 ---
 id: 20261129-shape-a-practice-session-as-you-play-wit-bd19
 contractId: 20261129-shape-a-practice-session-as-you-play-wit-bd19
-patchId: be6e6d3ccbdccdf424224090898e9ddc9c3f426c
-reviewer: claude
+patchId: 73510d405747166faf631b603ab1c08b015b85d1
+reviewer: codex
 state: sealed
 verdict: request_changes
 findings:
   - family: operator-compatible-release
-    summary: The pending-request recovery route through `setar-operator.sh install`
-      is now coded, but nothing proves it. No portable test runs any
-      pending-note branch of the shell, and the named native test is a procedure
-      with no recorded run, yet the rework table says it exercises the installed
-      shell over SSH.
-    counterexample: "tests/setar-operator.test.ts 'the Mac launcher' runs only
-      check/no-release/no-publisher. The new refusals in install (sh:148-153:
-      GUI lock held via lockf, note destination ≠ configured destination,
-      missing installed release.json) and rollback's pending-note refusal
-      (sh:218-219) all happen before any ssh call with $HOME overridable, and
-      none is exercised. The AC8 addition only re-hashes .mjs modules in place.
-      docs/nas-topology.md:499 'Named native test: a pending receipt survives a
-      failed release handshake' lists steps with 'must' but no date, 'measured'
-      or observed result, unlike every other rehearsal section.
-      docs/practice-session-model.md:511 claims it 'exercises the installed
-      shell, the receipt and the pair switch over SSH'. The same installer's
-      earlier 'first reinstall returned an error' remains unexplained
-      (nas-topology.md:495). At heavy tier the one recovery route for an
-      outstanding request therefore rests on an unverified builder claim."
-createdAt: 2026-11-30T17:27:54.224Z
-sealedAt: 2026-11-30T18:23:52.446Z
+    summary: Release rollback must select the immediately preceding successfully
+      replaced Mac/NAS pair across interrupted switches, failed cleanup, older
+      installed launchers and changes to the system clock. Bundle identity and
+      matching NAS digests do not establish that a bundle was ever active or
+      that it is the prior pair.
+    counterexample: scripts/setar-operator.sh:206-216 puts an uninstalled candidate
+      under kept before the swap and ignores a failed move to not installed.
+      Lines 242-246 swap A into the live path and ignore a failed move of B out
+      of kept, then report success. A read-only fault probe made two rollbacks
+      report A then B, and made a failed install of C followed by rollback
+      activate C. Interruption before either cleanup leaves the same states.
+      Lines 224-236 select by filename and still admit the documented
+      never-installed 20261130-052709-42826 bundle after newer entries are
+      consumed, if its NAS checks pass. A clock reversal can also make a valid
+      older entry sort ahead of the immediate predecessor. Exercise these cases
+      through the named release rollback test and record what the actual Mac
+      switch preserves.
+createdAt: 2026-11-30T19:25:15.687Z
+sealedAt: 2026-11-30T19:45:51.887Z
 ---
 
 # Review: Shape a practice session as you play, with simpler feedback and class material
@@ -41,510 +39,8 @@ sealedAt: 2026-11-30T18:23:52.446Z
 - **Contract:** 20261129-shape-a-practice-session-as-you-play-wit-bd19
 - **Issue:** https://github.com/ethan-ghoreishi/practice-compass/issues/64
 - **Risk tier:** heavy — auth, payments, saved data, schema/migrations — full checks, sealed review, a signed owner decision, and a tested rollback route
-- **Diff patch-id:** `be6e6d3ccbdccdf424224090898e9ddc9c3f426c`
+- **Diff patch-id:** `73510d405747166faf631b603ab1c08b015b85d1`
 - **Computed by:** prismatica 0.13.0 · build sha256:20755b1b381377fd · installed package, not registry-verified
-
-## The plan the owner approved
-
-Verbatim. `assumptions` and `possibleConflicts` are the Planner's advisory
-reading — check them against the diff rather than accepting them.
-
-````yaml
-# Approved intent: Shape a practice session as you play, with simpler feedback and class material
-
-The owner imported this plan and confirmed the change. Its approved meaning is
-recorded here verbatim; the transport snapshot is deliberately omitted.
-
-- **Kind:** existing-flow
-- **Risk tier:** heavy
-- **Builder:** claude
-
-## What the owner asked for
-
-This is the wording the owner and the planning agent settled on together, taken
-from the plan itself — not a description reconstructed afterwards.
-
-> Make daily practice flexible and effortless. Let me give released minutes to the item I choose, rearrange unfinished work and see the time spent and left in plans and routines. Simplify creation, practice feedback and later item management while preserving equivalent musical decisions and history. Let me add the first NAS reference or choose existing class material. Make future lessons, archive refresh and genuine piece or roster decisions understandable without Terminal or CSV editing. Bound the Mac sound investigation. Audit the whole product for material UX, reliability, accessibility and security failures and fix evidenced problems within these boundaries. One HEAVY lane, built by Claude, with independent review and minimal owner work. Reassess authentication, publication and future upgrades of the Mac workflow. Protect saved data and files through overlapping work and interruptions. Bind session progress to the block actually started. Align whole-app audit repair scope and give each acceptance family a distinct proof boundary. Keep the contract builder-neutral with Claude selected by default.
-
-## Why
-
-Keep the musician in control of time, preserve the meaning of recorded feedback and retain one archive authority. Fix demonstrated attachment loss and plan misattribution in their shared boundaries. Reuse the deployed writer and publisher. The whole app is open for inspection; only requested behaviour or a demonstrated material defect earns a patch.
-
-## Today
-
-Baseline is the snapshot of GitHub main. Evidence below uses the attachment filenames (1.png is Image #8).
-• 1.png: Lessons → ArchiveRefresh fetches a published index through archiveIndex, compares it with the accepted graph via planArchiveImport, then stages decisions until commitArchiveImport re-plans, checks revision and waits for storage. Refresh, Open archive root, details/help, dates, digests, commit, zero counts and diagnostics compete with the Class 42 Link/Create separately/Skip/Clear answer choice. Summary counts outstanding answers while answered rows remain editable, explaining “0 to decide” beside “Needs a decision”. A weak candidate is correctly a question.
-• 2.png: Hide differences opens already-reviewed discrepancies. DifferenceRow presents each local and registry value. Keep my value removes a pending apply-field choice, Use archive value stages exactly one field. Apply commits, Cancel abandons staged choices. Unchanged disagreements are already distinct from a newly changed registry field. Rework the prominence, preserve revisiting a decision.
-• 3.png: ItemNotes owns show/hide, Edit and the item notebook. Study ideas can seed a separate study item. Files → Add file stores an attachment blob and owner metadata. Details renders identity values. MaterialSection in ItemDetail returns null for an unbound empty item before mounting ReferenceEditor, contradicting its comment. addItemReference and itemFiles already support the first reference. itemFiles combines scoped archive resources, course media, direct links, eligible lesson references and item attachments. lessonFiles alone omits authored lesson recordings by design. ReferenceEditor clears immediately after a store call; same path can be appended twice although the rendered list deduplicates it.
-• 4.png: Next practice uses nextPractice/effectiveReturnDate plus live class commitments. Working on this / Keep fresh edits returnIntent. Change review date sets an item-owned date and open review row; Review scheduling explains standing mode/ownership and transfer. Status edits the item. The example prints the same stored date twice, but a class opportunity and a protected review can legitimately differ.
-• 5.png: ItemForm serves kind-first creation and editing; QuickAdd takes a title. Status drives fragility, eligibility including resting, mode defaults and legacy intention. Primary focus seeds the block from item, strand or other. Personal priority (importance) and current effort (difficulty) weight ranking and review intervals; effort also affects easy-work candidates. The five-point controls are subjective inputs. Neither is evidence of playing ability.
-• 6.png: CloseBlock defaults scope to focused, permits whole-item check, and accepts one of six block results or deliberate no result. Scope and result feed decideReview/status suggestions and block history. A focused stable result is valuable evidence about that work and cannot establish retention of the whole work. Routine feedback has different write semantics.
-• 7.png: Expanded Change/Done edits staged status, primary focus, difficulty and return intention. Done collapses; Save closes the block and applyCloseEdits writes explicit edits. Status ‘Keeping fresh’ and intent ‘Keep fresh’ look interchangeable; explicit intent can differ from readiness and absent legacy intent derives from status. The screenshots show expanded controls, not four mandatory questions on every close.
-• 8.png: Expanded review editor shows comeBack, date, type, explanation and Done before selecting a result. Retention can be a display fallback; an empty native date affordance is not evidence of a scheduled date. reviewTypeFor suggests the review row's purpose, not a second quality score. CloseBlock derives a ReviewPlan; computeReviewOutcome decides row completion and date together, then closeSession writes. Why this date opens the explanation in place. Manual, fixed and automatic modes also appear in the item form/Settings.
-• SessionPlan filters Give to one by freedRoom; reuseFreedMinutes uses the same 25-minute limit or warm-up/cool-down share for explicit and automatic grants. Preview reorder exists; PlanRunner exposes Skip/Remove but no pending reorder. planRunTime knows saved minutes and pending targets; active elapsed comes from sessionElapsedSeconds. Routine preview already reuses or spreads time via fitRoutineToMinutes. RoutineRunner pairs frozen authoredSegments with effective segs by index; locateClock and segmentBoundaries own its timeline. Run contents hides totals.
-• Sound: startMetronome reuses a running context. Test sound primes a fresh shared context; onContextReplaced stops outstanding beats. A test cue and a restarted metronome are distinct actions. Frozen currentTime, OS output and audibility after long idle are hypotheses.
-• Safety audit: importFullBackup awaits replaceAllBlobs (clear plus bulkPut), then may refuse based on unfinished practice or revision. The unchanged local metadata can now reference absent or different bytes. importDB also precedes confirmation that its persisted state landed. A later retry cannot promise recovery of displaced local bytes. Reproduced on main using real IndexedDB in a disposable Chromium profile: export an empty baseline, add one synthetic PDF, start importing that baseline, then immediately startItemSession before the import settles. The import refused, the block and attachment metadata survived, getBlob returned no bytes and the next full export omitted the file. No personal data was used.
-• Baseline audit: disposable route sweep at 390×844 Chromium/WebKit and 1280×900 Chromium; 30 light/dark captures of Today, repertoire, item, close and settings. All seven UI/Setar checks and twelve live/session family checks passed. Those checks cover geometry, names, direction or specific state, not task comprehension or every focus transition. Today has one visible first recommendation; the phone close capture devotes almost a viewport to an optional item editor. npm registry audit found 27 affected package entries (11 high) including two high production entries in one React Router chain; the listed advisory concerns RSC action handling, while this app mounts a static HashRouter. Counts alone do not establish deployed exposure.
-The four additional material, contrast and replacement-decision suites passed 46 tests. Repo-wide performance and physical assistive technology were not independently benchmarked. Shared-path audit targets include whole-state subscription/derived material recomputation, base64 attachment memory during export and snapshot publishing; require a measured delay or reachable failure before optimising.
-Reassessment at the same HEAD: beginPlanSegment and ordinary startItemSession both call startSession. closeSession credits the plan pointer by itemId; skipPlanBlockUnsaved and active-screen controls also use item equality. In disposable Chromium an ordinary start of the pending item and a three-minute close, without any plan Begin, saved one block and marked the plan row done with three minutes. Routine ownership differs: authored/effective arrays are paired by occurrence and the clock can advance while its list is open.
-Zustand writes the entire device envelope to kv. Attachment add/delete straddle metadata and blob writes. Owner deletion and reset issue async cleanup. Export captures db/rev ahead of an async blob read. Sync normally treats attachment ids as immutable: both normal push and conflict archival reuse a prior SHA by id, and in-sync detection hashes the database. A full import can supply different bytes under the same id. An import-only lock or transaction cannot by itself protect later stale writes or outgoing copies.
-
-## Instead
-
-Start with three feasibility checks: the synthetic attachment refusal, same-item ordinary close, and launching a read-only operator connection from Finder with its normal environment. Resolve the boundaries they expose before building downstream controls.
-
-Session. Preview Remove leaves unused time. Spread, regeneration and automatic selection retain their ceilings. Explicit Give to one can spend all released time on any remaining row, repeatedly, including warm-up or cool-down. Budget 5–120, useful floors, class omission consent and stale-preview refusal still apply. Update both recipient visibility and execution. Allow touch and keyboard reordering in the plan and routine preview and after Start. Between plan blocks the next unstarted row can move. Running, paused or closing work stays attached to the exact occurrence begun through the plan. A direct start of the same item remains ordinary. Reorder/Skip/Remove/End, Active/Close/Back/Resume and Today must agree about ownership; late taps never operate on a new row at an old position. Ending a plan leaves a live block recoverable and unable to advance another plan. An older run with ambiguous block origin remains playable and closable: save the practice, leave disputed plan credit unassigned and keep pending work reachable. Choose the smallest local representation that proves attribution. For an active plan segment, Begin/Skip from a second view must resume, refuse, or deliberately skip that very block with the stated effect; the pointer must never move away while its clock is still recording against it. A routine moves the authored/effective occurrence together, preserving repeated item bindings, unbound segments, cues and the template.
-
-Time. One quiet session line beside the active timer, also available between blocks. Spent means session clock time including time later skipped, excluding pauses and gaps between blocks. Remaining means the current target still to play plus future selected targets; an overrun never consumes a future row. Recorded practice is separately labelled where needed, can differ from elapsed after edits/skip, and uses existing rules. Reuse elapsed functions, frozen segments and run-local bookkeeping only where the plan would otherwise discard measured elapsed. No independent ticking clock. Older runs with incomplete evidence label a partial total or use a labelled recorded figure. Off-plan time never enters a plan total. A started occurrence deliberately discarded contributes its elapsed clock time once, with zero recorded practice; retain its existing pending/skip semantics. Preserve routine automatic boundary progression; after its effective timeline ends, remaining is zero, displayed clock time is labelled honestly and waiting for Finish adds no bound-item credit. Reordering changes neither time figure at the instant of the move.
-
-Feedback. Title alone creates; put recurring item preferences behind one optional entry on create/edit. Let the start screen suggest mode and focus and allow a per-block override. Practising shows the last next action, timer and optional notes/material. On ordinary close let the musician choose a result and save, two actions from the close screen; words and a next action stay available. Show focused scope as the readable default with one accessible whole-item override. Keep the no-result route explicit. Show one next-practice answer with exceptional ownership/date information only when relevant. One disclosure can reach adjustments, including type, decline and date. Never show a selected-looking synthetic date/type before evidence supports a plan. Item detail is the durable home for readiness, focus, priority, effort, intention and date ownership. Keep a convenient intentional item edit at close without duplicating two settings panels. Distinguish present readiness from how soon to return in the musician's language. Keep global formula controls in Settings. No scheduler coefficient, default, history rewrite or schema migration is proposed. Count the two actions after arrival on ordinary Close. A type-only override never acquires ownership of the date.
-
-Class and archive. Keep the registry as the canonical declaration. Exact registered keys follow the scanner automatically. One role-parsed unknown name grouped with its files is a candidate; offer new piece, correction to a chosen existing identity where applicable, or leave unresolved. Literal registry match is evidence; an alias, similar spelling, title, personal take or repeated filename is never identity authority. Register with minimal identity; ask whether taught in this class only when needed for an unnamed demo, with an independent leave-with-class choice. Never treat ‘register’ as consent to the roster. Show a named existing item/lesson candidate when the reconciler needs a link. The owner can defer ambiguous work without losing already usable class material. Preserve boundaries on all-or-nothing apply and unanswered questions; do not silently apply a partially answered preview. Show the actual resulting roster before confirmation. Independent choices can share one preview when the writer supports that effect; no invented bulk transaction. Lessons clearly offers creating a future class before any files exist. Refresh presents musical changes, unresolved questions and a truthful principal action. Group technical details, path-level notices, hashes, access and reviewed differences behind an optional disclosure. Group issues sharing a cause by class and decision. Keep owner values by default, without asking again for settled unchanged differences. New registry changes are inspectable. Bound lessons re-use identity, weak links ask once, answers can be changed before Apply. No automatic duplicate or auto-adoption by date alone.
-
-Mac workflow. Deliver one installed, clearly named Finder/Spotlight action, identifiable from Refresh, opening directly at outstanding classes. Known files take the ordinary drop-and-Refresh route. For exceptions prefill the candidate, class, files and proposed effects. Selecting the musical answer and confirming is enough. A later visit shows the remaining decision or offers recovery for a pending publication. No per-file login, typing paths, terminal, CSV, copying payloads or AI. Phone Refresh and practice continue independently.
-
-Use existing host-verified SSH with normal OS-protected authentication. No automatic host-key acceptance. The existing stored login is usable on this Mac; do not assume the same keychain item is available on another machine or share it with the publisher. A fresh install can prompt once through the OS. Use private, owner-controlled local connection configuration. A locked/changed credential may require OS sign-in or Cancel, without a partial write; changed host identity fails safely. Never store a reusable secret in the launcher, argv, logs, transferred payload, repository or browser. Ensure the release can locate the existing private journal/configuration or explicitly establish its approved location before the first write. Never silently start a parallel recovery journal for the same pending operation. Keep one fixed operator entry and pass untrusted filenames, keys and choices as data. The browser, imported index and synced content cannot initiate writes. Execute the reviewed maintenance code AND its imported scanner/publisher modules from a verified owner-controlled release location, or an equivalent trusted execution path. A digest check followed by running a service-writable file is insufficient. No separate catalogue or logic fork. The existing publisher runs as its service user through the fixed, validated-hash/holder handoff. Private journal and rollback stay outside Drive, served media and shared executable paths. Reuse the existing writer’s stale checks, rollback and retry. Distinguish filed locally on NAS, publication pending/unknown, confirmed at the intended digest, and accepted on this device after Refresh. Disconnection after Apply calls for inspection before retry. A scheduled run or zero exit alone cannot prove that the expected index was published.
-
-Install and updates are technical work owned by the builder, including packaging and configuring one launch action. Use a repeatable install of reviewed release artifacts with known provenance, compatible Mac and NAS components, actual ACL/path checks and rollback to the prior compatible version. Keep local credentials, settings and maintenance state across upgrades. If an operation is outstanding preserve a compatible recovery path. An unavailable or incompatible installation must fail before mutation and give a clear next action. No new service, permanent elevated key, updater, sudo expansion or production test declaration.
-
-Material. One Material entry on item detail works empty or populated. Offer add a link, choose a known class file, or add an eligible small attachment. Select a single file within a named class on this instrument, with role and provenance visible, including authored recordings and accepted archive material. An explicitly chosen class recording stays recognisable as whole-class context; no implicit piece membership, no attachment copy, NAS directory crawler or automatic assignment to siblings. Reuse PracticeItem.references for deliberately pinned files, itemFiles for rendering and the resolver for opening. Normalise same-base paths, preserve root identity and unavailable states, handle reselection and removal. Existing automatic archive provenance and hides still win on automatically composed rows. A direct link is an owner-managed reference; explain moves/unavailable paths honestly. Whole-course links retain their own media root. Missing NAS leaves practice usable. Refuse newly entered credential-bearing URLs across item and lesson input paths before durable save; legacy authored records survive untouched without printing credentials in new screens or evidence. Preserve the selection on a failed save. A malformed or credential-bearing new link never receives successful new-reference feedback.
-
-Storage. Every accepted operation must be explainable in a single order. An install commits a recoverable database envelope and its matching files. A refused/aborted install leaves prior bytes (including old-only and same-id/different-byte cases), records, drafts and subsequently acknowledged local work intact. If the process closes after commit and before the UI hears back, reopen yields the committed version; reconcile unknown outcomes before retry. Success, sync bookkeeping and draft cleanup belong to the write that landed. An explicitly accepted full backup with files:[] restores the declared empty set. A state-only file leaves bytes in place and requires compatible locally available files for every referenced attachment. Do not demand proof of historical byte equality from a format that never recorded a digest. No orphan sweeps. Preserve deliberate erasure, migration, too-new refusal, pending-practice deferral and legacy recovery rules.
-
-For overlapping requests, preparing/validating the candidate is non-destructive. Serialising or declining a competing action with a clear retry is sufficient. A stale-window safeguard must cover later ordinary saves too; it needs no live collaborative merge. Verify what actually landed after reopening rather than relying on an in-memory revision or toast. Map normal persist and pending saves, add/remove attachment, item/lesson deletion, demo/reset, repeat installs, export/pre-sync archive, pull and Keep remote against the shared commit boundary. Include two same-origin windows sharing IndexedDB: a stale writer after a committed replacement cannot resurrect obsolete metadata or clear new bytes. A module mutex and an in-memory rev cannot alone establish authority across windows. Either commit in order, re-read/retry from current state or refuse visibly and retain the input. Test real overlap at the shared boundary and a representative caller, not a Cartesian product. No general multi-device lock or new merge strategy. A complete export, published snapshot and archived losing copy must each carry matching content. The same attachment id/size/metadata does not establish equal bytes across imports or devices. Respect existing export/recovery policy for pre-existing damage; never label incomplete data fully backed up or in sync. Preserve selected bytes end to end or visibly refuse an unsupported collision before it can displace data. Prefer existing transactions, acknowledgement and format-compatible Git object identity. Preserve valid legacy reads and both sides of a real conflict.
-
-Sound. Spend at most one focused investigation (about 45 minutes) on SoundNote, shared context, start/stop, hide/resume and Test followed by Start on long-idle macOS. Fix only a demonstrated cause or a testably misleading action with a narrow change. No watchdog, automatic playback or app reload. Document result or defer if no evidence. Audit high-frequency re-renders and file composition only on representative real-size synthetic sessions; change if measured cost affects the task.
-
-Whole-app audit. Walk all routes, including More, Music terms, Routine edit, Pathway/Stage detail, Insights, teacher report, Settings, offline/update and cold recovery. Inspect shared UI and trust boundaries, dependency advisories by actual deployment/build/local use, sensitive data exposure and measured cost under representative load. Cover phone and desktop, both themes, mixed Farsi/English, keyboard focus, AA contrast, 44px targets, empty, busy, saving, error and retry. Fix other issues only for an evidenced material effect, at the shared cause, with a bounded regression. Keep a brief disposition for checked-clean surfaces, advisory reachability and deferrals. A broad audit does not require edits to every allowed file.
-
-Proof and lifecycle. Each acceptance anchor below owns one question. The first single-app/disposable-host probes establish behaviour, not production privileges. Use exact existing titles where possible; add only the four new named cases without equivalent coverage. No obligation to fit all evidence into one test body: identify existing companion assertions once. Reuse existing companion tests, independently written expected data and the exact-patch Check. Use small fixtures of identifiable occurrences, times, rows and unequal byte strings. Portable CI covers shared application and command boundaries with a controlled publisher. Builder separately proves the real Mac GUI cold launch, host/auth cancellation, NAS read-only attention and policy preflight, a staged synthetic apply, disconnect/reopen/retry and update/rollback with settings/state retained. Reuse the production writer, runner and publisher with isolated inputs and a fake remote in rehearsal. Record which hops used substitutes; compare the live published index via read-only readback. Production installation occurs only at the authorised rollout boundary. Verify first genuine authorised production Apply through published digest and device Refresh then; no invented live musical decision, production write, physical sound reproduction or future class is a pre-seal prerequisite. Supply a single short owner walkthrough, using synthetic choices if necessary. Normal ongoing owner involvement is musical choice or OS authorisation only.
-
-Independent review binds one exact patch. Each finding names trigger, observed violation, cause, affected consumers and the contracted invariant. Group counterexamples by cause. Recheck that family including adjacent changed consumers; a bound Check plus a targeted probe suffices where it reaches the risk. No repeated generic audits, test-title-only proof, per-route duplication, speculative maintenance lock redesign, or claims that a fake remote/engine proves physical production behaviour. Record a genuine missing authority or residual risk explicitly.
-
-## Advisory — the planning agent's reading, not established fact
-
-The two lists below are the planning agent's interpretation. Deterministic code
-checked that this plan is complete, in scope, correctly bound, and correctly
-tiered; it did not and cannot check whether this reading of the app is right.
-Verify them against the code.
-
-**Assumptions**
-
-- Live read-only checks: the trusted Mac connected to the known NAS host using an existing OS-protected login. Key-only login previously failed. DSM 7.4.1, Node 22.23.4 at its absolute path; four deployed scripts match main. Operator write access to the archive and registry was checked. The passwordless named publisher grant is listed and a non-executing sudo policy query matches its runner with hash and holder arguments. Published index digest d68de49ee088 matches the live scanner: 42 sessions, 107 pieces, one unknown score and two unnamed demos in Class 42. This establishes an existing publication, not a new apply.
-- The publisher can modify the maintenance module in the shared runtime. ACLs on the operator home and its parent support a separate owner-controlled install outside the writable Drive pair and served media bind. The home inherits read rights: verify actual private-state, parent and installed-code access under DSM ACLs. Direct service-user effective-permission lookup was unavailable; the actual location/permissions of a future install must be measured. The prior automatic review declined a live registration preview; no registration, install, ACL change or publication was made during planning.
-- Operational model: one musician, same-origin windows on a device, a second device using whole-snapshot sync, one intentional archive operator, an independent scheduled publisher and Drive. Model normal overlap, app termination and unavailable storage/network. No distributed editor, malicious administrator model or general-purpose privileged interface.
-
-**Possible conflicts**
-
-- Amend the current AGENTS.md rule that limits warm-up/cool-down and named grants: shares govern automatic allocation, an explicit named grant may override them. Clarify frozen routine means snapshot of template plus explicit pending-run edits. Preserve all other floors and start checks.
-- Revise Files/Material placement, close-form disclosure and direct class-recording rules only as needed for explicit selection. Keep automatic membership unchanged. Update the full-backup install sequence rule to require coherent durability at refusal as well as success. Record these owner-visible decisions once.
-- Use the existing operator and publisher privileges. If secure installation is disproved, report the specific failed operation and seek an owner decision before any broader authority. Keep the runbook’s deployed facts current.
-
-## The complete approved plan
-
-```json
-{
-  "format": "prismatica/start@1",
-  "request": "Make daily practice flexible and effortless. Let me give released minutes to the item I choose, rearrange unfinished work and see the time spent and left in plans and routines. Simplify creation, practice feedback and later item management while preserving equivalent musical decisions and history. Let me add the first NAS reference or choose existing class material. Make future lessons, archive refresh and genuine piece or roster decisions understandable without Terminal or CSV editing. Bound the Mac sound investigation. Audit the whole product for material UX, reliability, accessibility and security failures and fix evidenced problems within these boundaries. One HEAVY lane, built by Claude, with independent review and minimal owner work. Reassess authentication, publication and future upgrades of the Mac workflow. Protect saved data and files through overlapping work and interruptions. Bind session progress to the block actually started. Align whole-app audit repair scope and give each acceptance family a distinct proof boundary. Keep the contract builder-neutral with Claude selected by default.",
-  "builder": "claude",
-  "summary": "Shape a practice session as you play, with simpler feedback and class material",
-  "rationale": "Keep the musician in control of time, preserve the meaning of recorded feedback and retain one archive authority. Fix demonstrated attachment loss and plan misattribution in their shared boundaries. Reuse the deployed writer and publisher. The whole app is open for inspection; only requested behaviour or a demonstrated material defect earns a patch.",
-  "kind": "existing-flow",
-  "flowId": "run-a-session-plan",
-  "currentBehaviour": "Baseline is the snapshot of GitHub main. Evidence below uses the attachment filenames (1.png is Image #8).\n• 1.png: Lessons → ArchiveRefresh fetches a published index through archiveIndex, compares it with the accepted graph via planArchiveImport, then stages decisions until commitArchiveImport re-plans, checks revision and waits for storage. Refresh, Open archive root, details/help, dates, digests, commit, zero counts and diagnostics compete with the Class 42 Link/Create separately/Skip/Clear answer choice. Summary counts outstanding answers while answered rows remain editable, explaining “0 to decide” beside “Needs a decision”. A weak candidate is correctly a question.\n• 2.png: Hide differences opens already-reviewed discrepancies. DifferenceRow presents each local and registry value. Keep my value removes a pending apply-field choice, Use archive value stages exactly one field. Apply commits, Cancel abandons staged choices. Unchanged disagreements are already distinct from a newly changed registry field. Rework the prominence, preserve revisiting a decision.\n• 3.png: ItemNotes owns show/hide, Edit and the item notebook. Study ideas can seed a separate study item. Files → Add file stores an attachment blob and owner metadata. Details renders identity values. MaterialSection in ItemDetail returns null for an unbound empty item before mounting ReferenceEditor, contradicting its comment. addItemReference and itemFiles already support the first reference. itemFiles combines scoped archive resources, course media, direct links, eligible lesson references and item attachments. lessonFiles alone omits authored lesson recordings by design. ReferenceEditor clears immediately after a store call; same path can be appended twice although the rendered list deduplicates it.\n• 4.png: Next practice uses nextPractice/effectiveReturnDate plus live class commitments. Working on this / Keep fresh edits returnIntent. Change review date sets an item-owned date and open review row; Review scheduling explains standing mode/ownership and transfer. Status edits the item. The example prints the same stored date twice, but a class opportunity and a protected review can legitimately differ.\n• 5.png: ItemForm serves kind-first creation and editing; QuickAdd takes a title. Status drives fragility, eligibility including resting, mode defaults and legacy intention. Primary focus seeds the block from item, strand or other. Personal priority (importance) and current effort (difficulty) weight ranking and review intervals; effort also affects easy-work candidates. The five-point controls are subjective inputs. Neither is evidence of playing ability.\n• 6.png: CloseBlock defaults scope to focused, permits whole-item check, and accepts one of six block results or deliberate no result. Scope and result feed decideReview/status suggestions and block history. A focused stable result is valuable evidence about that work and cannot establish retention of the whole work. Routine feedback has different write semantics.\n• 7.png: Expanded Change/Done edits staged status, primary focus, difficulty and return intention. Done collapses; Save closes the block and applyCloseEdits writes explicit edits. Status ‘Keeping fresh’ and intent ‘Keep fresh’ look interchangeable; explicit intent can differ from readiness and absent legacy intent derives from status. The screenshots show expanded controls, not four mandatory questions on every close.\n• 8.png: Expanded review editor shows comeBack, date, type, explanation and Done before selecting a result. Retention can be a display fallback; an empty native date affordance is not evidence of a scheduled date. reviewTypeFor suggests the review row's purpose, not a second quality score. CloseBlock derives a ReviewPlan; computeReviewOutcome decides row completion and date together, then closeSession writes. Why this date opens the explanation in place. Manual, fixed and automatic modes also appear in the item form/Settings.\n• SessionPlan filters Give to one by freedRoom; reuseFreedMinutes uses the same 25-minute limit or warm-up/cool-down share for explicit and automatic grants. Preview reorder exists; PlanRunner exposes Skip/Remove but no pending reorder. planRunTime knows saved minutes and pending targets; active elapsed comes from sessionElapsedSeconds. Routine preview already reuses or spreads time via fitRoutineToMinutes. RoutineRunner pairs frozen authoredSegments with effective segs by index; locateClock and segmentBoundaries own its timeline. Run contents hides totals.\n• Sound: startMetronome reuses a running context. Test sound primes a fresh shared context; onContextReplaced stops outstanding beats. A test cue and a restarted metronome are distinct actions. Frozen currentTime, OS output and audibility after long idle are hypotheses.\n• Safety audit: importFullBackup awaits replaceAllBlobs (clear plus bulkPut), then may refuse based on unfinished practice or revision. The unchanged local metadata can now reference absent or different bytes. importDB also precedes confirmation that its persisted state landed. A later retry cannot promise recovery of displaced local bytes. Reproduced on main using real IndexedDB in a disposable Chromium profile: export an empty baseline, add one synthetic PDF, start importing that baseline, then immediately startItemSession before the import settles. The import refused, the block and attachment metadata survived, getBlob returned no bytes and the next full export omitted the file. No personal data was used.\n• Baseline audit: disposable route sweep at 390×844 Chromium/WebKit and 1280×900 Chromium; 30 light/dark captures of Today, repertoire, item, close and settings. All seven UI/Setar checks and twelve live/session family checks passed. Those checks cover geometry, names, direction or specific state, not task comprehension or every focus transition. Today has one visible first recommendation; the phone close capture devotes almost a viewport to an optional item editor. npm registry audit found 27 affected package entries (11 high) including two high production entries in one React Router chain; the listed advisory concerns RSC action handling, while this app mounts a static HashRouter. Counts alone do not establish deployed exposure.\nThe four additional material, contrast and replacement-decision suites passed 46 tests. Repo-wide performance and physical assistive technology were not independently benchmarked. Shared-path audit targets include whole-state subscription/derived material recomputation, base64 attachment memory during export and snapshot publishing; require a measured delay or reachable failure before optimising.\nReassessment at the same HEAD: beginPlanSegment and ordinary startItemSession both call startSession. closeSession credits the plan pointer by itemId; skipPlanBlockUnsaved and active-screen controls also use item equality. In disposable Chromium an ordinary start of the pending item and a three-minute close, without any plan Begin, saved one block and marked the plan row done with three minutes. Routine ownership differs: authored/effective arrays are paired by occurrence and the clock can advance while its list is open.\nZustand writes the entire device envelope to kv. Attachment add/delete straddle metadata and blob writes. Owner deletion and reset issue async cleanup. Export captures db/rev ahead of an async blob read. Sync normally treats attachment ids as immutable: both normal push and conflict archival reuse a prior SHA by id, and in-sync detection hashes the database. A full import can supply different bytes under the same id. An import-only lock or transaction cannot by itself protect later stale writes or outgoing copies.",
-  "desiredBehaviour": "Start with three feasibility checks: the synthetic attachment refusal, same-item ordinary close, and launching a read-only operator connection from Finder with its normal environment. Resolve the boundaries they expose before building downstream controls.\n\nSession. Preview Remove leaves unused time. Spread, regeneration and automatic selection retain their ceilings. Explicit Give to one can spend all released time on any remaining row, repeatedly, including warm-up or cool-down. Budget 5–120, useful floors, class omission consent and stale-preview refusal still apply. Update both recipient visibility and execution. Allow touch and keyboard reordering in the plan and routine preview and after Start. Between plan blocks the next unstarted row can move. Running, paused or closing work stays attached to the exact occurrence begun through the plan. A direct start of the same item remains ordinary. Reorder/Skip/Remove/End, Active/Close/Back/Resume and Today must agree about ownership; late taps never operate on a new row at an old position. Ending a plan leaves a live block recoverable and unable to advance another plan. An older run with ambiguous block origin remains playable and closable: save the practice, leave disputed plan credit unassigned and keep pending work reachable. Choose the smallest local representation that proves attribution. For an active plan segment, Begin/Skip from a second view must resume, refuse, or deliberately skip that very block with the stated effect; the pointer must never move away while its clock is still recording against it. A routine moves the authored/effective occurrence together, preserving repeated item bindings, unbound segments, cues and the template.\n\nTime. One quiet session line beside the active timer, also available between blocks. Spent means session clock time including time later skipped, excluding pauses and gaps between blocks. Remaining means the current target still to play plus future selected targets; an overrun never consumes a future row. Recorded practice is separately labelled where needed, can differ from elapsed after edits/skip, and uses existing rules. Reuse elapsed functions, frozen segments and run-local bookkeeping only where the plan would otherwise discard measured elapsed. No independent ticking clock. Older runs with incomplete evidence label a partial total or use a labelled recorded figure. Off-plan time never enters a plan total. A started occurrence deliberately discarded contributes its elapsed clock time once, with zero recorded practice; retain its existing pending/skip semantics. Preserve routine automatic boundary progression; after its effective timeline ends, remaining is zero, displayed clock time is labelled honestly and waiting for Finish adds no bound-item credit. Reordering changes neither time figure at the instant of the move.\n\nFeedback. Title alone creates; put recurring item preferences behind one optional entry on create/edit. Let the start screen suggest mode and focus and allow a per-block override. Practising shows the last next action, timer and optional notes/material. On ordinary close let the musician choose a result and save, two actions from the close screen; words and a next action stay available. Show focused scope as the readable default with one accessible whole-item override. Keep the no-result route explicit. Show one next-practice answer with exceptional ownership/date information only when relevant. One disclosure can reach adjustments, including type, decline and date. Never show a selected-looking synthetic date/type before evidence supports a plan. Item detail is the durable home for readiness, focus, priority, effort, intention and date ownership. Keep a convenient intentional item edit at close without duplicating two settings panels. Distinguish present readiness from how soon to return in the musician's language. Keep global formula controls in Settings. No scheduler coefficient, default, history rewrite or schema migration is proposed. Count the two actions after arrival on ordinary Close. A type-only override never acquires ownership of the date.\n\nClass and archive. Keep the registry as the canonical declaration. Exact registered keys follow the scanner automatically. One role-parsed unknown name grouped with its files is a candidate; offer new piece, correction to a chosen existing identity where applicable, or leave unresolved. Literal registry match is evidence; an alias, similar spelling, title, personal take or repeated filename is never identity authority. Register with minimal identity; ask whether taught in this class only when needed for an unnamed demo, with an independent leave-with-class choice. Never treat ‘register’ as consent to the roster. Show a named existing item/lesson candidate when the reconciler needs a link. The owner can defer ambiguous work without losing already usable class material. Preserve boundaries on all-or-nothing apply and unanswered questions; do not silently apply a partially answered preview. Show the actual resulting roster before confirmation. Independent choices can share one preview when the writer supports that effect; no invented bulk transaction. Lessons clearly offers creating a future class before any files exist. Refresh presents musical changes, unresolved questions and a truthful principal action. Group technical details, path-level notices, hashes, access and reviewed differences behind an optional disclosure. Group issues sharing a cause by class and decision. Keep owner values by default, without asking again for settled unchanged differences. New registry changes are inspectable. Bound lessons re-use identity, weak links ask once, answers can be changed before Apply. No automatic duplicate or auto-adoption by date alone.\n\nMac workflow. Deliver one installed, clearly named Finder/Spotlight action, identifiable from Refresh, opening directly at outstanding classes. Known files take the ordinary drop-and-Refresh route. For exceptions prefill the candidate, class, files and proposed effects. Selecting the musical answer and confirming is enough. A later visit shows the remaining decision or offers recovery for a pending publication. No per-file login, typing paths, terminal, CSV, copying payloads or AI. Phone Refresh and practice continue independently.\n\nUse existing host-verified SSH with normal OS-protected authentication. No automatic host-key acceptance. The existing stored login is usable on this Mac; do not assume the same keychain item is available on another machine or share it with the publisher. A fresh install can prompt once through the OS. Use private, owner-controlled local connection configuration. A locked/changed credential may require OS sign-in or Cancel, without a partial write; changed host identity fails safely. Never store a reusable secret in the launcher, argv, logs, transferred payload, repository or browser. Ensure the release can locate the existing private journal/configuration or explicitly establish its approved location before the first write. Never silently start a parallel recovery journal for the same pending operation. Keep one fixed operator entry and pass untrusted filenames, keys and choices as data. The browser, imported index and synced content cannot initiate writes. Execute the reviewed maintenance code AND its imported scanner/publisher modules from a verified owner-controlled release location, or an equivalent trusted execution path. A digest check followed by running a service-writable file is insufficient. No separate catalogue or logic fork. The existing publisher runs as its service user through the fixed, validated-hash/holder handoff. Private journal and rollback stay outside Drive, served media and shared executable paths. Reuse the existing writer’s stale checks, rollback and retry. Distinguish filed locally on NAS, publication pending/unknown, confirmed at the intended digest, and accepted on this device after Refresh. Disconnection after Apply calls for inspection before retry. A scheduled run or zero exit alone cannot prove that the expected index was published.\n\nInstall and updates are technical work owned by the builder, including packaging and configuring one launch action. Use a repeatable install of reviewed release artifacts with known provenance, compatible Mac and NAS components, actual ACL/path checks and rollback to the prior compatible version. Keep local credentials, settings and maintenance state across upgrades. If an operation is outstanding preserve a compatible recovery path. An unavailable or incompatible installation must fail before mutation and give a clear next action. No new service, permanent elevated key, updater, sudo expansion or production test declaration.\n\nMaterial. One Material entry on item detail works empty or populated. Offer add a link, choose a known class file, or add an eligible small attachment. Select a single file within a named class on this instrument, with role and provenance visible, including authored recordings and accepted archive material. An explicitly chosen class recording stays recognisable as whole-class context; no implicit piece membership, no attachment copy, NAS directory crawler or automatic assignment to siblings. Reuse PracticeItem.references for deliberately pinned files, itemFiles for rendering and the resolver for opening. Normalise same-base paths, preserve root identity and unavailable states, handle reselection and removal. Existing automatic archive provenance and hides still win on automatically composed rows. A direct link is an owner-managed reference; explain moves/unavailable paths honestly. Whole-course links retain their own media root. Missing NAS leaves practice usable. Refuse newly entered credential-bearing URLs across item and lesson input paths before durable save; legacy authored records survive untouched without printing credentials in new screens or evidence. Preserve the selection on a failed save. A malformed or credential-bearing new link never receives successful new-reference feedback.\n\nStorage. Every accepted operation must be explainable in a single order. An install commits a recoverable database envelope and its matching files. A refused/aborted install leaves prior bytes (including old-only and same-id/different-byte cases), records, drafts and subsequently acknowledged local work intact. If the process closes after commit and before the UI hears back, reopen yields the committed version; reconcile unknown outcomes before retry. Success, sync bookkeeping and draft cleanup belong to the write that landed. An explicitly accepted full backup with files:[] restores the declared empty set. A state-only file leaves bytes in place and requires compatible locally available files for every referenced attachment. Do not demand proof of historical byte equality from a format that never recorded a digest. No orphan sweeps. Preserve deliberate erasure, migration, too-new refusal, pending-practice deferral and legacy recovery rules.\n\nFor overlapping requests, preparing/validating the candidate is non-destructive. Serialising or declining a competing action with a clear retry is sufficient. A stale-window safeguard must cover later ordinary saves too; it needs no live collaborative merge. Verify what actually landed after reopening rather than relying on an in-memory revision or toast. Map normal persist and pending saves, add/remove attachment, item/lesson deletion, demo/reset, repeat installs, export/pre-sync archive, pull and Keep remote against the shared commit boundary. Include two same-origin windows sharing IndexedDB: a stale writer after a committed replacement cannot resurrect obsolete metadata or clear new bytes. A module mutex and an in-memory rev cannot alone establish authority across windows. Either commit in order, re-read/retry from current state or refuse visibly and retain the input. Test real overlap at the shared boundary and a representative caller, not a Cartesian product. No general multi-device lock or new merge strategy. A complete export, published snapshot and archived losing copy must each carry matching content. The same attachment id/size/metadata does not establish equal bytes across imports or devices. Respect existing export/recovery policy for pre-existing damage; never label incomplete data fully backed up or in sync. Preserve selected bytes end to end or visibly refuse an unsupported collision before it can displace data. Prefer existing transactions, acknowledgement and format-compatible Git object identity. Preserve valid legacy reads and both sides of a real conflict.\n\nSound. Spend at most one focused investigation (about 45 minutes) on SoundNote, shared context, start/stop, hide/resume and Test followed by Start on long-idle macOS. Fix only a demonstrated cause or a testably misleading action with a narrow change. No watchdog, automatic playback or app reload. Document result or defer if no evidence. Audit high-frequency re-renders and file composition only on representative real-size synthetic sessions; change if measured cost affects the task.\n\nWhole-app audit. Walk all routes, including More, Music terms, Routine edit, Pathway/Stage detail, Insights, teacher report, Settings, offline/update and cold recovery. Inspect shared UI and trust boundaries, dependency advisories by actual deployment/build/local use, sensitive data exposure and measured cost under representative load. Cover phone and desktop, both themes, mixed Farsi/English, keyboard focus, AA contrast, 44px targets, empty, busy, saving, error and retry. Fix other issues only for an evidenced material effect, at the shared cause, with a bounded regression. Keep a brief disposition for checked-clean surfaces, advisory reachability and deferrals. A broad audit does not require edits to every allowed file.\n\nProof and lifecycle. Each acceptance anchor below owns one question. The first single-app/disposable-host probes establish behaviour, not production privileges. Use exact existing titles where possible; add only the four new named cases without equivalent coverage. No obligation to fit all evidence into one test body: identify existing companion assertions once. Reuse existing companion tests, independently written expected data and the exact-patch Check. Use small fixtures of identifiable occurrences, times, rows and unequal byte strings. Portable CI covers shared application and command boundaries with a controlled publisher. Builder separately proves the real Mac GUI cold launch, host/auth cancellation, NAS read-only attention and policy preflight, a staged synthetic apply, disconnect/reopen/retry and update/rollback with settings/state retained. Reuse the production writer, runner and publisher with isolated inputs and a fake remote in rehearsal. Record which hops used substitutes; compare the live published index via read-only readback. Production installation occurs only at the authorised rollout boundary. Verify first genuine authorised production Apply through published digest and device Refresh then; no invented live musical decision, production write, physical sound reproduction or future class is a pre-seal prerequisite. Supply a single short owner walkthrough, using synthetic choices if necessary. Normal ongoing owner involvement is musical choice or OS authorisation only.\n\nIndependent review binds one exact patch. Each finding names trigger, observed violation, cause, affected consumers and the contracted invariant. Group counterexamples by cause. Recheck that family including adjacent changed consumers; a bound Check plus a targeted probe suffices where it reaches the risk. No repeated generic audits, test-title-only proof, per-route duplication, speculative maintenance lock redesign, or claims that a fake remote/engine proves physical production behaviour. Record a genuine missing authority or residual risk explicitly.",
-  "mustNotChange": [
-    "One item, mode, focus, result and next action. One practice clock. Routine Finish aggregates bound elapsed by item; Skip logs nothing; no routine feedback advances a review.",
-    "Existing schedule decisions for equivalent inputs, legacy unknowns, manual/unknown provenance, fixed cadence, due-only eligible whole checks, local day rollover, deferred retries and class commitments. No inferred result/readiness or target minutes presented as played.",
-    "Device-local session recovery, review history, working notes, attachment ownership, private settings, backup compatibility and independent NAS media bytes. No whole snapshot on archive refresh.",
-    "Registry and rename log remain declarations. Index is descriptive, personal takes excluded; automatic class media stays scoped. The app remains offline-first and keeps its CSP. Never copy actual credentials, private archive roots, owner backups or live screenshots into issues, examples or commits."
-  ],
-  "assumptions": [
-    "Live read-only checks: the trusted Mac connected to the known NAS host using an existing OS-protected login. Key-only login previously failed. DSM 7.4.1, Node 22.23.4 at its absolute path; four deployed scripts match main. Operator write access to the archive and registry was checked. The passwordless named publisher grant is listed and a non-executing sudo policy query matches its runner with hash and holder arguments. Published index digest d68de49ee088 matches the live scanner: 42 sessions, 107 pieces, one unknown score and two unnamed demos in Class 42. This establishes an existing publication, not a new apply.",
-    "The publisher can modify the maintenance module in the shared runtime. ACLs on the operator home and its parent support a separate owner-controlled install outside the writable Drive pair and served media bind. The home inherits read rights: verify actual private-state, parent and installed-code access under DSM ACLs. Direct service-user effective-permission lookup was unavailable; the actual location/permissions of a future install must be measured. The prior automatic review declined a live registration preview; no registration, install, ACL change or publication was made during planning.",
-    "Operational model: one musician, same-origin windows on a device, a second device using whole-snapshot sync, one intentional archive operator, an independent scheduled publisher and Drive. Model normal overlap, app termination and unavailable storage/network. No distributed editor, malicious administrator model or general-purpose privileged interface."
-  ],
-  "possibleConflicts": [
-    "Amend the current AGENTS.md rule that limits warm-up/cool-down and named grants: shares govern automatic allocation, an explicit named grant may override them. Clarify frozen routine means snapshot of template plus explicit pending-run edits. Preserve all other floors and start checks.",
-    "Revise Files/Material placement, close-form disclosure and direct class-recording rules only as needed for explicit selection. Keep automatic membership unchanged. Update the full-backup install sequence rule to require coherent durability at refusal as well as success. Record these owner-visible decisions once.",
-    "Use the existing operator and publisher privileges. If secure installation is disproved, report the specific failed operation and seek an owner decision before any broader authority. Keep the runbook’s deployed facts current."
-  ],
-  "scope": {
-    "allow": [
-      "src/pages/SessionPlan.tsx",
-      "src/pages/RoutineRunner.tsx",
-      "src/pages/ActiveBlock.tsx",
-      "src/pages/CloseBlock.tsx",
-      "src/pages/ItemDetail.tsx",
-      "src/pages/NewItem.tsx",
-      "src/pages/StartBlock.tsx",
-      "src/pages/Lessons.tsx",
-      "src/pages/Today.tsx",
-      "src/pages/Settings.tsx",
-      "src/pages/Materials.tsx",
-      "src/pages/Repertoire.tsx",
-      "src/components/ArchiveRefresh.tsx",
-      "src/components/Attachments.tsx",
-      "src/components/ItemForm.tsx",
-      "src/components/ItemMaterial.tsx",
-      "src/components/ItemNotes.tsx",
-      "src/components/ReferenceEditor.tsx",
-      "src/components/LessonReconcile.tsx",
-      "src/components/QuickAdd.tsx",
-      "src/components/RoutineDuration.tsx",
-      "src/components/SchedulingExplanation.tsx",
-      "src/components/ui.tsx",
-      "src/domain/plan.ts",
-      "src/domain/plan.test.ts",
-      "src/domain/routines.ts",
-      "src/domain/routines.test.ts",
-      "src/domain/practiceSession.ts",
-      "src/domain/practiceSession.test.ts",
-      "src/domain/practiceSessionModel.ts",
-      "src/domain/practiceSignal.ts",
-      "src/domain/practiceSignal.test.ts",
-      "src/domain/blocks.ts",
-      "src/domain/blocks.test.ts",
-      "src/domain/scheduling.ts",
-      "src/domain/scheduling.test.ts",
-      "src/domain/scoring.ts",
-      "src/domain/scoring.test.ts",
-      "src/domain/defaults.ts",
-      "src/domain/itemFiles.ts",
-      "src/domain/itemFiles.test.ts",
-      "src/domain/recordings.ts",
-      "src/domain/recordings.test.ts",
-      "src/domain/sourceArchive.ts",
-      "src/domain/sourceReconcile.ts",
-      "src/domain/sourceReconcile.test.ts",
-      "src/domain/lessonReconcile.ts",
-      "src/domain/types.ts",
-      "src/domain/io.ts",
-      "src/domain/io.test.ts",
-      "src/domain/mediaRoots.ts",
-      "src/domain/mediaRoots.test.ts",
-      "src/store/useStore.ts",
-      "src/store/sessionHelpers.ts",
-      "src/store/idb.ts",
-      "src/store/backup.ts",
-      "src/store/syncEngine.ts",
-      "src/store/syncEngine.test.ts",
-      "src/store/githubSync.ts",
-      "src/store/archiveIndex.ts",
-      "src/store/archiveIndex.test.ts",
-      "src/store/attachments.ts",
-      "tests/live-practice-families.test.ts",
-      "tests/practice-session-families.test.ts",
-      "tests/live-practice.browser.test.ts",
-      "tests/practice-session.browser.test.ts",
-      "tests/practice-session-inbound.browser.test.ts",
-      "tests/practice-information.browser.test.ts",
-      "tests/practice-information-layout.browser.test.ts",
-      "tests/practice-information-inbound.browser.test.ts",
-      "tests/review-ownership.browser.test.ts",
-      "tests/post-practice.browser.test.ts",
-      "tests/setar-lifecycle.test.ts",
-      "tests/setar-lifecycle.browser.test.ts",
-      "tests/setar-review-ui.browser.test.ts",
-      "tests/setar-maintenance.test.ts",
-      "tests/setarArchive.browser.test.ts",
-      "tests/setarInbound.browser.test.ts",
-      "tests/ui-conformance.browser.test.ts",
-      "tests/practice-cues.browser.test.ts",
-      "tests/daily-practice.browser.test.ts",
-      "tests/ui-refresh-store.test.ts",
-      "tests/owned-writes.test.ts",
-      "src/App.tsx",
-      "src/components/format.ts",
-      "src/components/itemFormValues.ts",
-      "src/components/closeDraft.ts",
-      "src/components/practiceCue.ts",
-      "src/components/metronome.ts",
-      "src/components/format.test.ts",
-      "src/components/itemFormValues.test.ts",
-      "src/components/closeDraft.test.ts",
-      "src/components/practiceCue.test.ts",
-      "src/components/direction.test.ts",
-      "src/components/pressedState.test.ts",
-      "src/components/SessionTime.tsx",
-      "src/domain/setarClasses.ts",
-      "src/domain/scanSetarClasses.test.ts",
-      "tests/fixtures/practice-session-expectations.json",
-      "tests/fixtures/setar-lifecycle-expected.json",
-      "scripts/setar-operator.mjs",
-      "scripts/setar-operator.applescript",
-      "scripts/setar-operator.sh",
-      "scripts/setar-operator.swift",
-      "src/styles/global.css",
-      "src/styles/contrast.test.ts",
-      "scripts/scan-setar-classes.mjs",
-      "scripts/setar-archive-maintenance.mjs",
-      "package.json",
-      "package-lock.json",
-      "AGENTS.md",
-      "DECISIONS.md",
-      "docs/practice-session-model.md",
-      "docs/setar-lesson-lifecycle.md",
-      "docs/setar-archive.md",
-      "docs/nas-topology.md",
-      "docs/setar-practice-reliability.md",
-      "docs/scheduling-evidence.md",
-      "docs/product-spec.md",
-      "src/components/options.ts",
-      "tests/fixtures/practice-session-v16.json",
-      "tests/fixtures/setar-review-ui.json",
-      "src/components/ClassQuestions.tsx",
-      "src/components/InstallHint.tsx",
-      "src/components/ItemCard.tsx",
-      "src/components/Layout.tsx",
-      "src/components/LessonAgenda.tsx",
-      "src/components/LessonNotes.tsx",
-      "src/components/MusicalTermField.tsx",
-      "src/components/ReferenceChoices.tsx",
-      "src/components/SetarSetupReview.tsx",
-      "src/components/TeacherQuestionCapture.tsx",
-      "src/components/appUpdate.test.ts",
-      "src/components/appUpdate.ts",
-      "src/components/icons.tsx",
-      "src/components/itemFields.ts",
-      "src/components/itemKinds.test.ts",
-      "src/components/itemKinds.ts",
-      "src/components/screenAwake.test.ts",
-      "src/components/screenAwake.ts",
-      "src/components/useDecisionNow.ts",
-      "src/components/useScreenAwake.ts",
-      "src/components/useViewportGuard.ts",
-      "src/components/viewport.test.ts",
-      "src/components/viewport.ts",
-      "src/domain/canonical.ts",
-      "src/domain/courseSeed.test.ts",
-      "src/domain/courseSeed.ts",
-      "src/domain/factories.ts",
-      "src/domain/farsi.test.ts",
-      "src/domain/farsi.ts",
-      "src/domain/files.test.ts",
-      "src/domain/files.ts",
-      "src/domain/index.ts",
-      "src/domain/insights.test.ts",
-      "src/domain/insights.ts",
-      "src/domain/khonyagarCourse.test.ts",
-      "src/domain/labels.ts",
-      "src/domain/lessonAgenda.test.ts",
-      "src/domain/lessonAgenda.ts",
-      "src/domain/migrations.test.ts",
-      "src/domain/migrations.ts",
-      "src/domain/musicTerms.test.ts",
-      "src/domain/musicTerms.ts",
-      "src/domain/pathwaySeed.ts",
-      "src/domain/pathways.test.ts",
-      "src/domain/pathways.ts",
-      "src/domain/persian.test.ts",
-      "src/domain/persian.ts",
-      "src/domain/practiceInformation.test.ts",
-      "src/domain/practiceInformation.ts",
-      "src/domain/questions.test.ts",
-      "src/domain/questions.ts",
-      "src/domain/recommend.test.ts",
-      "src/domain/recommend.ts",
-      "src/domain/referenceCatalog.test.ts",
-      "src/domain/referenceCatalog.ts",
-      "src/domain/repertoire.test.ts",
-      "src/domain/repertoire.ts",
-      "src/domain/report.test.ts",
-      "src/domain/report.ts",
-      "src/domain/seed.ts",
-      "src/domain/seedMigration.test.ts",
-      "src/domain/selectors.test.ts",
-      "src/domain/selectors.ts",
-      "src/domain/setarClasses.test.ts",
-      "src/domain/setarSetup.test.ts",
-      "src/domain/setarSetup.ts",
-      "src/domain/studySources.test.ts",
-      "src/domain/studySources.ts",
-      "src/domain/sync.test.ts",
-      "src/domain/sync.ts",
-      "src/domain/util.ts",
-      "src/main.tsx",
-      "src/pages/Insights.tsx",
-      "src/pages/More.tsx",
-      "src/pages/MusicTerms.tsx",
-      "src/pages/PathwayDetail.tsx",
-      "src/pages/RoutineEdit.tsx",
-      "src/pages/StageDetail.tsx",
-      "src/pages/TeacherReport.tsx",
-      "src/store/gitRemote.ts",
-      "src/store/lookups.ts",
-      "src/store/notesDrafts.ts",
-      "src/store/revision.test.ts",
-      "src/store/revision.ts",
-      "src/vite-env.d.ts",
-      "tests/agent-context.test.ts",
-      "tests/app-update.browser.test.ts",
-      "tests/app-version.test.ts",
-      "tests/ci-browser-setup.test.ts",
-      "tests/fixtures/live-practice-expectations.json",
-      "tests/fixtures/practice-decisions-v11.json",
-      "tests/fixtures/practice-decisions-v12.json",
-      "tests/fixtures/practice-information-v12.json",
-      "tests/fixtures/practice-information-v13.json",
-      "tests/fixtures/repertoire-current-v15.json",
-      "tests/fixtures/repertoire-family-expectations.json",
-      "tests/fixtures/repertoire-legacy-v14.json",
-      "tests/fixtures/setar-archive.json",
-      "tests/fixtures/setar-legacy-v13.json",
-      "tests/fixtures/setar-lifecycle-owner.json",
-      "tests/fixtures/setar-lifecycle-source.json",
-      "tests/fixtures/setar-practice-owner-v15.json",
-      "tests/fixtures/setar-practice-owner-v16.json",
-      "tests/fixtures/setar-practice-setup-expectations.json",
-      "tests/fixtures/setar-practice-source-expectations.json",
-      "tests/fixtures/setar-practice-source-v1.json",
-      "tests/fixtures/ui-refresh.json",
-      "tests/journey-harness.browser.test.ts",
-      "tests/journey-waits.test.ts",
-      "tests/lesson-agenda.browser.test.ts",
-      "tests/lessonNotes.browser.test.ts",
-      "tests/musical-term-suggestions.browser.test.ts",
-      "tests/practiceBrowser.ts",
-      "tests/repertoire-experience.browser.test.ts",
-      "tests/repertoire-families.test.ts",
-      "tests/repertoire-inbound.browser.test.ts",
-      "tests/repertoire-viewport.browser.test.ts",
-      "tests/setar-practice-inbound.browser.test.ts",
-      "tests/setar-practice-proof.test.ts",
-      "tests/setar-practice-relations.test.ts",
-      "tests/setar-practice-source.test.ts",
-      "tests/setar-practice.browser.test.ts",
-      "tests/ui-date-refresh.browser.test.ts",
-      "tests/ui-guidance.test.ts",
-      "vite.config.ts",
-      "index.html",
-      "scripts/publish-setar-index.mjs",
-      "scripts/run-setar-index.sh",
-      "docs/repertoire-experience.md",
-      "tests/session-ownership.browser.test.ts",
-      "tests/snapshot-integrity.browser.test.ts",
-      "tests/setar-operator.test.ts",
-      "src/store/snapshotInstall.ts",
-      "src/domain/sessionTime.ts"
-    ],
-    "forbid": [
-      "src/domain/courseData.ts",
-      "src/domain/khonyagarData.ts",
-      ".github/workflows/**"
-    ]
-  },
-  "exclusions": [
-    "No broad restyle, schema redesign, historical reclassification, rehearsal model merger, second catalogue, in-browser NAS writer, inbox/poller, new backend, additional publisher, custom auth, credential copied to the app or generic command runner. No routine sound or CI overhaul.",
-    "No destructive mirroring, bulk renames, writes via web/Drive alias, changes to unrelated services or permissions expansion. Never use the production archive as a fixture. Rehearse modifications on a synthetic isolated archive; deploy only owned operator artifacts after path/ACL verification, retained rollback and hash verification. Do not settle real musical questions on the owner’s behalf.",
-    "Current first-party product sources and tests are listed so a real cross-app issue can be repaired in its actual owner. Optional filenames are implementation latitude. Production data, generated catalogues, governance, unrelated infrastructure and workflow permissions stay outside the repair surface. For an evidenced issue outside it, report the exact necessary scope change."
-  ],
-  "acceptance": [
-    {
-      "description": "Owns preview allocation only. In a 60-minute 25/20/15 plan grant both successive removals to the same 25-minute row → 60, zero unused. Check automatic spread still capped, explicit optional-role grant, cancel/repeat, total, preview order and unchanged class omission consent. Preserve routine preview allocation via its existing companion cases.",
-      "test": "preview time choices preserve identity order capacity and unused remainders"
-    },
-    {
-      "description": "Owns plan execution, attribution and elapsed arithmetic. Through normal Begin vs ordinary item start of the same piece, verify only the former advances the exact occurrence. Reorder between blocks and during pause/close, attempt stale skip or move, close, discard or end, then reload. Compare pointer/order, clock, saved records and class start guard. Two actual minutes completed plus three of five active plus four pending → five spent, six left. At seven of five → nine spent, four left. Edited saved minutes, off-plan time and ambiguous legacy origin never become exact measured time.",
-      "test": "session plan reordering preserves segment identity allocation and execution order"
-    },
-    {
-      "description": "Owns routine preview/live order, clock and record identity. Reorder two future occurrences across changing boundaries, including repeated bindings of unequal durations, an unbound occurrence and a removed row. Check paused/reloaded order, next cue, zero remaining at end, Move on/Skip and per-item aggregate at Finish, unchanged template and review rows.",
-      "test": "routine controls distinguish skipped time from partial practice across run transitions"
-    },
-    {
-      "description": "Owns rendered run controls only. Reach pending reorder on phone/touch and keyboard, retain sensible focus, show one compact spent/remaining line in plan and routine without leaving practice. A simple observed pause/continue journey verifies the UI uses the right run. Domain/store anchors own boundary arithmetic and records.",
-      "test": "live practice tools preserve clocks notes records and mobile controls"
-    },
-    {
-      "description": "Owns feedback task and displayed controls. Title-only start; ordinary focused close by result and Save. Whole-item and deliberate no-result are reachable. Readiness, priority, difficulty, default focus and return intent can be changed intentionally in the right home; closing a disclosure alone schedules nothing. Back retains only this block’s draft.",
-      "test": "clarified practice choices preserve existing defaults and decision inputs"
-    },
-    {
-      "description": "Owns musical evidence parity against prior hand-written fixtures: focused stable vs whole eligible due, same-day second check, same/worse/no result. Compare block, review row, date, SR and explicit-only readiness. Routine feedback preserves its distinct meaning.",
-      "test": "scoped evidence separates focused progress from whole item retention and readiness"
-    },
-    {
-      "description": "Owns review date authority and preview/save agreement. Protected/unknown/manual/fixed dates, typed/cleared versus type-only override, ownership transfer, local day rollover; a separate class opportunity alongside a retained date only when they differ. Verify after reopen.",
-      "test": "review ownership controls distinguish explicit transfer from ordinary item edits"
-    },
-    {
-      "description": "Portable operator boundary, distinct from GUI deployment. Real selection/preview/apply adapter + existing maintenance + isolated publisher. Exact name, ambiguous candidate, new with/without explicit roster, named correction, cancel/stale, untrusted punctuation, pending/unknown→retry, duplicate request. Inspect declaration bytes, media preservation, resulting scope and publication evidence. Existing maintenance tests own filesystem recovery internals. Builder’s separate native rehearsal owns the installed UI and actual SSH path. Before owner handoff the separate native proof must include real host-verified SSH from the installed Mac entry to a disposable restricted NAS destination, plus read-only checks of the actual production hand-off. If staged publishing uses a substitute, label it. If disconnected after publication, recognise success on reopen; if still pending, retry publication only.",
-      "test": "the operator submits only the confirmed archive decision and reports its publication state"
-    },
-    {
-      "description": "Owns Refresh preview/Apply. One class with a shared diagnostic cause has one understandable group; answer/clear/cancel affect only staged app choices. Fresh vs reviewed metadata, retained owner values, durable save/refusal, no repeat unchanged prompt, diagnostics on demand. No NAS declaration from Refresh.",
-      "test": "answered archive questions stay visible and apply only the final answer"
-    },
-    {
-      "description": "Owns future class identity and use. From planned lesson through later Refresh, exact/weak candidates and repeated linking preserve id, questions, commitments, notes and origin. Remaining unattributed demo stays on the class. Do not rerun every maintenance or picker case here.",
-      "test": "setar future class preparation and later media use one lesson across every visible consumer"
-    },
-    {
-      "description": "Owns selection and composition. Empty → first link → remove last → add again. Pick one same-instrument authored or indexed class resource; verify root/path, duplicate selection, sibling isolation, class provenance, counts after reload and active/routine display. Save failure, missing base, malformed or new credential-bearing URL, legacy preservation. No copied media.",
-      "test": "an empty practice item can use a direct link or one chosen class file"
-    },
-    {
-      "description": "Owns local durable writes and coherent export. Real Chromium IndexedDB: distinguish old-only bytes and same-id unequal bytes. Exercise refusal when practice starts or an edit lands, overlapping file mutation and export, competing installs and a stale second window. Inject storage abort/quota at the durable boundary, close/reopen before commit and after commit before acknowledgement; inspect actual bytes, metadata, unfinished work and next export, retry once. Use true independent windows for the stale writer. Extend existing inbound tests as wiring evidence for import, restore, recovery, pull/Keep remote and state-only WebKit; avoid repeating the failure matrix at each door.",
-      "test": "a refused or interrupted snapshot install preserves the matching database and attachment bytes"
-    },
-    {
-      "description": "Owns transport only. With the existing fake Git and two synthetic device snapshots, verify actual fetched bytes after push/pull and on the losing archive branch. Same id and equal metadata with differing bytes cannot result in false in-sync, stale SHA reuse or false success; preserve both copies or visibly refuse before any loss. An interrupted publication never advances the success book. Reuse normal immutable/legacy cases already in syncEngine tests.",
-      "test": "sync and conflict archives preserve attachment content across snapshot replacement"
-    },
-    {
-      "description": "Owns whole-app layout and accessibility. Existing route sweep plus direction/contrast companions cover phone/desktop, both themes, mixed text and touch floor. Target keyboard-only open/choose/cancel, focus return, truthful feedback and screen-reader name/state on newly changed controls. Record concrete audit dispositions, compatible dependency remediation or applicability and measured performance findings in the existing evidence; no UI test asserts advisory safety.",
-      "test": "every route reflows, names its controls and meets the touch floor"
-    },
-    {
-      "description": "Owns bounded sound regression only. Existing cue and metronome test remains the portable baseline. Extend only for a demonstrated cause or misleading recovery action. Record the investigation outcome; simulated beats cannot establish long-idle physical audibility.",
-      "test": "metronome scheduling and cue priority survive sound lifecycle changes"
-    },
-    {
-      "description": "Owner judges the short prepared journey: direct remaining time, move an upcoming item, find a class file and close ordinary practice without administering the scheduler. On the Mac recognise the archive question/choice; a staged example suffices. Technical deployment, authentication, publication and durability are builder evidence. Optional idle-audio observation is not a pass condition.",
-      "test": "manual:OWNER"
-    }
-  ],
-  "risk": {
-    "touchesAuth": true,
-    "touchesPayments": false,
-    "touchesSavedData": true,
-    "copyOnly": false,
-    "rationale": "HEAVY. The lane crosses an existing authenticated operator boundary, durable database/file replacement and session attribution. It grants no new authority."
-  },
-  "delta": {
-    "step": 2,
-    "today": "Giving time to one row stops at the allocator ceiling; order and useful totals are primarily preview or runner controls.",
-    "instead": "A chosen row can receive the released time. The musician can change the order of unstarted work and see session time while practising.",
-    "keep": [
-      "Only genuinely practised blocks enter history. Class coverage, clock ownership and budget remain explicit."
-    ],
-    "assumptions": [],
-    "showMe": "Remove two rows, give both releases to the same row, start it, reorder the tail while paused, reload and finish in that order."
-  },
-  "desiredRules": [
-    "r-quick-start",
-    "r-practice-completes-reviews",
-    "r-explainable-scheduling",
-    "r-no-silent-data-loss",
-    "r-large-files-stay-on-nas",
-    "r-direction-aware-text",
-    "r-local-first-offline",
-    "r-secrets-stay-on-device",
-    "r-one-instrument-per-session"
-  ],
-  "docsDelta": [
-    "AGENTS.md",
-    "DECISIONS.md",
-    "docs/practice-session-model.md",
-    "docs/setar-lesson-lifecycle.md",
-    "docs/setar-archive.md",
-    "docs/scheduling-evidence.md",
-    "docs/nas-topology.md"
-  ]
-}
-```
-````
 
 ## The Delta this change was framed from
 
@@ -574,24 +70,258 @@ Remove two rows, give both releases to the same row, start it, reorder the tail 
 
 
 
-## Findings from the previous review
+## Re-review after a rejection — scoped to the rework
+
+The last review of this contract asked for changes. This is NOT the whole plan
+restated: it is what changed since the previously reviewed head, the findings
+that review recorded, and the paths the rework touched — read any file you need
+from the lane. The same Check already bound to this head is not to be rerun
+wholesale.
+
+**Approved intent:** `.prismatica/intents/20261129-shape-a-practice-session-as-you-play-wit-bd19.md`
+
+**What changed since the previously reviewed head:**
+
+```diff
+diff --git a/docs/nas-topology.md b/docs/nas-topology.md
+index d5f758274f5bc35183a51a066b8d631bab47d700..5b97e64b3a03f65cfc6235cc8261353f91ccaec2 100644
+--- a/docs/nas-topology.md
++++ b/docs/nas-topology.md
+@@ -388,7 +388,10 @@ is kept whole; every release folder stays. Before EVERY change (apply, retry,
+ resume, rollback-change) the launcher asks the configured release for its
+ `version` and sends nothing unless it is exactly the recorded one.
+ `setar-operator.sh rollback` restores the most recent kept app AND its own
+-release folder, after checking that release still answers as recorded. A
++release folder, after checking that release still answers as recorded. The app
++it replaces is set aside as `(rolled back …)`, and a candidate whose install
++never switched as `(not installed …)`. Neither is a kept app, so a later
++rollback goes further back and never forward. A
+ state folder other than the established one is refused for every journal
+ command, so an empty one can never read as "nothing filed" beside a pending
+ change. A lost reply to a change is reported as unknown; the next launch
+@@ -492,16 +495,37 @@ The installed Mac launcher reached the NAS over host-verified SSH and the existi
+ 
+ A fresh synthetic archive under that parent used a substitute publisher which stored the validated digest and deliberately lost its first reply. Apply filed one registration. Status reported publication unconfirmed. A stale journal token and an extra resume parameter were refused. Reopening the request recognised the published digest, and a duplicate request reported the original confirmation. The original walkthrough still offered its class 42 question.
+ 
+-Rollback restored the prior pair with its original confirmed journal. The first reinstall returned an error. Its diagnostic and the binding immediately after that attempt were not captured, so its precise cause and outcome are unknown. A subsequent install succeeded and the installed launcher matched the lane byte for byte. Its confirmed journal and digest matched the pre-rollback reading. The app cold-launched. This session could not inspect its dialog through desktop automation. The earlier visual rehearsal above and the manual owner walkthrough remain the evidence for recognising the on-screen choice.
++Rollback restored the prior pair with its original confirmed journal. The first reinstall returned an error. Its diagnostic was not captured, but its bundles were: `Setar classes (kept 20261130-052709-42826).app` holds that attempt's freshly built candidate (release `20261130-052709-dd86…`), not the previous app, so the NAS steps passed and only the final `--switch-app` swap failed, leaving the live pair unchanged. The 30 November native test below reproduced that failure and fixed what it left behind. A subsequent install succeeded and the installed launcher matched the lane byte for byte. Its confirmed journal and digest matched the pre-rollback reading. The app cold-launched. This session could not inspect its dialog through desktop automation. The earlier visual rehearsal above and the manual owner walkthrough remain the evidence for recognising the on-screen choice.
+ 
+ A separate Swift controller test compiled the current `run`, `questions`, `confirmAndApply` and receipt functions with scripted answers at `ask` and `op`. It used a temporary Mac support folder and real file operations. An occupied receipt survived a second write. An unwritable receipt stopped after preview. An error after Apply kept the receipt. Switching archive stopped before resume, and returning to the original archive resumed the request without reapplying. Registration with zero unnamed demos reached confirmation directly. With two files in a correction, the observed calls after choosing the first were preview, apply and status. Pending publication stopped the second question.
+ 
+ #### Named native test: a pending receipt survives a failed release handshake
+ 
+-Use a temporary Mac home and an owner-only synthetic NAS archive with its own established state, releases and substitute publisher. Keep the original release, the receipt bytes, the request status and the published digest as the comparison values.
++**Run 2026‑11‑30, 18:48–19:10 UTC, by the builder.** The Mac side used a temporary home in which the Keychain login and the host-verified SSH both worked. The NAS side was a new owner-only family, `pc-operator-rehearsal-20261129/family-native-20261130` (mode 700, no ACL). It held a copy of the synthetic archive with its registry reset to the pre-registration bytes (`c425843c…`), new state and releases folders, and the substitute publisher `publish.sh`. That publisher stores the digest it receives, and a `drop` marker makes it lose its reply once. Every row up to the last three ran launcher `f8bc249f2b70`, as installed from the lane's `scripts/` and as committed in `0459b47`. The last two rows ran the final launcher. Each step was driven through the INSTALLED launcher, with the arguments and stdin the app passes. Substitutes: the GUI dialogs. The receipt was written in `notePending`'s exact format and later removed the way `clearPending` removes it. Each row's values were read after the step, with the journal and request book read directly on the NAS. The comparison values are receipt `4698f7d0bc68`, journal `9ba205f7f897`, request book `1ed5b1e1bb6b` and published digest `29315b2483e2`.
+ 
+-1. Install the bundle. Record a request and preview for a synthetic registration. Have the publisher retain the digest and lose its reply. The request must read as filed but unconfirmed.
+-2. Change one module in that disposable release. Resume must refuse before making a change. Try rollback with the receipt present, install with the GUI lock held, install with an unavailable Node and install with different module digests. Each refusal must preserve the installed binding, receipt bytes and request status.
+-3. Restore the configured Node path and install from the matching source. The switched bundle must name a fresh verified release. Read the identical receipt and journal before resuming. Resume must recognise the original digest and confirm publication. A second resume of those identifiers must report the already-known outcome.
+-
+-The named AC8 test exercises the module and journal checks portably. This native test exercises the installed shell, macOS file lock and atomic bundle switch over host-verified SSH.
++| step | observed |
++| --- | --- |
++| install, new state | the first attempt was refused, "The NAS copy of this release does not match these files": the four copies were byte-exact, but the NAS closed the read-back connection (`Connection closed by … port 22`, after about 3 minutes), so nothing was switched. The retry installed release `184843-hRmf` |
++| preview + receipt + apply (register the class 41 name), reply lost | `publish-failed` / `filed-unconfirmed`, `contentHash 29315b24…`; the publisher holds that digest; `status` of the request reports the same |
++| one module in `184843-hRmf` changed, then `resume` | "The NAS release is not the one this Mac app was installed with…"; all comparison values and the binding unchanged |
++| `rollback` with the receipt present | "A change is pending. Repair the installed pair…"; unchanged |
++| `install` while a process holds the app's lock with `flock(2)`, as the app does | "Setar classes is open. Close it before switching releases."; unchanged |
++| `install` with `PC_REMOTE_NODE` naming no Node | "The new NAS release did not answer; the app was not changed."; a new release folder kept, everything else unchanged |
++| `install` from a copy whose scanner differs | the first attempt failed on a dropped copy connection ("Copying scan-setar-classes.mjs to the NAS failed…"). The retry refused with "Use the four NAS modules from the installed release to recover this change. The app and recovery note were kept."; unchanged |
++| `install` from the matching source with the live app made unswappable (`chflags uchg`) | "The installed app could not be switched…"; binding unchanged; the candidate is now `Setar classes (not installed …).app` (see below) |
++| `install` from the matching source | switched to a fresh release, `190703-0rOT`; the previous app kept with `hRmf`; receipt, journal and request book identical to the comparison values |
++| `resume` with the receipt's identifiers | `resumed: recognised`, `publication: confirmed` at `29315b24…`; the publisher's stored digest unchanged and its drop marker not re-armed |
++| the same `resume` again | `resumed: already-known`, `state: confirmed` |
++| receipt cleared, `rollback` while `hRmf`'s module is still changed | "The kept app's NAS release no longer answers as recorded; nothing was changed." |
++| that module restored, `rollback` | restored the `hRmf` pair; the `not installed` candidate was not considered |
++| `rollback` again | **went forward** to `0rOT`: the swap had left the pair it replaced at the newest kept path |
++| with the final launcher (`0d76199e7167`): `rollback` | restored `hRmf`; the replaced `0rOT` app is now `Setar classes (rolled back …).app` |
++| `rollback` again | "There is no kept Setar classes app to put back."; nothing changed |
++
++**What it found.** `rollback` takes the newest `kept` path, and two things could put a pair there that was never the prior one. A failed install swap left its never-installed candidate there; that is the 30 November reinstall failure above, still on disk. A rollback's own swap left the pair it had just replaced there, so a second rollback went forward again. That has been true since `7c6a4bc` replaced the earlier `(rolled back …)` rename with the atomic swap. `install` now renames a candidate that never switched to `(not installed …)`, and `rollback` renames the replaced pair to `(rolled back …)`. Both renames were observed above, along with the rollbacks that followed. The NAS also twice closed an SSH connection after a stall of about three minutes, and both times the launcher refused safely, before any switch.
++
++**Recovered earlier attempt.** `family-y45oldps` (16:58–17:17, 30 November) and the Mac home `$TMPDIR/bd19-operator-home-lz6iria1` hold an earlier, unrecorded attempt at this test. It has a changed scanner in its first release, a different-digest release and three matching ones, and its journal is `published`. Its receipt was never cleared, and nothing it observed was recorded, so the run above is the evidence.
++
++**Not covered.** The owner-walkthrough app in the real home still runs the launcher installed at 05:32 on 30 November. Reinstalling it from the lane needs the owner's go-ahead. The real GUI dialogs were not driven here; the Swift controller test above covers the receipt logic. Production was not touched.
++
++Portable proof: "a pending recovery note survives every refused release switch before any connection" (`tests/setar-operator.test.ts`) runs the four pending-note gates of the shell, plus a control that reaches the NAS step. It needs macOS's `lockf` and `plutil`, so it runs in the Mac Check and is skipped on ubuntu CI.
+diff --git a/docs/practice-session-model.md b/docs/practice-session-model.md
+index 2f55e04a93fb723638fea808ad446db139fff334..7089f5bd5eede8441b3ec7a639d3caeb29fdc793 100644
+--- a/docs/practice-session-model.md
++++ b/docs/practice-session-model.md
+@@ -508,4 +508,4 @@ The Check also exposed a distinction in the class-file family. Choosing a class
+ | --- | --- | --- |
+ | `sync-retry-is-bounded` | The engine test stopped at one moved outcome. It never waited for Settings to finish. | “sync stops on a failed save, bounds moving copies and honours the next request” injects a real IndexedDB quota failure. Sync makes zero GitHub calls and export recovers the durable copy. After a successful edit, the test counts remote head reads for persistent movement, a settled retry and a new online request during the last comparison. |
+ | `rollback-route-after-storage-upgrade` | AC14 restored the backup before upgrading the origin. | “session model inbound doors preserve live practice and fail before replacing data” cold-loads the previous build on the upgraded origin, then restores the pre-upgrade export on that Mac in a fresh profile. It compares all restored records and file bytes and reads back the original upgraded profile. |
+-| `operator-compatible-release` | AC8 proved request recovery through a healthy release. The earlier native rehearsal switched releases with no pending receipt. | AC8 checks the four-module handshake and reads the same request through a restored release. The pending-release rehearsal in `docs/nas-topology.md` exercises the installed shell, the receipt and the pair switch over SSH. |
++| `operator-compatible-release` | AC8 proved request recovery through a healthy release. The earlier native rehearsal switched releases with no pending receipt. Its procedure was then committed with no recorded run, and no test ran the shell's pending-note gates. | AC8 checks the four-module handshake and reads the same request through a restored release. “a pending recovery note survives every refused release switch before any connection” runs the shell's lock, destination, release-record and rollback gates in the Mac Check (skipped on ubuntu CI). The 30 November native run in `docs/nas-topology.md` records what was observed over SSH. It also found two ways a pair that was never the prior one could end up at the newest kept path `rollback` chooses: a failed install swap, and a rollback's own swap. Both are fixed and the fixes observed. |
+diff --git a/scripts/setar-operator.sh b/scripts/setar-operator.sh
+index b74beddc4f6860b069cb48981ffdbf07629b468f..e0ceebd2501f4176c2c09b603323456d67b0c620 100755
+--- a/scripts/setar-operator.sh
++++ b/scripts/setar-operator.sh
+@@ -5,7 +5,7 @@
+ #   setar-operator.sh apply|retry|resume|rollback-change     a change: checked against this release first
+ #   setar-operator.sh check      read the configuration and say whether it is complete (no connection)
+ #   setar-operator.sh install    install a NAS release and "Setar classes.app" TOGETHER (the ones replaced are kept)
+-#   setar-operator.sh rollback   put the most recent kept app AND its NAS release back (the current ones are kept)
++#   setar-operator.sh rollback   put the most recent kept app AND its NAS release back (the current app is set aside as "rolled back")
+ #
+ # Nothing is ever deleted: every replaced app is renamed aside with its time,
+ # and every NAS release stays in its own folder.
+@@ -210,7 +210,11 @@ PLIST
+       mv "$candidate" "$kept"
+       candidate="$kept"
+     fi
+-    "$candidate/Contents/MacOS/Setar classes" --switch-app "$candidate" "$app" || refuse "The installed app could not be switched. Its previous release is still active."
++    # A candidate that never switched is not a pair to roll back to: move it off the kept name.
++    "$candidate/Contents/MacOS/Setar classes" --switch-app "$candidate" "$app" || {
++      [ "$candidate" != "$kept" ] || mv "$kept" "$apps/Setar classes (not installed $stamp-$$).app" || :
++      refuse "The installed app could not be switched. Its previous release is still active."
++    }
+     printf '{"installed":"%s","release":"%s"}\n' "$app" "$rel"
+     ;;
+   rollback)
+@@ -237,6 +241,8 @@ PLIST
+     fi
+     switcher="$app/Contents/MacOS/Setar classes"
+     "$switcher" --switch-app "$kept" "$app" || refuse "The installed app could not be switched. Its previous release is still active."
++    # The pair just replaced is newer, not a prior one: off the kept name, so the next rollback goes further back.
++    [ ! -e "$kept" ] || mv "$kept" "$apps/Setar classes (rolled back $stamp-$$).app" || :
+     printf '{"restored":"%s","release":"%s"}\n' "$app" "$prev"
+     ;;
+   *) refuse "Use outstanding, preview, status, version, apply, retry, resume, rollback-change, check, install or rollback." ;;
+diff --git a/tests/setar-operator.test.ts b/tests/setar-operator.test.ts
+index f2c3050bb2d5df2a25b71ecafb9759e01fcdea5f..3d2909e6744dbb61a57613a95358ef2565e7f4fb 100644
+--- a/tests/setar-operator.test.ts
++++ b/tests/setar-operator.test.ts
+@@ -407,4 +407,80 @@ describe('the Mac launcher', () => {
+       expect(await sh(cmd, unpublished)).toEqual({ refused: true, error: 'The operator configuration lacks PC_REMOTE_PUBLISH, so a change could never be published; nothing was sent.' });
+     }
+   });
++
++  // The pending-note gates use macOS's own lockf and plutil, so ubuntu CI skips
++  // this case; the Check on the owner's Mac runs it. The installed shell over
++  // SSH is the native rehearsal in docs/nas-topology.md.
++  it.runIf(process.platform === 'darwin')('a pending recovery note survives every refused release switch before any connection', async () => {
++    const home = mkdtempSync(join(tmpdir(), 'setar-launcher-home-'));
++    const support = join(home, 'Library', 'Application Support', 'PracticeCompass');
++    mkdirSync(support, { recursive: true });
++    const launcher = join(process.cwd(), 'scripts', 'setar-operator.sh');
++    const conf = join(support, 'setar-operator.conf');
++    // nas.invalid never resolves: a gate that let a case through ends in the NAS step's own refusal instead.
++    writeFileSync(
++      conf,
++      [
++        'PC_NAS_HOST=nas.invalid',
++        'PC_NAS_ACCOUNT=operator',
++        'PC_KEYCHAIN_ACCOUNT=Operator',
++        'PC_REMOTE_NODE=/opt/node/bin/node',
++        'PC_REMOTE_DIR=/home/operator/setar-releases/one',
++        'PC_REMOTE_RELEASES=/home/operator/setar-releases',
++        'PC_ARCHIVE_ROOT=/archive/setar-classes',
++        'PC_STATE_DIR=/home/operator/setar-state',
++        'PC_REMOTE_PUBLISH=sudo -n -u indexer /bin/sh /runtime/run-setar-index.sh',
++        '',
++      ].join('\n'),
++    );
++    const sh = (cmd: string) =>
++      run('sh', [launcher, cmd], { encoding: 'utf8', env: { ...process.env, HOME: home, PC_OPERATOR_CONF: conf } }).then(
++        (r) => JSON.parse(r.stdout.trim().split('\n').pop()!),
++        (e: { stdout: string }) => JSON.parse(e.stdout.trim().split('\n').pop()!),
++      );
++    const { destination } = await sh('destination');
++    const note = join(support, 'setar-operator-pending.json');
++    const writeNote = (target: string) => writeFileSync(note, JSON.stringify({ previewId: 'preview-1', requestId: 'request-1', destination: target }));
++    const apps = join(home, 'Applications');
++    const untouched = () => [readFileSync(note, 'utf8'), readFileSync(conf, 'utf8'), readdirSync(home).includes('Applications') ? readdirSync(apps).sort() : null];
++
++    // THE APP IS OPEN: its flock(2) on the shared lock refuses install AND rollback.
++    writeNote(destination);
++    const before = untouched();
++    const holder = execFile('perl', ['-MFcntl=:flock', '-e', 'open F,">>",shift; flock F,LOCK_EX or die; $|=1; print "held\\n"; sleep 30', join(support, 'setar-operator.lock')]);
++    await new Promise((ready) => holder.stdout!.once('data', ready));
++    try {
++      for (const cmd of ['install', 'rollback']) {
++        expect(await sh(cmd)).toEqual({ refused: true, error: 'Setar classes is open. Close it before switching releases.' });
++      }
++    } finally {
++      holder.kill();
++      await new Promise((done) => holder.once('exit', done));
++    }
++    expect(untouched()).toEqual(before);
++
++    // A NOTE FROM ANOTHER ARCHIVE CONNECTION: only its original connection may recover it.
++    writeNote('a-different-connection');
++    const elsewhere = untouched();
++    expect(await sh('install')).toEqual({ refused: true, error: 'Restore the pending change\'s original archive connection and use its matching installer. The recovery note was kept.' });
++    expect(untouched()).toEqual(elsewhere);
++
++    // THIS CONNECTION, BUT NO INSTALLED RELEASE RECORD to compare the new release with.
++    writeNote(destination);
++    const unbound = untouched();
++    expect(await sh('install')).toEqual({ refused: true, error: 'The installed release record is needed to recover the pending change.' });
++    // Rollback never moves the pair while a change is pending.
++    expect(await sh('rollback')).toEqual({ refused: true, error: 'A change is pending. Repair the installed pair with its matching installer and reopen Setar classes before rolling back.' });
++    expect(untouched()).toEqual(unbound);
++
++    // CONTROL: with its release record present the same note passes every gate and
++    // reaches the NAS, which does not resolve; the app and the note stay as they were.
++    const resources = join(apps, 'Setar classes.app', 'Contents', 'Resources');
++    mkdirSync(resources, { recursive: true });
++    writeFileSync(join(resources, 'release.json'), '{"modules":{}}\n');
++    writeFileSync(join(resources, '..', 'Info.plist'), '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>local.practice-compass.setar-classes</string></dict></plist>');
++    const bound = untouched();
++    expect(await sh('install')).toEqual({ refused: true, error: 'Could not create a new release in the owner-only NAS releases folder. The installed app is unchanged.' });
++    expect(untouched()).toEqual(bound);
++  });
+ });
+```
+
+**Paths the rework touched:**
+
+- `docs/nas-topology.md`
+- `docs/practice-session-model.md`
+- `scripts/setar-operator.sh`
+- `tests/setar-operator.test.ts`
+
+**The builder's rework commit messages — claims and references for independent verification:**
+
+```
+0459b47 operator-compatible-release: prove the pending-note gates and record the native run
+
+A macOS test now drives the launcher's install and rollback gates with a pending
+note: app lock held via flock, another archive connection, no installed release
+record, rollback while pending, and a control that reaches the NAS step. The
+native run against a disposable NAS family records observed values per step.
+It showed that a failed app swap left the never-installed candidate at the
+newest kept path, where rollback would pick it. install now moves it to a
+"not installed" name, and the run shows rollback restoring the true prior pair.
+The 30 November "first reinstall" error is explained from its leftover bundles.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+7902aa0 operator-compatible-release: a rollback never moves forward to the pair it replaced
+
+Since the atomic swap replaced the "(rolled back …)" rename, a rollback left
+the pair it had just replaced at the newest kept path, so a second rollback
+went forward. That pair is now set aside as "(rolled back …)". The native run
+shows a rollback restoring the prior pair, then "There is no kept Setar classes
+app to put back". The doc names the launcher each row ran.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+3adab6b Record passing Check for the operator-compatible-release rework
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+```
+
+**Findings from the previous review:**
 
 ```json
 [
   {
-    "family": "sync-retry-is-bounded",
-    "summary": "A sync that ends in 'moved' must compare again, but never loop without a bound. The rework returns rerun whenever the in-memory rev differs from the durable envelope's, and syncNow reruns with no limit.",
-    "counterexample": "A persist write fails without a stale window (quota or abort, as ac-12 injects), so the in-memory rev stays ahead of the stored envelope. buildFullBackupWithRev swallows the rejected storageSettled() and snapshots the durable rev. local.current() is false, so runSync returns MOVED: from the in-sync branch, or from push after publish has already uploaded blobs, a tree and a commit. applyOutcome sets rerunWanted, and the do/while loop in syncNow repeats at once and never stops. Every lap re-reads, base64-encodes and SHA-1s every attachment and calls GitHub, and the status stays 'Comparing again.', never an error. The githubSync comment 'It cannot spin' is false. syncEngine tests assert only that one run returns rerun; nothing tests that the loop ends."
-  },
-  {
-    "family": "rollback-route-after-storage-upgrade",
-    "summary": "At heavy tier, the rollback route must be stated truthfully and tested on a device that has run this build. The decision record must not claim the opposite.",
-    "counterexample": "The Dexie v3/v4 upgrade puts a version-18 envelope under the old kv table name (keyPath retiredKey), so the prior build 4c7f610 on the same origin would read data it treats as too new, with no recovery door, and its writes are refused (asserted in practice-session-inbound.browser.test.ts). That test restores the retained v17 backup only BEFORE the origin is upgraded, and never cold-loads 4c7f610 after the upgrade. DECISIONS.md still says 'an older build reads past it, so there is no schema bump' and 'Rollback is reinstalling the previous build… hydrates this build's persisted state… imports its full export'. Both contradict the v18 entry, io.ts validating lessonId, and the test's /newer version/ refusal. docs/product-spec.md's 'an older build can only restore a backup taken before the upgrade' no longer holds on an upgraded origin. The only route that might still work (export, clear site data, restore in the old build) is neither stated nor tested."
-  },
-  {
     "family": "operator-compatible-release",
-    "summary": "An outstanding operator request must keep a usable recovery path when the installed release stops answering its handshake. Today the two refusals point at each other.",
-    "counterexample": "A pending note exists, from a lost reply or a publication still unconfirmed. The installed pair's version then fails with a non-255 exit, for example after PC_REMOTE_NODE moves in a DSM Node update (exit 127), or when a release module changes. Resume and apply then refuse with 'not the one this Mac app was installed with… Install again or roll back', and the Swift app keeps the note. Install and rollback refuse while that note exists ('Finish the pending change in the installed app before switching releases'), so the only way out is deleting ~/Library/Application Support/PracticeCompass/setar-operator-pending.json by hand. The 30 November native rehearsal also records 'The first reinstall returned an error' without saying why or what it left switched."
+    "summary": "The pending-request recovery route through `setar-operator.sh install` is now coded, but nothing proves it. No portable test runs any pending-note branch of the shell, and the named native test is a procedure with no recorded run, yet the rework table says it exercises the installed shell over SSH.",
+    "counterexample": "tests/setar-operator.test.ts 'the Mac launcher' runs only check/no-release/no-publisher. The new refusals in install (sh:148-153: GUI lock held via lockf, note destination ≠ configured destination, missing installed release.json) and rollback's pending-note refusal (sh:218-219) all happen before any ssh call with $HOME overridable, and none is exercised. The AC8 addition only re-hashes .mjs modules in place. docs/nas-topology.md:499 'Named native test: a pending receipt survives a failed release handshake' lists steps with 'must' but no date, 'measured' or observed result, unlike every other rehearsal section. docs/practice-session-model.md:511 claims it 'exercises the installed shell, the receipt and the pair switch over SSH'. The same installer's earlier 'first reinstall returned an error' remains unexplained (nas-topology.md:495). At heavy tier the one recovery route for an outstanding request therefore rests on an unverified builder claim."
   }
 ]
 ```
@@ -599,85 +329,6 @@ Remove two rows, give both releases to the same row, start it, reorder the tail 
 Use committed evidence to identify the invariant and which consumers were fixed or checked clean.
 Follow references to earlier committed evidence when needed.
 Verify each prior finding's FAMILY across every consumer in the repository.
-Review the whole current patch, including behaviour outside those findings.
-
-## Files in this diff
-
-- AGENTS.md
-- DECISIONS.md
-- docs/nas-topology.md
-- docs/practice-session-model.md
-- docs/product-spec.md
-- docs/scheduling-evidence.md
-- docs/setar-archive.md
-- docs/setar-lesson-lifecycle.md
-- package-lock.json
-- scripts/scan-setar-classes.mjs
-- scripts/setar-archive-maintenance.mjs
-- scripts/setar-operator.mjs
-- scripts/setar-operator.sh
-- scripts/setar-operator.swift
-- src/components/ArchiveRefresh.tsx
-- src/components/Attachments.tsx
-- src/components/ItemForm.tsx
-- src/components/ItemMaterial.tsx
-- src/components/Layout.tsx
-- src/components/ReferenceEditor.tsx
-- src/components/SessionTime.tsx
-- src/components/direction.test.ts
-- src/components/ui.tsx
-- src/domain/courseSeed.test.ts
-- src/domain/io.ts
-- src/domain/itemFiles.test.ts
-- src/domain/itemFiles.ts
-- src/domain/lessonReconcile.ts
-- src/domain/migrations.ts
-- src/domain/plan.test.ts
-- src/domain/plan.ts
-- src/domain/practiceSessionModel.ts
-- src/domain/recordings.ts
-- src/domain/routines.ts
-- src/domain/scheduling.ts
-- src/domain/sourceReconcile.test.ts
-- src/domain/sourceReconcile.ts
-- src/domain/types.ts
-- src/pages/ActiveBlock.tsx
-- src/pages/CloseBlock.tsx
-- src/pages/ItemDetail.tsx
-- src/pages/Lessons.tsx
-- src/pages/RoutineRunner.tsx
-- src/pages/SessionPlan.tsx
-- src/pages/Settings.tsx
-- src/store/archiveIndex.test.ts
-- src/store/attachments.ts
-- src/store/backup.ts
-- src/store/githubSync.ts
-- src/store/idb.ts
-- src/store/sessionHelpers.ts
-- src/store/syncEngine.test.ts
-- src/store/syncEngine.ts
-- src/store/useStore.ts
-- tests/agent-context.test.ts
-- tests/fixtures/live-practice-expectations.json
-- tests/fixtures/practice-session-expectations.json
-- tests/fixtures/practice-session-v16.json
-- tests/live-practice-families.test.ts
-- tests/live-practice.browser.test.ts
-- tests/practice-information-inbound.browser.test.ts
-- tests/practice-information.browser.test.ts
-- tests/practice-session-families.test.ts
-- tests/practice-session-inbound.browser.test.ts
-- tests/practice-session.browser.test.ts
-- tests/practiceBrowser.ts
-- tests/repertoire-experience.browser.test.ts
-- tests/review-ownership.browser.test.ts
-- tests/setar-lifecycle.browser.test.ts
-- tests/setar-lifecycle.test.ts
-- tests/setar-operator.test.ts
-- tests/setar-practice.browser.test.ts
-- tests/setar-review-ui.browser.test.ts
-- tests/setarArchive.browser.test.ts
-- tests/snapshot-integrity.browser.test.ts
 
 ## Check against the contract
 
@@ -1028,10 +679,22 @@ End your reply with exactly `SAFE TO SEAL` or `DO NOT SEAL` on its own
 final line, and say why. That is a recommendation to the owner, who records
 the outcome — sealing is never the reviewer's to do.
 
-If your verdict is `DO NOT SEAL`, make the hand-off self-contained: save your findings as ONE JSON array to EXACTLY this reserved file — if you are a Claude Code session, this lane's own scope hook allows writing only this one path outside the lane, so it is also the only place you CAN write it (a reviewer on a different provider's own sandbox is not covered by this):
+If your verdict is `DO NOT SEAL`, your session is repository-read-only and cannot write the findings file itself — the owner does, from what you print. These are THREE separate copy actions, never one shell script: the JSON is DATA and must never be pasted at a normal shell prompt. Do not reconstruct or alter the path, the contract id or either command below — both commands come verbatim from Prismatica; you supply only the structured findings JSON, and it must parse as strict JSON before you present it here. End your reply with exactly these three steps, in this order, each its own fenced code block:
 
-`/var/folders/js/7jld3v1s7nq3fb8rnh6fl3h80000gn/T/prismatica-review-d8c8e126e0997c57-20261129-shape-a-practice-session-as-you-play-wit-bd19/findings.json`
+**1. Run this exact command** — one fenced `bash` code block containing only this command, on one logical line:
 
-with each entry shaped exactly `{ "family": "...", "summary": "...", "counterexample": "..." }`. Then report two things verbatim: the exact temporary file path, and the exact command, using this change's own contract id (shown above as **Contract**): `prismatica seal <id> --request-changes --findings <that path>`. The owner should never have to reconstruct that JSON from your prose by hand.
+```bash
+cat > '/var/folders/js/7jld3v1s7nq3fb8rnh6fl3h80000gn/T/prismatica-review-d8c8e126e0997c57-20261129-shape-a-practice-session-as-you-play-wit-bd19/findings.json'
+```
+
+**2. Paste this data, then press Ctrl-D** — one fenced `json` code block containing ONE valid, compact JSON array, with each entry shaped exactly `{ "family": "...", "summary": "...", "counterexample": "..." }`. Strict JSON only: no literal newline inside a quoted string — escape multi-line finding text — and keep the array on one logical line so no viewer's word-wrap can be mistaken for a real line break.
+
+**3. Run this exact command** — one fenced `bash` code block containing only this command, on one logical line:
+
+```bash
+prismatica seal '20261129-shape-a-practice-session-as-you-play-wit-bd19' --request-changes --findings '/var/folders/js/7jld3v1s7nq3fb8rnh6fl3h80000gn/T/prismatica-review-d8c8e126e0997c57-20261129-shape-a-practice-session-as-you-play-wit-bd19/findings.json'
+```
+
+You remain `--sandbox read-only` throughout: no `--add-dir`, no workspace-write, no heredoc, no shell interpolation, and no other findings transport. The findings file is `/var/folders/js/7jld3v1s7nq3fb8rnh6fl3h80000gn/T/prismatica-review-d8c8e126e0997c57-20261129-shape-a-practice-session-as-you-play-wit-bd19/findings.json`. Never put any of your findings inside either command: they are data the owner pastes, not shell text.
 
 Current policy: acceptance evidence is the exact NAMED test, never a whole test file. After a rejection, rework is judged by the invariant FAMILY a finding named, not by matching its exact wording. A Check already bound to the reviewed head is proof — it is not to be rerun wholesale. Use the stored rejection findings from the sealed review record, verbatim, rather than re-deriving them from memory. A finding names an invariant: sweep the repository for every instance of it and list each one found plus the consumers checked clean, in one round — not one counterexample at a time.
