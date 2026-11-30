@@ -42,14 +42,16 @@ truth:
       action: Adds a link to the class recording and to any scores — a NAS path or a
         full https link.
       shows: The links listed video-first, then PDFs and documents, each with its kind
-        icon and 'Stored on NAS'.
+        icon and 'Stored on NAS'. An item can also use one chosen class file. It
+        keeps its class identity through Combine and a published archive rename.
       changes: Only a reference (title, path, kind, notes) is stored — never the file
         itself.
       assumes: []
       evidence:
-        method: manual
-        at: 2026-11-01T19:45:56.444Z
-        commit: 1ee4bff22f6eff41f2b4c9ab31f485efe3cdc081
+        method: inferred
+        at: 2026-11-30T05:28:19.303Z
+        note: Refresh groups outstanding decisions by class. A musician can choose an
+          individual class file for an item and see its source.
     - actor: The musician
       action: Taps 'Open' on a link.
       shows: The file opens in a new tab, resolved against the NAS base URL from
@@ -94,18 +96,19 @@ truth:
         session-N-DD-MM-YYYY folder on the NAS; the scheduled job publishes the
         index; Refresh Setar archive asks whether that session is the class
         planned in Compass.
-      shows: "'Is this the class you planned in Compass?' with Link / Create
-        separately / Skip, and anything the archive could not read grouped by
-        the one action it needs (register, roster, rename, file type)."
+      shows: "'Is this the class you planned in Compass?' offers Link, Create
+        separately or Skip. Each class lists its outstanding decisions.
+        Technical details shows the file-level evidence."
       changes: "Link binds the session to the SAME lesson: its id, commitments,
         questions and notes stay; the archive’s files are composed onto it; it
         stays upcoming until its date. Repeating Refresh changes nothing."
       assumes:
         - The NAS job has published the session
       evidence:
-        method: manual
-        at: 2026-11-01T19:45:56.444Z
-        commit: 1ee4bff22f6eff41f2b4c9ab31f485efe3cdc081
+        method: inferred
+        at: 2026-11-30T05:28:19.303Z
+        note: Refresh groups outstanding decisions by class. A musician can choose an
+          individual class file for an item and see its source.
   endsWith: The class is on record once, with its archive material, its material
     is real practice items, and the work due before the next class is
     prioritised automatically.
@@ -195,10 +198,10 @@ mechanics:
       steps:
         - 7
 approval:
-  hash: 759ca1a121c29dc607e64028432fb88f0a92bc63fb3a6ac71e44e54896b0b86e
-  at: 2026-11-01T19:44:10.057Z
+  hash: 62da81df83b508502e614bd82e45187d75446d9bd367b5ec7bb83e0244c4b2fa
+  at: 2026-11-30T23:38:01.221Z
   by: owner
-  signature: fAlaqC1QrPcjMCvT0J8cG9AZprySIUkNo0LZxJnOcjgaA4GJIDcrcVyFPYv6JbaR58mEZy4G71a2tBFjPLELBg==
+  signature: I/9TwJOVY9HHPyHOExgLwJ4OXOy0OQjHgs3q7XDlJURD1tbkZ4Oj12h0P0U7ziicWKwjnBsk3Dp2pGh9zWOfAQ==
   publicKey: |
     -----BEGIN PUBLIC KEY-----
     MCowBQYDK2VwAyEAxxaiErDKWXw9qQrVISVCyYQrsfvEEbOKmcLKt92Rkro=
@@ -207,7 +210,7 @@ approval:
 
 # Log a class and its follow-up work
 
-_Works now · approved 2026-11-01T19:44:10.057Z by owner (signed)_
+_Works now · approved 2026-11-30T23:38:01.221Z by owner (signed)_
 
 ## Goal
 
@@ -232,7 +235,7 @@ The musician taps 'Add a class' on the Lessons screen for one instrument.
    - Changes: Notes save themselves after a short pause and whenever the musician leaves the class — never merely because the field loses focus; Done is optional. Words still unsaved when the page reloads are written to that class afterwards, and a class whose notes changed meanwhile keeps both texts.
 
 3. **The musician** Adds a link to the class recording and to any scores — a NAS path or a full https link.
-   - Shows: The links listed video-first, then PDFs and documents, each with its kind icon and 'Stored on NAS'.
+   - Shows: The links listed video-first, then PDFs and documents, each with its kind icon and 'Stored on NAS'. An item can also use one chosen class file. It keeps its class identity through Combine and a published archive rename.
    - Changes: Only a reference (title, path, kind, notes) is stored — never the file itself.
 
 4. **The musician** Taps 'Open' on a link.
@@ -249,7 +252,7 @@ The musician taps 'Add a class' on the Lessons screen for one instrument.
    - Changes: Small blobs are stored on the device and travel with backups and sync.
 
 7. **The musician** After the class, puts its recording and material in the ordinary session-N-DD-MM-YYYY folder on the NAS; the scheduled job publishes the index; Refresh Setar archive asks whether that session is the class planned in Compass.
-   - Shows: 'Is this the class you planned in Compass?' with Link / Create separately / Skip, and anything the archive could not read grouped by the one action it needs (register, roster, rename, file type).
+   - Shows: 'Is this the class you planned in Compass?' offers Link, Create separately or Skip. Each class lists its outstanding decisions. Technical details shows the file-level evidence.
    - Changes: Link binds the session to the SAME lesson: its id, commitments, questions and notes stay; the archive’s files are composed onto it; it stays upcoming until its date. Repeating Refresh changes nothing.
    - Only if: The NAS job has published the session
 
@@ -277,3 +280,4 @@ The class is on record once, with its archive material, its material is real pra
 - The musician
 - The teacher (indirectly)
 - The NAS
+

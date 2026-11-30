@@ -29,13 +29,15 @@ truth:
       action: Or chooses 'Add practice item' for the full one-step form.
       shows: "A kind-first form: what you are adding (gusheh / composed piece / piece
         / étude / passage / technique / theory or listening study), then only
-        that kind's identity fields, then 'Connect it (optional)', then the
-        first practice setup."
+        that kind's identity fields, then 'Connect it (optional)', then one
+        optional 'Practice preferences' entry (status, focus, priority, effort,
+        reminders) showing the defaults it will use."
       assumes: []
       evidence:
-        method: manual
-        at: 2026-11-01T19:45:00.315Z
-        commit: ef85279ecb02d1f77d7cf3444d1764010433e286
+        method: inferred
+        at: 2026-11-29T09:55:04.466Z
+        note: Restated by the builder of lane 20261129-…-bd19 from the code it changed;
+          only this step differs.
     - actor: The musician
       action: Fills in identity, and optionally connects a study source (creatable
         inline), a pathway stage, a lesson and a parent work — all at creation.
@@ -117,10 +119,10 @@ mechanics:
         - 2
         - 3
 approval:
-  hash: 42cd58fd38634a08a6c2d111247fee85e986e3336ed840b9582a88c16a8a679c
-  at: 2026-10-24T02:13:09.201Z
+  hash: 790a87c31151abd59006c47e8e2c584da21609be68437ed73f835ade0f33dcc6
+  at: 2026-11-30T23:38:01.205Z
   by: owner
-  signature: tZ2oNWZtpJInSXKPXV/RTfLzsLIXb88uH/JYVYjP4aEmTwC3QdCtGjPab4irWvIxHUC69dH4Q1rvsnA+b7mnAA==
+  signature: CAUvavJ0N1xu86ah1RQKjyDnoZ8HhmzBH1zcCGON9CFj7fBx0F48CL9PlChhnWY7b08pA6ijW4pMng47VPYeDA==
   publicKey: |
     -----BEGIN PUBLIC KEY-----
     MCowBQYDK2VwAyEAxxaiErDKWXw9qQrVISVCyYQrsfvEEbOKmcLKt92Rkro=
@@ -129,7 +131,7 @@ approval:
 
 # Add a practice item
 
-_Works now · approved 2026-10-24T02:13:09.201Z by owner (signed)_
+_Works now · approved 2026-11-30T23:38:01.205Z by owner (signed)_
 
 ## Goal
 
@@ -150,7 +152,7 @@ _nothing extra required_
    - Changes: A practice item exists, with the instrument taken from context (stage's pathway, lesson, or the current session instrument) and sensible defaults for everything else. From a lesson it is linked to that lesson at the same time.
 
 2. **The musician** Or chooses 'Add practice item' for the full one-step form.
-   - Shows: A kind-first form: what you are adding (gusheh / composed piece / piece / étude / passage / technique / theory or listening study), then only that kind's identity fields, then 'Connect it (optional)', then the first practice setup.
+   - Shows: A kind-first form: what you are adding (gusheh / composed piece / piece / étude / passage / technique / theory or listening study), then only that kind's identity fields, then 'Connect it (optional)', then one optional 'Practice preferences' entry (status, focus, priority, effort, reminders) showing the defaults it will use.
 
 3. **The musician** Fills in identity, and optionally connects a study source (creatable inline), a pathway stage, a lesson and a parent work — all at creation.
    - Shows: Persian instruments are asked for dastgāh, gusheh, form and composer. While typing in dastgāh, form or composer, up to eight matching terms appear below the box as buttons — found from Farsi, Latin, an alias or a transliteration — beside an ‘All’ list and a clear control; a tap, click or Enter stores the shared term and returns focus to the box. A partial match is never accepted on its own, and free text always wins.
@@ -178,3 +180,4 @@ The thing to practise exists and can be started immediately; details can be fill
 ## Involves
 
 - The musician
+

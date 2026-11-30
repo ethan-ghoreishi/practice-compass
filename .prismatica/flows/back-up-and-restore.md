@@ -44,16 +44,19 @@ truth:
         commit: 56755a11b1e9a30d9e427d5a0a924025a6737d84
     - actor: Practice Compass
       action: Decodes every attachment before touching anything.
-      shows: A corrupt file aborts the whole import with a clear message and nothing
-        changed.
-      changes: Only once everything decodes do the files get replaced in one
-        transaction, and only then the data — attachment records can never end
-        up pointing at missing files.
+      shows: A corrupt file, or one whose bytes contradict its record's size, aborts
+        the whole import with a clear message and nothing changed.
+      changes: Only once everything decodes, and practice and edits are checked again,
+        are the files AND the data installed together in one transaction — the
+        app changes only after it commits, so attachment records can never end
+        up pointing at missing or different files, and a refused or interrupted
+        install changes nothing.
       assumes: []
       evidence:
-        method: manual
-        at: 2026-11-01T19:44:36.538Z
-        commit: 56755a11b1e9a30d9e427d5a0a924025a6737d84
+        method: inferred
+        at: 2026-11-29T09:55:04.466Z
+        note: Restated by the builder of lane 20261129-…-bd19 from the code it changed;
+          only this step differs.
     - actor: Practice Compass
       action: Leaves existing files alone when the file has no attachments section at
         all.
@@ -78,6 +81,12 @@ truth:
     - name: Start over
       differs: "'Reset demo data' and 'Clear all data' both replace everything and
         both ask first."
+      status: works
+    - name: Incomplete copy
+      differs: When a file the data describes has no matching contents on this device,
+        the export still downloads but says INCOMPLETE and names it; a copy
+        archived before sync that lacks a file is kept but never offered as
+        restorable.
       status: works
   rules:
     - The NAS backup is the user's own independent copy — sync history is never
@@ -106,10 +115,10 @@ mechanics:
       steps:
         - 4
 approval:
-  hash: 0ec576d7c25b79efb580481021a0d46b3870781626f4bf4bcae0a10eaeca4e59
-  at: 2026-08-28T13:30:17.770Z
-  by: Ethan
-  signature: v9CYA6GLvA3Fs7UgXqxZynSZ26iXco+X7CqBAksat2I5IC/86hdAUoCX1j9ygHpO0zeZxgj6y9/a/r7hWHJ9AA==
+  hash: 00c769ffff0eeecb8dd05e4f4ca93c605100a24ecfa0bf53701e7e2ce017807f
+  at: 2026-11-30T23:38:01.184Z
+  by: owner
+  signature: bh+IGNCHlWcA88ZnVRYMk016K/IJDrKlns0c83gpYKhEZGz39LRryVi7BBdxDQY8rMdRex1YoZ2IIgUykmPRAg==
   publicKey: |
     -----BEGIN PUBLIC KEY-----
     MCowBQYDK2VwAyEAxxaiErDKWXw9qQrVISVCyYQrsfvEEbOKmcLKt92Rkro=
@@ -118,7 +127,7 @@ approval:
 
 # Back up and restore everything
 
-_Works now · approved 2026-08-28T13:30:17.770Z by Ethan (signed)_
+_Works now · approved 2026-11-30T23:38:01.184Z by owner (signed)_
 
 ## Goal
 
@@ -145,8 +154,8 @@ _nothing extra required_
    - Shows: A confirmation naming the device the backup came from — and an explicit warning if the backup is older than what is on this device.
 
 4. **Practice Compass** Decodes every attachment before touching anything.
-   - Shows: A corrupt file aborts the whole import with a clear message and nothing changed.
-   - Changes: Only once everything decodes do the files get replaced in one transaction, and only then the data — attachment records can never end up pointing at missing files.
+   - Shows: A corrupt file, or one whose bytes contradict its record's size, aborts the whole import with a clear message and nothing changed.
+   - Changes: Only once everything decodes, and practice and edits are checked again, are the files AND the data installed together in one transaction — the app changes only after it commits, so attachment records can never end up pointing at missing or different files, and a refused or interrupted install changes nothing.
 
 5. **Practice Compass** Leaves existing files alone when the file has no attachments section at all.
    - Changes: A state-only export is never mistaken for 'zero attachments' and never wipes the device's files.
@@ -160,6 +169,7 @@ There is an independent full copy of everything, and restoring it is a single, c
 - **Older backup** — Importing a backup older than the local data requires confirming a spelled-out warning that shows both dates. _(Works now)_
 - **Legacy backups** — Older exports import unchanged; legacy attachment records are normalised to the current shape on the way in. _(Works now)_
 - **Start over** — 'Reset demo data' and 'Clear all data' both replace everything and both ask first. _(Works now)_
+- **Incomplete copy** — When a file the data describes has no matching contents on this device, the export still downloads but says INCOMPLETE and names it; a copy archived before sync that lacks a file is kept but never offered as restorable. _(Works now)_
 
 ## Rules
 
@@ -171,3 +181,4 @@ There is an independent full copy of everything, and restoring it is a single, c
 
 - The musician
 - The NAS or other storage
+

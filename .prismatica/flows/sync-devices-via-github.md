@@ -52,25 +52,30 @@ truth:
     - actor: Practice Compass
       action: Archives the current copy on this device before applying an incoming
         snapshot.
+      shows: Settings offers Restore it when the archived records and files can be
+        restored together. An incomplete copy identifies its problem.
       changes: Local data is replaced only after everything has been fetched and
         validated.
       assumes: []
       evidence:
-        method: manual
-        at: 2026-11-01T19:48:18.109Z
-        commit: a8bbae210e29b6c4faa043e03b7d3831805b6566
+        method: inferred
+        at: 2026-11-30T05:28:19.304Z
+        note: The restore offer depends on the actual saved state and matching file
+          bytes. A changed comparison requires another decision.
     - actor: The musician
       action: Chooses a side when both copies changed.
       shows: A two-button choice; which side is newer is shown only as a hint, never
-        applied automatically.
+        applied automatically. A choice applies to the copies shown. If either
+        copy or their agreed base moves, compare again.
       changes: Keeping this device pushes with the GitHub copy as the parent commit,
         so it stays in history; taking the GitHub copy archives this device's
         copy both in the app and on an archive branch first.
       assumes: []
       evidence:
-        method: manual
-        at: 2026-11-01T19:48:18.109Z
-        commit: a8bbae210e29b6c4faa043e03b7d3831805b6566
+        method: inferred
+        at: 2026-11-30T05:28:19.304Z
+        note: The restore offer depends on the actual saved state and matching file
+          bytes. A changed comparison requires another decision.
     - actor: Practice Compass
       action: Syncs again on its own when the app opens, 30 quiet seconds after
         changes, and when the device comes back online.
@@ -84,8 +89,8 @@ truth:
     explicit, and no copy was ever destroyed.
   variations:
     - name: Restore the archived copy
-      differs: The pre-sync archive kept on the device can be restored from Settings
-        after an unwanted pull.
+      differs: Settings offers to restore a complete saved copy. An incomplete archive
+        describes the problem and keeps the current copy.
       status: works
     - name: Legacy remote
       differs: An older state.json + files/ remote still pulls losslessly; the next
@@ -138,10 +143,10 @@ mechanics:
       steps:
         - 2
 approval:
-  hash: 1daeee8d1caa83a783184683bf72e73009118fe586b674a184f098d351510b5d
-  at: 2026-08-28T13:30:18.104Z
-  by: Ethan
-  signature: o5PmNSQu5bvxj36Xu6g5/v8lMeuTf9irDMTiJs3LzAEbLnyhkmc87M3J5dxmt2OG1yRA+v3CTjOae6j/DdqtDQ==
+  hash: 54a7d2c8f67c789516c87a5f2ade20add1e1dd2dbab6f6bf6b1e61dd43f3d0fa
+  at: 2026-11-30T23:38:01.250Z
+  by: owner
+  signature: OLNxMK81xzHjCPlpxGcpOF1I8r6V0N2mgefBohGVzuXoOAS5lO4h/rckW5PnKCYWYqa9k/h87WjK3YNzr6otBg==
   publicKey: |
     -----BEGIN PUBLIC KEY-----
     MCowBQYDK2VwAyEAxxaiErDKWXw9qQrVISVCyYQrsfvEEbOKmcLKt92Rkro=
@@ -150,7 +155,7 @@ approval:
 
 # Keep the MacBook and iPhone in step
 
-_Works now · approved 2026-08-28T13:30:18.104Z by Ethan (signed)_
+_Works now · approved 2026-11-30T23:38:01.250Z by owner (signed)_
 
 ## Goal
 
@@ -180,10 +185,11 @@ In Settings → Sync the musician enters a private GitHub repo they own and a fi
    - Only if: The device is online and the token is valid for that repo
 
 4. **Practice Compass** Archives the current copy on this device before applying an incoming snapshot.
+   - Shows: Settings offers Restore it when the archived records and files can be restored together. An incomplete copy identifies its problem.
    - Changes: Local data is replaced only after everything has been fetched and validated.
 
 5. **The musician** Chooses a side when both copies changed.
-   - Shows: A two-button choice; which side is newer is shown only as a hint, never applied automatically.
+   - Shows: A two-button choice; which side is newer is shown only as a hint, never applied automatically. A choice applies to the copies shown. If either copy or their agreed base moves, compare again.
    - Changes: Keeping this device pushes with the GitHub copy as the parent commit, so it stays in history; taking the GitHub copy archives this device's copy both in the app and on an archive branch first.
 
 6. **Practice Compass** Syncs again on its own when the app opens, 30 quiet seconds after changes, and when the device comes back online.
@@ -195,7 +201,7 @@ Both devices hold the same practice data, every replacement was explicit, and no
 
 ## Variations
 
-- **Restore the archived copy** — The pre-sync archive kept on the device can be restored from Settings after an unwanted pull. _(Works now)_
+- **Restore the archived copy** — Settings offers to restore a complete saved copy. An incomplete archive describes the problem and keeps the current copy. _(Works now)_
 - **Legacy remote** — An older state.json + files/ remote still pulls losslessly; the next push migrates the format, keeping the old snapshot in git history. _(Works now)_
 - **Sync off** — Without sync the app is fully usable offline and data moves by manual export and import. _(Works now)_
 
@@ -211,3 +217,4 @@ Both devices hold the same practice data, every replacement was explicit, and no
 - The musician
 - The user's own GitHub repo
 - Two devices
+

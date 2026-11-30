@@ -42,31 +42,36 @@ truth:
       shows: A move carries the whole segment — item, minutes, role, reason — and
         nothing else changes. A removal leaves every other segment's minutes as
         they were and shows the freed minutes as unused, offering 'Spread over
-        the rest' or 'Give to one…' — each entry only up to its own ceiling, a
-        cancelled choice changing nothing, leaving them needing no tap;
-        Regenerate or a new length reallocates. A swap keeps the slot's minutes
-        and offers only material whose floor fits it — the next class's work
-        too, even in a one-row plan.
+        the rest' or 'Give to one…'. Spread respects the automatic ceilings.
+        Give to one adds the chosen minutes to that row, including a warm-up or
+        cool-down, a cancelled choice changing nothing, leaving them needing no
+        tap; Regenerate or a new length reallocates. A swap keeps the slot's
+        minutes and offers only material whose floor fits it — the next class's
+        work too, even in a one-row plan.
       changes: Only a local copy of the plan — nothing is saved yet.
       assumes: []
       evidence:
-        method: manual
-        at: 2026-11-01T19:48:03.914Z
-        commit: 1e1365e0899aa993d5be6c8777103ec551cf8be1
+        method: inferred
+        at: 2026-11-30T05:28:19.302Z
+        note: Giving freed time to one row can exceed its automatic cap. Upcoming rows
+          can move during practice and credit waits for the block save.
     - actor: The musician
       action: Taps 'Start plan' — or, when class work is left out, 'Start without N
         class items', a choice bound to exactly that coverage.
       shows: "The runner: the whole list in the musician's order, the current segment
         highlighted, with time left, unused and recorded shown separately. Start
         refuses visibly when the day, the data or the class coverage moved since
-        the preview, and never starts a class item below its useful minutes."
+        the preview, and never starts a class item below its useful minutes.
+        Upcoming rows can move while practising. The open row keeps its identity
+        and its clock."
       changes: The running plan is held in app state (never in the database, never
         synced), and the chosen length is remembered for this instrument.
       assumes: []
       evidence:
-        method: manual
-        at: 2026-11-01T19:48:03.914Z
-        commit: 1e1365e0899aa993d5be6c8777103ec551cf8be1
+        method: inferred
+        at: 2026-11-30T05:28:19.302Z
+        note: Giving freed time to one row can exceed its automatic cap. Upcoming rows
+          can move during practice and credit waits for the block save.
     - actor: The musician
       action: Taps 'Start' on the current segment.
       shows: The ordinary active-block screen, with the segment's minutes as the
@@ -84,31 +89,34 @@ truth:
       action: Finishes and saves the block as usual.
       shows: Back on the plan, that segment reads 'done' with the minutes actually
         recorded, and the pointer moves to the next one; overtime is recorded as
-        practised and charged to no other segment.
+        practised and charged to no other segment. A failed save keeps the close
+        inputs and offers a retry before the plan shows credit.
       changes: The block, item stats and review schedule update exactly as in an
         unplanned block.
       assumes: []
       evidence:
-        method: manual
-        at: 2026-11-01T19:48:03.914Z
-        commit: 1e1365e0899aa993d5be6c8777103ec551cf8be1
+        method: inferred
+        at: 2026-11-30T05:28:19.302Z
+        note: Giving freed time to one row can exceed its automatic cap. Upcoming rows
+          can move during practice and credit waits for the block save.
     - actor: The musician
       action: Skips any segment not yet started, skips the running one with 'Skip this
         one — save nothing', or ends the plan at any time; Finish (then Save,
         with or without a result) is how a shortened segment keeps what was
         practised.
-      shows: "'Session complete' once the last segment is passed — saying so plainly
-        when nothing was practised."
+      shows: Session complete separates measured session time from recorded blocks and
+        identifies incomplete timing evidence.
       changes: A skipped segment logs nothing at all, even after time passed in it,
         and lengthens nothing else; ending the plan discards it and leaves every
         logged block untouched.
       assumes: []
       evidence:
-        method: manual
-        at: 2026-11-01T19:48:03.914Z
-        commit: 1e1365e0899aa993d5be6c8777103ec551cf8be1
-  endsWith: The available time was spent on real, logged practice in a sensible
-    order — and the plan itself leaves no trace in the data.
+        method: inferred
+        at: 2026-11-30T05:28:19.302Z
+        note: Giving freed time to one row can exceed its automatic cap. Upcoming rows
+          can move during practice and credit waits for the block save.
+  endsWith: The plan leaves the saved practice blocks, with measured time and
+    recorded minutes shown separately.
   variations:
     - name: Nothing to plan
       differs: With no items for the instrument the plan is empty and says so rather
@@ -181,10 +189,10 @@ mechanics:
         - 3
         - 4
 approval:
-  hash: 1326a0f62c7e2ad0500829785c62b363e743d83d051eec907b995a5c1f5a4ff2
-  at: 2026-10-29T21:05:17.751Z
+  hash: 8fa43cb2b70e5ef3d9839c767ffe8f03018dc836c4ae216753cc1f9b8b4b24ec
+  at: 2026-11-30T23:38:01.237Z
   by: owner
-  signature: fuPGhhxihGuZv73x3a/UqO/pKzbSsFcrA+zxMZ0COxfTIaImcdPhGwOQzPCjmH/BOg258Q8pE51NDAJdzShsCA==
+  signature: nVlF3smiZHBsMp/PEH2VONnbfRLZP4wkoxZCiv8vasZ10SK784hSaEUztYT0UZlZHEp8nhskuejdED020rhjBg==
   publicKey: |
     -----BEGIN PUBLIC KEY-----
     MCowBQYDK2VwAyEAxxaiErDKWXw9qQrVISVCyYQrsfvEEbOKmcLKt92Rkro=
@@ -193,7 +201,7 @@ approval:
 
 # Run a time-budgeted session
 
-_Works now · approved 2026-10-29T21:05:17.751Z by owner (signed)_
+_Works now · approved 2026-11-30T23:38:01.237Z by owner (signed)_
 
 ## Goal
 
@@ -213,11 +221,11 @@ _nothing extra required_
    - Shows: The plan preview: each segment with its minutes, bucket, item and a one-sentence reason. The total equals the chosen budget unless every segment that may take minutes is at its 25-minute ceiling; the warm-up and cool-down never exceed their shares or take leftover minutes. A class-coverage card says how much of the next class's work is in, names anything left out and why (does not fit, or removed or swapped by the musician), offers the length that holds it all ('Use N min', never past 120), and lists resting class work as resting.
 
 2. **The musician** Reorders (Move earlier / Move later, by keyboard or touch), swaps, removes or regenerates segments until the shape looks right.
-   - Shows: A move carries the whole segment — item, minutes, role, reason — and nothing else changes. A removal leaves every other segment's minutes as they were and shows the freed minutes as unused, offering 'Spread over the rest' or 'Give to one…' — each entry only up to its own ceiling, a cancelled choice changing nothing, leaving them needing no tap; Regenerate or a new length reallocates. A swap keeps the slot's minutes and offers only material whose floor fits it — the next class's work too, even in a one-row plan.
+   - Shows: A move carries the whole segment — item, minutes, role, reason — and nothing else changes. A removal leaves every other segment's minutes as they were and shows the freed minutes as unused, offering 'Spread over the rest' or 'Give to one…'. Spread respects the automatic ceilings. Give to one adds the chosen minutes to that row, including a warm-up or cool-down, a cancelled choice changing nothing, leaving them needing no tap; Regenerate or a new length reallocates. A swap keeps the slot's minutes and offers only material whose floor fits it — the next class's work too, even in a one-row plan.
    - Changes: Only a local copy of the plan — nothing is saved yet.
 
 3. **The musician** Taps 'Start plan' — or, when class work is left out, 'Start without N class items', a choice bound to exactly that coverage.
-   - Shows: The runner: the whole list in the musician's order, the current segment highlighted, with time left, unused and recorded shown separately. Start refuses visibly when the day, the data or the class coverage moved since the preview, and never starts a class item below its useful minutes.
+   - Shows: The runner: the whole list in the musician's order, the current segment highlighted, with time left, unused and recorded shown separately. Start refuses visibly when the day, the data or the class coverage moved since the preview, and never starts a class item below its useful minutes. Upcoming rows can move while practising. The open row keeps its identity and its clock.
    - Changes: The running plan is held in app state (never in the database, never synced), and the chosen length is remembered for this instrument.
 
 4. **The musician** Taps 'Start' on the current segment.
@@ -225,16 +233,16 @@ _nothing extra required_
    - Changes: A real practice block opens for that segment's item.
 
 5. **The musician** Finishes and saves the block as usual.
-   - Shows: Back on the plan, that segment reads 'done' with the minutes actually recorded, and the pointer moves to the next one; overtime is recorded as practised and charged to no other segment.
+   - Shows: Back on the plan, that segment reads 'done' with the minutes actually recorded, and the pointer moves to the next one; overtime is recorded as practised and charged to no other segment. A failed save keeps the close inputs and offers a retry before the plan shows credit.
    - Changes: The block, item stats and review schedule update exactly as in an unplanned block.
 
 6. **The musician** Skips any segment not yet started, skips the running one with 'Skip this one — save nothing', or ends the plan at any time; Finish (then Save, with or without a result) is how a shortened segment keeps what was practised.
-   - Shows: 'Session complete' once the last segment is passed — saying so plainly when nothing was practised.
+   - Shows: Session complete separates measured session time from recorded blocks and identifies incomplete timing evidence.
    - Changes: A skipped segment logs nothing at all, even after time passed in it, and lengthens nothing else; ending the plan discards it and leaves every logged block untouched.
 
 ## Ends with
 
-The available time was spent on real, logged practice in a sensible order — and the plan itself leaves no trace in the data.
+The plan leaves the saved practice blocks, with measured time and recorded minutes shown separately.
 
 ## Variations
 
@@ -253,3 +261,4 @@ The available time was spent on real, logged practice in a sensible order — an
 - The musician
 - The plan builder
 - The recommendation engine
+
