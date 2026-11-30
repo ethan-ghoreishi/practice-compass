@@ -533,3 +533,40 @@ The Check also exposed a distinction in the class-file family. Choosing a class 
 - a record naming another release, a path, a gone bundle or a foreign bundle, each refused with nothing changed.
 
 Run against the 7902aa0 launcher, it fails at the first rollback, which activates the never-installed candidate. The native run over SSH is in `docs/nas-topology.md`.
+
+### Rework of `operator-compatible-release` sealed on 30 November (22:08)
+
+Rollback must restore the immediately preceding Mac bundle and its NAS release,
+or leave the live bundle, kept bundle and shared configuration untouched.
+
+`8b0c6a1` bound the correct kept slot and NAS directory. The named test extended
+in `e0e1384` covered a mismatched directory and a successful config-dependent
+rollback. It left the kept Mac payload intact and exercised the config rewrite
+only when the rename succeeded. The extended test failed against that launcher
+when a changed kept launcher was successfully installed with the original NAS
+folder and module digests still in place.
+
+- `install` records the eligible predecessor's Mac fingerprint in the same
+  record that the atomic swap already carried. `rollback` verifies it after the
+  NAS checks and refuses linked and self-referential slots. Old two-line
+  records cannot prove the Mac payload, so rollback refuses them.
+- The config-dependent branch can use an already matching shared setting.
+  Both paths through rollback leave the config file untouched. The named test
+  observes a mismatch refusal, then a real immutable-bundle swap failure with
+  the correct setting. It compares the live and kept trees and config bytes
+  after each attempt and verifies the legacy launcher reads its release after
+  the successful swap.
+- The NAS handshake is a separate check. The named test changes a module in
+  the exact recorded release folder while leaving the Mac bundle intact, and
+  observes a refusal with both Mac trees and config unchanged.
+- The compiled `--switch-app` still owns the single atomic rename. Pending
+  note gates, shelf relabels and the distinct archive `rollback-change`
+  operation keep their existing evidence. The current package's `rollback`
+  is the supported entry after restoring a pre-record app. The new native
+  evidence in `docs/nas-topology.md` runs it beside a NAS-valid decoy.
+
+The Mac Check runs “a release rollback restores only the pair the live app
+replaced” in `tests/setar-operator.test.ts`. Its local transport substitute
+runs the real four NAS modules. AC8's named archive-decision test still covers
+the maintenance writer and publication recovery. The native run covers the
+actual Mac bundle and host-verified SSH connection.

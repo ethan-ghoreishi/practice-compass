@@ -127,8 +127,9 @@ Lane `20261129-shape-a-practice-session-as-you-play-wit-bd19` (issue #64).
   writer's journal (filed / unconfirmed → retry only / confirmed at digest).
 - **Rolling back the web app requires a separate browser profile** and a full
   pre-upgrade backup. The previous build refuses an upgraded origin. Follow
-  the v18 route in `docs/product-spec.md`. The Mac operator keeps each replaced
-  app and its NAS release for `setar-operator.sh rollback`.
+  the v18 route in `docs/product-spec.md`. The current Mac operator package
+  restores a predecessor only when its recorded app fingerprint and NAS release
+  still match. Rollback leaves the shared configuration unchanged.
 
 ## Setar maintenance stops and asks rather than recover on a guess (2026-10-31)
 

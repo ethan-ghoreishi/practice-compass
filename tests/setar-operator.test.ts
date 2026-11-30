@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { promisify } from 'node:util';
@@ -539,17 +539,32 @@ describe('the Mac launcher', () => {
     const releaseOf = (bundle: string) => readFileSync(join(resources(bundle), 'release-dir'), 'utf8').trim();
     const tree = (dir: string) =>
       readdirSync(dir, { recursive: true, withFileTypes: true })
-        .filter((e) => e.isFile())
-        .map((e) => `${relative(dir, join(e.parentPath, e.name))} ${sha(readFileSync(join(e.parentPath, e.name)))}`)
+        .map((e) => {
+          const path = join(e.parentPath, e.name);
+          const payload = e.isFile() ? sha(readFileSync(path)) : e.isSymbolicLink() ? readlinkSync(path) : '';
+          return [relative(dir, path), lstatSync(path).mode, payload];
+        })
         .sort();
-    const shelf = () => Object.fromEntries(readdirSync(apps).filter((n) => n.endsWith('.app')).map((n) => [n, tree(join(apps, n))]));
+    const shelf = () => Object.fromEntries(readdirSync(apps, { withFileTypes: true }).filter((e) => e.name.endsWith('.app')).map((e) => {
+      const path = join(apps, e.name);
+      return [e.name, e.isSymbolicLink() ? readlinkSync(path) : tree(path)];
+    }));
     const named = (prefix: string) => readdirSync(apps).filter((n) => n.startsWith(prefix));
+    const snapshot = () => [shelf(), readFileSync(conf)];
+    const rollbackRefused = async (error: string) => {
+      const before = snapshot();
+      expect(await sh('rollback', '20261204-090000')).toEqual({ refused: true, error });
+      expect(snapshot()).toEqual(before);
+    };
     try {
       // A: the first install, so nothing before it; then given an OLDER launcher (no --switch-app), which reads
       // its release from the configuration.
       expect(await sh('install', '20261201-090000')).toMatchObject({ installed: live });
       const rA = releaseOf(live);
-      writeFileSync(join(resources(live), 'setar-operator.sh'), '#!/bin/sh\n# an older launcher: its release is the configuration\'s PC_REMOTE_DIR\n');
+      const wrongConf = readFileSync(conf, 'utf8');
+      const alignedConf = wrongConf.replace(`PC_REMOTE_DIR=${join(releases, 'none')}\n`, `PC_REMOTE_DIR=${rA}\n`);
+      writeFileSync(conf, alignedConf);
+      writeFileSync(join(resources(live), 'setar-operator.sh'), '#!/bin/sh\nsed -n "s/^PC_REMOTE_DIR=//p" "$PC_OPERATOR_CONF"\n');
       const treeA = tree(live);
       // B replaces A. The real swap leaves A whole, byte for byte, at its kept path.
       expect(await sh('install', '20261202-090000')).toMatchObject({ installed: live });
@@ -574,41 +589,89 @@ describe('the Mac launcher', () => {
       const version = (rel: string) => run(process.execPath, [join(rel, 'setar-operator.mjs'), 'version'], { encoding: 'utf8' }).then((r) => r.stdout);
       expect(new Set(await Promise.all([rA, rB, rC, rD].map(version))).size).toBe(1);
 
+      // A valid bundle identifier and an identical NAS answer cannot authenticate a changed Mac payload.
+      const prior = join(apps, keptB);
+      const launcher = join(resources(prior), 'setar-operator.sh');
+      const original = readFileSync(launcher);
+      const macRefusal = 'The kept Mac app no longer matches the one the installed app replaced; nothing was changed.';
+      writeFileSync(launcher, Buffer.concat([original, Buffer.from('\n# changed after install\n')]));
+      await rollbackRefused(macRefusal);
+      writeFileSync(launcher, original);
+      renameSync(launcher, join(base, 'kept-launcher'));
+      await rollbackRefused(macRefusal);
+      symlinkSync(join(base, 'kept-launcher'), launcher);
+      await rollbackRefused(macRefusal);
+      rmSync(launcher);
+      renameSync(join(base, 'kept-launcher'), launcher);
+      chmodSync(launcher, 0o700);
+      await rollbackRefused(macRefusal);
+      chmodSync(launcher, 0o755);
+
+      const saved = join(base, 'held-bundle');
+      for (const [slot, error] of [
+        [prior, 'The kept app is linked; nothing was changed.'],
+        [live, 'The installed app is linked; nothing was changed.'],
+      ]) {
+        renameSync(slot, saved);
+        symlinkSync(saved, slot);
+        await rollbackRefused(error);
+        rmSync(slot);
+        renameSync(saved, slot);
+      }
+      const liveRecord = join(resources(live), 'replaced');
+      const recordB = readFileSync(liveRecord, 'utf8');
+      const [, , digestB] = recordB.trimEnd().split('\n');
+      writeFileSync(liveRecord, `Setar classes.app\n${rC}\n${digestB}\n`);
+      await rollbackRefused("The installed app's record of the pair it replaced is not readable; nothing was changed.");
+      writeFileSync(liveRecord, `${keptB}\n${rB}\n`);
+      await rollbackRefused(macRefusal);
+      writeFileSync(liveRecord, recordB);
+
+      // Sibling: credible Mac bytes cannot make up for a changed module in the exact NAS folder.
+      const remoteModule = join(rB, 'setar-operator.mjs');
+      const moduleBytes = readFileSync(remoteModule);
+      writeFileSync(remoteModule, Buffer.concat([moduleBytes, Buffer.from('\n// changed after install\n')]));
+      await rollbackRefused("The kept app's NAS release no longer answers as recorded; nothing was changed.");
+      writeFileSync(remoteModule, moduleBytes);
+
       // Rollback 1 follows C's record to B: never the newest name (D), never the newest time (A).
       expect(await sh('rollback', '20261204-090000')).toEqual({ restored: live, release: rB });
       expect(tree(live)).toEqual(treeB);
+      expect(readFileSync(conf, 'utf8')).toBe(alignedConf);
       // C, just replaced, is then put back under a newer kept name still, as a failed relabel or an interrupted
       // rollback leaves it.
       const [rolledBack] = named('Setar classes (rolled back ');
       expect(releaseOf(join(apps, rolledBack))).toBe(rC);
       renameSync(join(apps, rolledBack), join(apps, 'Setar classes (kept 99991231-235959-2).app'));
-      // Rollback 2 follows B's record further back to A, never forward to C; A's older launcher gets its
-      // release through the configuration.
+      // A's older launcher needs the shared setting. A refusal with a different setting and a real
+      // rename failure with the right setting both preserve the live and kept trees and config bytes.
+      await run('chflags', ['uchg', live]);
+      writeFileSync(conf, wrongConf);
+      await rollbackRefused('The kept app needs a different shared NAS release setting; nothing was changed.');
+      writeFileSync(conf, alignedConf);
+      await rollbackRefused('The installed app could not be switched. Its previous release is still active.');
+      await run('chflags', ['nouchg', live]);
+      // Rollback 2 follows B's record further back to A, with the release setting already aligned.
       expect(await sh('rollback', '20261205-090000')).toEqual({ restored: live, release: rA });
       expect(tree(live)).toEqual(treeA);
-      expect(readFileSync(conf, 'utf8')).toContain(`PC_REMOTE_DIR=${rA}\n`);
-      // Rollback 3: A records nothing before it, so nothing moves, beside kept apps for C and D the NAS would accept.
-      const before = [shelf(), readFileSync(conf, 'utf8')];
+      expect(readFileSync(conf, 'utf8')).toBe(alignedConf);
+      const legacy = await run(join(resources(live), 'setar-operator.sh'), { env: { ...process.env, PC_OPERATOR_CONF: conf } });
+      expect(legacy.stdout.trim()).toBe(rA);
+      // The supported installer entry still refuses beside C and D, even after restoring a pre-record launcher.
       expect(named('Setar classes (kept ').map((n) => releaseOf(join(apps, n))).sort()).toEqual([rC, rD].sort());
-      expect(await sh('rollback', '20261206-090000')).toEqual({
-        refused: true,
-        error: 'The installed app records no pair it replaced (it was the first, or installed before this record existed), so there is nothing to put back; nothing was changed.',
-      });
-      expect([shelf(), readFileSync(conf, 'utf8')]).toEqual(before);
+      await rollbackRefused('The installed app records no pair it replaced (it was the first, or installed before this record existed), so there is nothing to put back; nothing was changed.');
       // A record still has to hold: the kept bundle it names must be there, be this action and record the release
       // folder written beside its name. Each refusal changes nothing.
-      mkdirSync(join(apps, 'Something else.app', 'Contents'), { recursive: true });
+      mkdirSync(join(apps, 'Setar classes (kept foreign).app', 'Contents'), { recursive: true });
       const record = join(resources(live), 'replaced');
       for (const [text, error] of [
-        [`Setar classes (kept 99991231-235959-1).app\n${rA}\n`, 'The kept app is not the pair the installed app replaced; nothing was changed.'],
+        [`Setar classes (kept 99991231-235959-1).app\n${rA}\n${digestB}\n`, 'The kept app is not the pair the installed app replaced; nothing was changed.'],
         [`../Applications/Setar classes (kept 99991231-235959-1).app\n${rD}\n`, "The installed app's record of the pair it replaced is not readable; nothing was changed."],
         [`Setar classes (kept 20261130-052709-42826).app\n${rA}\n`, 'The pair the installed app replaced is no longer where it was kept; nothing was changed.'],
-        [`Something else.app\n${rA}\n`, 'The kept copy is not this action; nothing was changed.'],
+        [`Setar classes (kept foreign).app\n${rA}\n`, 'The kept copy is not this action; nothing was changed.'],
       ]) {
         writeFileSync(record, text);
-        const unchanged = [shelf(), readFileSync(conf, 'utf8')];
-        expect(await sh('rollback', '20261207-090000')).toEqual({ refused: true, error });
-        expect([shelf(), readFileSync(conf, 'utf8')]).toEqual(unchanged);
+        await rollbackRefused(error);
       }
     } finally {
       await run('chflags', ['-R', 'nouchg', base]).catch(() => undefined);

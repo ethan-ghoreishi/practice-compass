@@ -33,7 +33,7 @@
 # Private configuration (owner-controlled, never committed), one KEY=value per line:
 #   ~/Library/Application Support/PracticeCompass/setar-operator.conf
 #   PC_NAS_HOST  PC_NAS_ACCOUNT  PC_KEYCHAIN_ACCOUNT  PC_REMOTE_NODE  PC_REMOTE_DIR  PC_ARCHIVE_ROOT  PC_STATE_DIR
-#   PC_REMOTE_RELEASES (the owner-only NAS folder that holds one folder per release; install sets PC_REMOTE_DIR inside it)
+#   PC_REMOTE_RELEASES (the owner-only NAS folder that holds one folder per release; each app pins its own folder)
 #   PC_REMOTE_PUBLISH (the publish command, e.g. the one-command sudo rule — required by install and every change:
 #     a release folder holds only the four modules, never a runner of its own)
 set -eu
@@ -59,6 +59,7 @@ load_conf() {
   for k in $KEYS; do
     eval "[ -n \"\${$k:-}\" ]" || refuse "The operator configuration lacks $k."
   done
+  configured_release=$PC_REMOTE_DIR
   if [ -f "$(dirname "$SELF")/release-dir" ]; then
     PC_REMOTE_DIR=$(cat "$(dirname "$SELF")/release-dir") || refuse "The installed release could not be read."
   fi
@@ -86,15 +87,29 @@ nas() {
 # The operator command for release folder $1.
 operator() { printf '%s %s --root %s --state %s' "$(q "$PC_REMOTE_NODE")" "$(q "$1/setar-operator.mjs")" "$(q "$PC_ARCHIVE_ROOT")" "$(q "$PC_STATE_DIR")"; }
 
-# Rewrite ONE key of the private configuration in place; every other line is kept.
-set_conf() {
-  tmp="$CONF.tmp.$$"
-  { grep -v "^$1=" "$CONF" || true; printf '%s=%s\n' "$1" "$2"; } > "$tmp"
-  chmod 600 "$tmp"
-  mv -f "$tmp" "$CONF"
-}
-
 ours() { [ "$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$1/Contents/Info.plist" 2>/dev/null)" = local.practice-compass.setar-classes ]; }
+plain_bundle() (
+  [ -d "$1" ] && [ ! -L "$1" ] || exit 1
+  special=$(/usr/bin/find "$1" ! -type d \( ! -type f -o -links +1 \) -print -quit) || exit 1
+  [ -z "$special" ]
+)
+bundle_digest() (
+  plain_bundle "$1" && cd "$1" || exit 1
+  for executable in 'Contents/MacOS/Setar classes' Contents/Resources/setar-operator.sh; do
+    [ -f "$executable" ] && [ -x "$executable" ] || exit 1
+  done
+  [ -s Contents/Resources/release.json ] || exit 1
+  # Relative paths, modes and bytes survive the swap. Timestamps and the bundle's shelf name can change.
+  manifest=$(LC_ALL=C /usr/sbin/mtree -c -n -k type,mode,sha256digest) || exit 1
+  digest=$(printf '%s\n' "$manifest" | /usr/bin/shasum -a 256) || exit 1
+  printf '%s\n' "${digest%% *}"
+)
+bundle_uses_release() {
+  # Recognise the shipped binding assignment by its full line, including in pre-record installers.
+  [ "$configured_release" = "$2" ] ||
+    grep -Fqx '    PC_REMOTE_DIR=$(cat "$(dirname "$SELF")/release-dir") || refuse "The installed release could not be read."' \
+      "$1/Contents/Resources/setar-operator.sh"
+}
 apps="$HOME/Applications"; app="$apps/Setar classes.app"
 note="$HOME/Library/Application Support/PracticeCompass/setar-operator-pending.json"
 lock_app() {
@@ -148,6 +163,7 @@ case "$cmd" in
     # A release folder holds only the four modules: without its publisher a change could be filed but never published.
     [ -n "${PC_REMOTE_PUBLISH:-}" ] || refuse "The operator configuration lacks PC_REMOTE_PUBLISH, the command that publishes the archive index; nothing was installed."
     lock_app
+    [ ! -L "$apps" ] && [ ! -L "$app" ] || refuse "The installed app is linked; nothing was changed."
     if [ -e "$note" ]; then
       target=$(/usr/bin/plutil -extract destination raw -o - "$note" 2>/dev/null) && [ "$target" = "$destination" ] ||
         refuse "Restore the pending change's original archive connection and use its matching installer. The recovery note was kept."
@@ -206,11 +222,14 @@ case "$cmd" in
 PLIST
     # Stage at the future rollback path. A failed swap leaves the live app and its binding intact.
     kept="$apps/Setar classes (kept $stamp-$$).app"
-    [ ! -e "$kept" ] || refuse "The rollback path already exists. Try the install again."
+    [ ! -e "$kept" ] && [ ! -L "$kept" ] || refuse "The rollback path already exists. Try the install again."
     candidate="$work/Setar classes.app"
     if [ -d "$app" ]; then
       # What this candidate replaces travels inside it, so the swap that makes it live is the one commit of that history.
-      { printf '%s\n' "${kept##*/}"; cat "$app/Contents/Resources/release-dir" 2>/dev/null || :; } > "$candidate/Contents/Resources/replaced"
+      if digest=$(bundle_digest "$app") && prev=$(cat "$app/Contents/Resources/release-dir" 2>/dev/null) &&
+        [ -n "$prev" ] && bundle_uses_release "$app" "$prev"; then
+        printf '%s\n' "${kept##*/}" "$prev" "$digest" > "$candidate/Contents/Resources/replaced"
+      fi
       mv "$candidate" "$kept"
       candidate="$kept"
     fi
@@ -226,15 +245,25 @@ PLIST
     lock_app
     [ ! -e "$note" ] || refuse "A change is pending. Repair the installed pair with its matching installer and reopen Setar classes before rolling back."
     stamp=$(date +%Y%m%d-%H%M%S)
+    [ ! -L "$apps" ] && [ ! -L "$app" ] || refuse "The installed app is linked; nothing was changed."
     if [ -d "$app" ]; then ours "$app" || refuse "Something else is installed as Setar classes.app; it was left as it is."; fi
     # Only the installed app's own record names the pair it replaced; a bundle's name, time or NAS answer never does.
     record="$app/Contents/Resources/replaced"
     [ -f "$record" ] || refuse "The installed app records no pair it replaced (it was the first, or installed before this record existed), so there is nothing to put back; nothing was changed."
-    name=$(sed -n 1p "$record"); was=$(sed -n 2p "$record")
-    case "$name" in ''|*/*) refuse "The installed app's record of the pair it replaced is not readable; nothing was changed." ;; esac
+    plain_bundle "$app" || refuse "The installed app is linked or unreadable; nothing was changed."
+    name=$(sed -n 1p "$record"); was=$(sed -n 2p "$record"); digest=$(sed -n 3p "$record")
+    case "$name" in
+      */*) name='' ;;
+      'Setar classes (kept '*').app') ;;
+      *) name='' ;;
+    esac
+    [ -n "$name" ] || refuse "The installed app's record of the pair it replaced is not readable; nothing was changed."
     kept="$apps/$name"
+    [ ! -L "$kept" ] || refuse "The kept app is linked; nothing was changed."
     [ -d "$kept" ] || refuse "The pair the installed app replaced is no longer where it was kept; nothing was changed."
     ours "$kept" || refuse "The kept copy is not this action; nothing was changed."
+    mismatch='The kept Mac app no longer matches the one the installed app replaced; nothing was changed.'
+    [ -n "$digest" ] && plain_bundle "$kept" || refuse "$mismatch"
     # The kept app names its own NAS release; it must be the one replaced, and still answer exactly as recorded, before anything switches.
     prev=$(cat "$kept/Contents/Resources/release-dir" 2>/dev/null) || prev=''
     [ -n "$prev" ] || refuse "The kept app records no NAS release, so app and NAS cannot be put back together; nothing was changed."
@@ -244,11 +273,10 @@ PLIST
     [ "$rc" = 0 ] && [ "$have" = "$(cat "$kept/Contents/Resources/release.json")" ] || refuse "The kept app's NAS release no longer answers as recorded; nothing was changed."
     ready=$(nas "PC_MAINT_PUBLISH=$(q "$PC_REMOTE_PUBLISH") $(operator "$prev") preflight" </dev/null) || :
     case "$ready" in *'"ready":true'*) ;; *) refuse "The kept release cannot use this archive and publisher. The current pair is still active." ;; esac
-    # Older launchers read the external release setting. A new launcher uses its embedded binding.
-    if ! grep -q -- '--switch-app' "$kept/Contents/Resources/setar-operator.sh"; then
-      grep -q -- '--switch-app' "$app/Contents/Resources/setar-operator.sh" || refuse "Use the installed release to roll back its own pair."
-      set_conf PC_REMOTE_DIR "$prev"
-    fi
+    actual=$(bundle_digest "$kept") && [ "$actual" = "$digest" ] || refuse "$mismatch"
+    # A launcher from before embedded bindings can use only an already matching shared setting.
+    bundle_uses_release "$kept" "$prev" ||
+      refuse "The kept app needs a different shared NAS release setting; nothing was changed."
     switcher="$app/Contents/MacOS/Setar classes"
     "$switcher" --switch-app "$kept" "$app" || refuse "The installed app could not be switched. Its previous release is still active."
     # A label only: the restored app's own record already names the pair before it, so the next rollback goes further back.

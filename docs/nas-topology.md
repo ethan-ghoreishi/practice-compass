@@ -387,23 +387,28 @@ its release folder from that bundle. The replaced app
 is kept whole; every release folder stays. Before EVERY change (apply, retry,
 resume, rollback-change) the launcher asks the configured release for its
 `version` and sends nothing unless it is exactly the recorded one.
-`setar-operator.sh rollback` restores the pair the INSTALLED app replaced, and
-nothing else. Before the swap, `install` writes into the candidate
-(`Contents/Resources/replaced`) the kept path the current app will move to and
-that app's release folder. The one atomic swap that makes the candidate live
-therefore also makes that record true. A swap that never happens leaves the
-live app and its own record as they were. Rollback reads only the live app's
-record. It refuses when there is no record: a first install, or an app installed
-by an earlier launcher (before `8b0c6a1`), including the owner's walkthrough app
-installed at 05:32 on 2026‑11‑30. It also refuses when the kept bundle is gone,
-is not this action, or records another release folder. Only then does it ask that release to answer as
-recorded. The restored app's own record names the pair before it, so a second
-rollback goes further back and never forward. Bundle names (`(kept …)`,
-`(rolled back …)`, `(not installed …)`), their times, the clock and matching
-NAS digests decide nothing, so failed or interrupted relabels cannot mislead
-rollback. Run rollback from the current launcher: an older installed launcher
-still picks the newest kept name. A
-state folder other than the established one is refused for every journal
+Run `sh scripts/setar-operator.sh rollback` from the current reviewed package,
+including after restoring an older app. `install` puts the predecessor record in
+the candidate bundle at `Contents/Resources/replaced`. It records the kept name,
+the pinned NAS release folder and a SHA-256 fingerprint of the Mac bundle's
+relative paths, modes and file contents. The same atomic swap makes the candidate
+and its record live.
+
+Rollback follows that record and requires both the recorded Mac payload and the
+recorded NAS module digests. It also checks that the NAS release can use the
+archive and publisher. A missing fingerprint, a linked or changed bundle, or an
+unavailable release causes refusal. This includes two-line predecessor records
+from previous installers. A first install and an app installed before `8b0c6a1`
+have no predecessor record. The supported command refuses in either case, even
+with other `(kept …)` bundles available. A restored app can support a further
+rollback when its own record is complete.
+
+The private configuration stays byte-for-byte as it was through either outcome.
+A predecessor that reads the shared `PC_REMOTE_DIR` is eligible only when that
+setting already names its recorded release. The version of the command shipped
+inside older apps may still select by filename. Keep using the current package.
+
+A state folder other than the established one is refused for every journal
 command, so an empty one can never read as "nothing filed" beside a pending
 change. A lost reply to a change is reported as unknown; the next launch
 inspects that request first (`resume`) and does only what is left.
@@ -568,3 +573,28 @@ Portable proof: "a pending recovery note survives every refused release switch b
 **The owner's real home** was read only. Its live app (installed 05:32) has no `replaced` record, so this launcher's `rollback` there refuses. Neither `(kept 20261130-052709-42826)`, the never-installed bundle, nor any older kept bundle can be reached. Rollback becomes available after the next owner-approved `install`.
 
 **Not repeated:** the clock reversal, an older-launcher predecessor and an undone relabel after a rollback. The named test covers them with the same swap, and the SSH hop does not change which bundle is chosen.
+
+#### Native rollback verification after binding the Mac payload
+
+On 30 November 2026, 22:24–22:27 UTC, the builder ran launcher
+`614cea8f12d3` from this lane in a temporary Mac home. Its unmodified
+SSH command used strict host-key checking and the existing Keychain login.
+The existing authenticated socket was used to stage and independently check
+`pc-operator-rehearsal-20261129/rollback-payload-6BOE2E5y`. The stage,
+state and release directories were owned by the operator, mode 700, with
+Linux permissions and no Synology ACL. The archive was a synthetic copy.
+The substitute publisher was checked by preflight and was never invoked.
+
+| Step | Observed |
+| --- | --- |
+| Install pre-record A from `7902aa0`, then install B from this rework | A was `20261130-222408-dgfXFw6k`, B was `20261130-222547-ld5mPg4U`. Their NAS `version` responses matched (`2b6998778de4`). B's installed launcher reached its release over SSH. A's kept tree matched its original paths, modes and bytes. |
+| Change A's kept launcher, leaving its identifier and release files intact | A brief connection failure refused without a switch. On resuming with the same pair, rollback refused the changed Mac payload. Both trees and the config matched the pre-attempt snapshot (`f3c7472fb94c`). |
+| Restore A's launcher bytes, then make live B immutable with `chflags uchg` | The real rename failed. Both trees and config matched the pre-attempt snapshot (`dacd5ffa7430`). |
+| Clear the flag and roll back | A was restored. The independently measured live tree matched A before the upgrade (`fded85848716`), and A's installed launcher reached its recorded NAS release over SSH. The shared config hash stayed `5ee51d778e60` for the entire run. |
+| Put B at a newer `(kept …)` path and invoke rollback from the current package again | The supported entry refused because restored A had no predecessor record. The full shelf matched before and after (`a3a8438510d6`). |
+
+This run exercised the genuine pre-record launcher with an embedded NAS binding.
+The named Mac test covers the config-dependent predecessor and linked paths.
+The earlier production read-only hand-off and pending-publication rehearsals
+remain the evidence for those boundaries. All writes in this run were confined
+to the disposable Mac home and NAS stage.
