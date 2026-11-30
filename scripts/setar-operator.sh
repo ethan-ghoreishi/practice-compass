@@ -57,6 +57,12 @@ load_conf() {
   for k in $KEYS; do
     eval "[ -n \"\${$k:-}\" ]" || refuse "The operator configuration lacks $k."
   done
+  if [ -f "$(dirname "$SELF")/release-dir" ]; then
+    PC_REMOTE_DIR=$(cat "$(dirname "$SELF")/release-dir") || refuse "The installed release could not be read."
+  fi
+  destination=$(printf '%s\0' "$PC_NAS_HOST" "$PC_NAS_ACCOUNT" "$PC_ARCHIVE_ROOT" "$PC_STATE_DIR" | /usr/bin/shasum -a 256 | cut -d' ' -f1)
+  [ -z "$expected_destination" ] || [ "$destination" = "$expected_destination" ] || refuse "The archive connection changed. Restore the connection used for this change."
+
 }
 
 # Single-quote one value for the remote shell.
@@ -91,7 +97,9 @@ apps="$HOME/Applications"; app="$apps/Setar classes.app"
 MODULES='setar-operator.mjs setar-archive-maintenance.mjs scan-setar-classes.mjs publish-setar-index.mjs'
 
 cmd="${1:-}"
+expected_destination="${2:-}"
 case "$cmd" in
+  destination) load_conf; printf '{"destination":"%s"}\n' "$destination" ;;
   outstanding|preview|status|version)
     load_conf
     remote="$(operator "$PC_REMOTE_DIR") $cmd"
@@ -128,6 +136,7 @@ case "$cmd" in
     [ -n "${PC_REMOTE_RELEASES:-}" ] || refuse "The operator configuration lacks PC_REMOTE_RELEASES, the owner-only NAS folder for releases; nothing was installed."
     # A release folder holds only the four modules: without its publisher a change could be filed but never published.
     [ -n "${PC_REMOTE_PUBLISH:-}" ] || refuse "The operator configuration lacks PC_REMOTE_PUBLISH, the command that publishes the archive index; nothing was installed."
+    [ ! -e "$HOME/Library/Application Support/PracticeCompass/setar-operator-pending.json" ] || refuse "Finish the pending change in the installed app before switching releases."
     here=$(cd "$(dirname "$SELF")" && pwd)
     stamp=$(date +%Y%m%d-%H%M%S)
     if [ -d "$app" ]; then ours "$app" || refuse "Something else is installed as Setar classes.app; it was left as it is."; fi
@@ -147,14 +156,15 @@ case "$cmd" in
     #    or if this one holds no journal of the archive and nobody said it is new).
     # Only a folder holding this archive's journal — or, said explicitly with PC_NEW_STATE=1, a new one.
     newstate=''; [ "${PC_NEW_STATE:-}" = 1 ] && newstate='PC_OPERATOR_NEW_STATE=1 '
-    established=$(nas "$newstate$(operator "$rel") establish" </dev/null) || :
+    established=$(nas "PC_MAINT_PUBLISH=$(q "$PC_REMOTE_PUBLISH") $newstate$(operator "$rel") establish" </dev/null) || :
     case "$established" in *'"established"'*) ;; *) refuse "The NAS would not establish the configured private state folder for this archive; nothing was switched. $(why "$established")" ;; esac
     # 2b. ITS PUBLISHER, checked from the new release exactly as a change will use it (a policy check, never a run).
     # Its answer is kept even when it refuses: the NAS says why.
     ready=$(nas "PC_MAINT_PUBLISH=$(q "$PC_REMOTE_PUBLISH") $(operator "$rel") preflight" </dev/null) || :
     case "$ready" in *'"ready":true'*) ;; *) refuse "The new NAS release cannot use the configured publisher, so no change could be published; nothing was switched. $(why "$ready")" ;; esac
     # 3. THE MAC APP, recording the release it belongs to.
-    work=$(mktemp -d)
+    mkdir -p "$apps"
+    work=$(mktemp -d "$apps/.setar-build.XXXXXXXX")
     mkdir -p "$work/Setar classes.app/Contents/MacOS" "$work/Setar classes.app/Contents/Resources"
     /usr/bin/swiftc -O -o "$work/Setar classes.app/Contents/MacOS/Setar classes" "$here/setar-operator.swift"
     cp "$here/setar-operator.sh" "$work/Setar classes.app/Contents/Resources/setar-operator.sh"
@@ -174,15 +184,20 @@ case "$cmd" in
   <key>LSMinimumSystemVersion</key><string>13.0</string>
 </dict></plist>
 PLIST
-    # 4. SWITCH both together: the app replaced (the old one kept, whole), the configuration naming the new release.
-    mkdir -p "$apps"
-    if [ -d "$app" ]; then mv -n "$app" "$apps/Setar classes (kept $stamp).app"; fi
-    mv -n "$work/Setar classes.app" "$app"
-    set_conf PC_REMOTE_DIR "$rel"
+    # Stage at the future rollback path. A failed swap leaves the live app and its binding intact.
+    kept="$apps/Setar classes (kept $stamp-$$).app"
+    [ ! -e "$kept" ] || refuse "The rollback path already exists. Try the install again."
+    candidate="$work/Setar classes.app"
+    if [ -d "$app" ]; then
+      mv "$candidate" "$kept"
+      candidate="$kept"
+    fi
+    "$candidate/Contents/MacOS/Setar classes" --switch-app "$candidate" "$app" || refuse "The installed app could not be switched. Its previous release is still active."
     printf '{"installed":"%s","release":"%s"}\n' "$app" "$rel"
     ;;
   rollback)
     load_conf
+    [ ! -e "$HOME/Library/Application Support/PracticeCompass/setar-operator-pending.json" ] || refuse "Finish the pending change in the installed app before switching releases."
     stamp=$(date +%Y%m%d-%H%M%S)
     kept=$(ls -d "$apps"/"Setar classes (kept "*").app" 2>/dev/null | sort | tail -n 1)
     [ -n "$kept" ] || refuse "There is no kept Setar classes app to put back."
@@ -194,9 +209,15 @@ PLIST
     rc=0; have=$(nas "$(operator "$prev") version" </dev/null) || rc=$?
     [ "$rc" != 255 ] || refuse "The NAS could not be reached, or it refused this Mac's login. Nothing was changed."
     [ "$rc" = 0 ] && [ "$have" = "$(cat "$kept/Contents/Resources/release.json")" ] || refuse "The kept app's NAS release no longer answers as recorded; nothing was changed."
-    if [ -d "$app" ]; then mv -n "$app" "$apps/Setar classes (rolled back $stamp).app"; fi
-    mv -n "$kept" "$app"
-    set_conf PC_REMOTE_DIR "$prev"
+    ready=$(nas "PC_MAINT_PUBLISH=$(q "$PC_REMOTE_PUBLISH") $(operator "$prev") preflight" </dev/null) || :
+    case "$ready" in *'"ready":true'*) ;; *) refuse "The kept release cannot use this archive and publisher. The current pair is still active." ;; esac
+    # Older launchers read the external release setting. A new launcher uses its embedded binding.
+    if ! grep -q -- '--switch-app' "$kept/Contents/Resources/setar-operator.sh"; then
+      grep -q -- '--switch-app' "$app/Contents/Resources/setar-operator.sh" || refuse "Use the installed release to roll back its own pair."
+      set_conf PC_REMOTE_DIR "$prev"
+    fi
+    switcher="$app/Contents/MacOS/Setar classes"
+    "$switcher" --switch-app "$kept" "$app" || refuse "The installed app could not be switched. Its previous release is still active."
     printf '{"restored":"%s","release":"%s"}\n' "$app" "$prev"
     ;;
   *) refuse "Use outstanding, preview, status, version, apply, retry, resume, rollback-change, check, install or rollback." ;;

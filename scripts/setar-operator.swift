@@ -21,6 +21,7 @@ import Foundation
 
 let resources = Bundle.main.resourceURL!.appendingPathComponent("setar-operator.sh").path
 let support = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/PracticeCompass")
+var destination = ""
 let pendingFile = support.appendingPathComponent("setar-operator-pending.json")
 
 /// Run one operator command with `input` as JSON on stdin; the JSON it prints.
@@ -29,7 +30,7 @@ let pendingFile = support.appendingPathComponent("setar-operator-pending.json")
 func op(_ command: String, _ input: [String: Any]? = nil, mutating: Bool = false) -> [String: Any] {
   let p = Process()
   p.executableURL = URL(fileURLWithPath: "/bin/sh")
-  p.arguments = [resources, command]
+  p.arguments = [resources, command, destination]
   let inPipe = Pipe(), outPipe = Pipe()
   p.standardInput = inPipe
   p.standardOutput = outPipe
@@ -80,15 +81,27 @@ func publicationLine(_ p: [String: Any]?) -> String {
 
 // --- the one request whose answer may not have come back --------------------
 
-func notePending(_ request: [String: Any]) {
-  try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
-  if let data = try? JSONSerialization.data(withJSONObject: request) { try? data.write(to: pendingFile, options: .atomic) }
+func notePending(_ request: [String: Any]) throws {
+  let fm = FileManager.default
+  try fm.createDirectory(at: support, withIntermediateDirectories: true)
+  let tmp = support.appendingPathComponent(UUID().uuidString)
+  try JSONSerialization.data(withJSONObject: request).write(to: tmp, options: .withoutOverwriting)
+  defer { try? fm.removeItem(at: tmp) }
+  let handle = try FileHandle(forWritingTo: tmp)
+  try handle.synchronize()
+  try handle.close()
+  // Exclusive publication: another running copy may already own the note.
+  try fm.linkItem(at: tmp, to: pendingFile)
 }
-func pending() -> [String: Any]? {
-  guard let data = try? Data(contentsOf: pendingFile) else { return nil }
-  return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+func pending() throws -> [String: Any]? {
+  do {
+    let data = try Data(contentsOf: pendingFile)
+    guard let note = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+          note["requestId"] is String, note["previewId"] is String else { throw CocoaError(.fileReadCorruptFile) }
+    return note
+  } catch let error as CocoaError where error.code == .fileReadNoSuchFile { return nil }
 }
-func clearPending() { try? FileManager.default.removeItem(at: pendingFile) }
+func clearPending() throws { try FileManager.default.removeItem(at: pendingFile) }
 
 /// What one answer led to: the next question is asked only after a DEFINITE one.
 enum Outcome { case applied, cancelled, failed, unknown }
@@ -96,7 +109,8 @@ enum Outcome { case applied, cancelled, failed, unknown }
 /// Put an interrupted change back, on Confirm — the writer's own rollback.
 func offerRollback(_ status: [String: Any]) {
   guard ask("An earlier change did not finish", "Nothing new can be applied until it is put back. Putting it back restores the files and declarations exactly as they were before it.", ["Put it back", "Not now"]) == 0 else { return }
-  let r = op("rollback-change", mutating: true)
+  guard let journal = status["journal"] as? String else { return }
+  let r = op("rollback-change", ["journal": journal], mutating: true)
   if !failed(r) { ask("Setar classes", "Put back. \(publicationLine(r["publication"] as? [String: Any]))", ["OK"]) }
 }
 
@@ -104,7 +118,7 @@ func offerRollback(_ status: [String: Any]) {
 /// is in flight at a time: an earlier one whose answer never came is inspected
 /// on the next launch, and its note is never overwritten.
 func confirmAndApply(_ decision: [String: Any]) -> Outcome {
-  if pending() != nil {
+  if FileManager.default.fileExists(atPath: pendingFile.path) {
     ask("An earlier change is still unanswered", "Open Setar classes again: it looks on the NAS first and does only what is left. Nothing was sent.", ["OK"])
     return .unknown
   }
@@ -115,12 +129,18 @@ func confirmAndApply(_ decision: [String: Any]) -> Outcome {
   if let roster = preview["roster"] as? [String] { text += "\n\nThe class roster will be: \(roster.isEmpty ? "(none named)" : roster.joined(separator: ", "))" }
   guard ask("Confirm this change?", text, ["Confirm", "Cancel"]) == 0 else { return .cancelled }
   let request: [String: Any] = ["decision": decision, "previewId": id, "requestId": UUID().uuidString]
-  notePending(request)
+  do { try notePending(["previewId": id, "requestId": request["requestId"]!, "destination": destination]) }
+  catch { ask("Change not sent", "This Mac could not keep the recovery note. Check the PracticeCompass support folder and reopen Setar classes.", ["OK"]); return .failed }
   let out = op("apply", request, mutating: true)
   // A lost reply keeps the note — the next launch inspects THAT request — and ends this visit.
   if out["unknown"] as? Bool == true { _ = failed(out); return .unknown }
-  clearPending()
-  if failed(out) { return .failed }
+  if failed(out) { return .unknown }
+  guard out["journalId"] as? String == id || out["status"] as? String == "unchanged" else { return .unknown }
+  if (out["publication"] as? [String: Any])?["state"] as? String == "filed-unconfirmed" {
+    ask("Publication pending", publicationLine(out["publication"] as? [String: Any]), ["OK"])
+    return .unknown
+  }
+  do { try clearPending() } catch { ask("Recovery note kept", error.localizedDescription, ["OK"]); return .unknown }
   ask("Done", publicationLine(out["publication"] as? [String: Any]), ["OK"])
   return .applied
 }
@@ -163,10 +183,12 @@ func questions(_ open: [String: Any]) -> [Question] {
       out.append(Question(id: "new:\(n):\(key)") {
         let choice = ask("Class \(n): “\(key)”", "No registered piece has this name. The file\(files.count == 1 ? "" : "s"):\n\(files.joined(separator: "\n"))\n\nWhat is it?", ["A new piece", "A misspelling of a piece…", "Leave it for now"])
         if choice == 0 {
-          let taught = NSButton(checkboxWithTitle: "Class \(n) taught this piece", target: nil, action: nil)
-          guard ask("Register “\(key)”", "It is registered exactly as the files spell it. Say separately whether class \(n) taught it — registering alone changes no roster.", ["Continue", "Cancel"], accessory: taught) == 0 else { return .cancelled }
           var d: [String: Any] = ["kind": "new-piece", "piece": key, "inClass": n]
-          if taught.state == .on { d["taughtInClass"] = n }
+          if !(c["unnamedDemos"] as? [[String: Any]] ?? []).isEmpty {
+            let taught = NSButton(checkboxWithTitle: "Class \(n) taught this piece", target: nil, action: nil)
+            guard ask("Register “\(key)”", "An unnamed demonstration stays with its class unless you choose to add the piece to the roster.", ["Continue", "Cancel"], accessory: taught) == 0 else { return .cancelled }
+            if taught.state == .on { d["taughtInClass"] = n }
+          }
           return confirmAndApply(d)
         }
         guard choice == 1 else { return .cancelled }
@@ -174,20 +196,13 @@ func questions(_ open: [String: Any]) -> [Question] {
         guard ask("Which piece did the file\(files.count == 1 ? "" : "s") mean?", "Each file is renamed to name it — its role, part number and type kept, its bytes untouched. Each rename is shown and confirmed on its own.", ["Continue", "Cancel"], accessory: menu) == 0,
           let to = menu.titleOfSelectedItem
         else { return .cancelled }
-        var any = Outcome.cancelled
-        for file in files {
-          switch confirmAndApply(["kind": "correction", "file": file, "to": to]) {
-          case .applied: any = .applied
-          case .unknown: return .unknown
-          case .failed: return any == .applied ? .applied : .failed
-          case .cancelled: break
-          }
-        }
-        return any
+        guard let file = files.first else { return .cancelled }
+        // Each correction changes the outstanding list. Read it again before another choice.
+        return confirmAndApply(["kind": "correction", "file": file, "to": to])
       })
     }
     // A registered piece the class's files show but its roster does not list.
-    for gap in c["rosterGaps"] as? [[String: Any]] ?? [] {
+    for gap in c["rosterGaps"] as? [[String: Any]] ?? [] where !(c["unnamedDemos"] as? [[String: Any]] ?? []).isEmpty {
       let piece = gap["piece"] as? String ?? ""
       let files = (gap["files"] as? [String] ?? []).joined(separator: "\n")
       out.append(Question(id: "gap:\(n):\(piece)") {
@@ -223,7 +238,8 @@ func lastChangeSettled() -> Bool {
     return false
   case "filed-unconfirmed":
     if ask("A change is waiting to be published", publicationLine(status), ["Finish publishing", "Not now"]) == 0 {
-      let r = op("retry", mutating: true)
+      guard let journal = status["journal"] as? String else { return false }
+      let r = op("retry", ["journal": journal], mutating: true)
       if failed(r) { return false }
       ask("Setar classes", publicationLine(r["publication"] as? [String: Any]), ["OK"])
       return (r["publication"] as? [String: Any])?["state"] as? String == "confirmed"
@@ -233,17 +249,30 @@ func lastChangeSettled() -> Bool {
   }
 }
 
-func run() {
+func run() throws {
+  try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+  let fd = Darwin.open(support.appendingPathComponent("setar-operator.lock").path, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
+  guard fd >= 0 else { throw CocoaError(.fileWriteNoPermission) }
+  defer { Darwin.close(fd) }
+  guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { ask("Setar classes is already open", "Finish the change in the other window.", ["OK"]); return }
+  let identity = op("destination")
+  guard !failed(identity), let target = identity["destination"] as? String else { return }
+  destination = target
   // 1. A change whose answer never came back: inspect it before anything else.
   //    Only an answer ABOUT that request settles it — a refused handshake or a
   //    lost reply inspected nothing, so the note stays for the next launch.
-  if let request = pending() {
+  if let request = try pending() {
+    guard request["destination"] as? String == destination else {
+      ask("Recovery needs its original archive", "Restore the connection used for the pending change. For a note from the previous version, use its kept app to finish recovery.", ["OK"])
+      return
+    }
     let r = op("resume", ["requestId": request["requestId"] ?? "", "previewId": request["previewId"] ?? ""], mutating: true)
     guard let resumed = r["resumed"] as? String else {
       if !failed(r) { ask("Setar classes", "The NAS did not say what became of your last change. Nothing was changed; open Setar classes again to look once more.", ["OK"]) }
       return
     }
-    clearPending()
+    if resumed == "still-unconfirmed" { ask("Publication pending", publicationLine(r["publication"] as? [String: Any]), ["OK"]); return }
+    if resumed != "interrupted" { try clearPending() }
     switch resumed {
     case "not-applied": ask("Your last change was not made", "The NAS has no record of it, so nothing was changed. You can decide it again now.", ["OK"])
     case "interrupted": offerRollback(r); return
@@ -278,6 +307,14 @@ func run() {
   }
 }
 
+// An app and its pinned release change as one filesystem operation. The
+// previous bundle survives at the candidate's old path after a swap.
+if CommandLine.arguments.count == 4 && CommandLine.arguments[1] == "--switch-app" {
+  let src = CommandLine.arguments[2], dst = CommandLine.arguments[3]
+  let flags = FileManager.default.fileExists(atPath: dst) ? RENAME_SWAP : RENAME_EXCL
+  exit(renamex_np(src, dst, UInt32(flags)) == 0 ? 0 : 1)
+}
+
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
-run()
+do { try run() } catch { ask("Recovery note needs attention", error.localizedDescription, ["OK"]) }

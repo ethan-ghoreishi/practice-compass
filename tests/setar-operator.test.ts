@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
-import { applyDecision, outstanding, previewDecision, requestStatus, resumeRequest, retryPublication } from '../scripts/setar-operator.mjs';
+import { applyDecision, outstanding, previewDecision, publisherReady, requestStatus, resumeRequest, retryPublication } from '../scripts/setar-operator.mjs';
 import { copyFileSync } from 'node:fs';
 import { applyMaintenance, planMaintenance, PublishFailed } from '../scripts/setar-archive-maintenance.mjs';
 import { formatAssetStem, parseAssetStem, scanToIndex } from '../scripts/scan-setar-classes.mjs';
@@ -34,7 +34,7 @@ function scratch() {
   const root = join(base, 'setar-classes');
   const state = join(base, 'private-state');
   mkdirSync(root);
-  mkdirSync(state);
+  mkdirSync(state, { mode: 0o700 });
   writeFileSync(join(root, 'PIECES.csv'), SOURCE.registryBefore);
   writeFileSync(join(root, 'RENAME-LOG.csv'), SOURCE.renameLogBefore);
   for (const [path, size] of Object.entries(SOURCE.filesBefore)) {
@@ -124,6 +124,7 @@ describe('the Setar operator', () => {
     const again = await applyDecision({ root, state, decision: { kind: 'new-piece', piece: NEW_PIECE, taughtInClass: 41 }, previewId: taught.id, requestId: 'req-1', publish: git.publish });
     expect([again.duplicate, again.status, declarations(root).pieces, git.calls.length]).toEqual([true, 'published', pieces1, 1]);
 
+    await expect(applyDecision({ root, state, decision: { kind: 'leave' }, previewId: 'another-preview', requestId: 'req-1', publish: git.publish })).rejects.toThrow(/another preview/);
     // STALE: a preview made before another change refuses, changing nothing.
     const correction = { kind: 'correction', file: MISNAMED, to: EBADI };
     const stalePreview = previewDecision(root, correction);
@@ -240,6 +241,13 @@ describe('the Setar operator', () => {
       (e: { stdout: string }) => JSON.parse(e.stdout),
     );
     expect(viaMissing).toMatchObject({ refused: true, error: 'The configured publisher names /nonexistent/run-setar-index.sh, which is not on this NAS. Nothing was changed.' });
+    for (const command of ['pc-no-such-publisher-20261130', state, `/bin/sh ${state}`]) {
+      expect(() => publisherReady({ PC_MAINT_PUBLISH: command })).toThrow(/cannot be run/);
+    }
+    expect(publisherReady({ PC_MAINT_PUBLISH: 'sh' })).toEqual({ publisher: 'present' });
+    for (const extra of ['root', 'state', 'publish', 'decision']) {
+      expect(await cli('resume', JSON.stringify({ requestId: 'req-2', previewId: fresh.id, [extra]: 'another' }))).toMatchObject({ refused: true });
+    }
     const release = mkdtempSync(join(tmpdir(), 'setar-operator-release-'));
     for (const f of ['setar-operator.mjs', 'setar-archive-maintenance.mjs', 'scan-setar-classes.mjs', 'publish-setar-index.mjs']) copyFileSync(join(process.cwd(), 'scripts', f), join(release, f));
     const releaseRun = (cmd: string, input = '') => {
@@ -267,6 +275,10 @@ describe('the Setar operator', () => {
     const byHand = { kind: 'roster', session: 41, pieces: [NEW_PIECE, EBADI] };
     git.mode.next = 'refuse';
     expect((await applyMaintenance({ root, state, action: byHand, previewId: planMaintenance(root, byHand).id, publish: git.publish })).status).toBe('publish-failed');
+    for (const command of ['rollback', 'retry']) {
+      const refused = await cli(command, JSON.stringify({ journal: 'the previously shown occurrence' }));
+      expect(refused).toMatchObject({ refused: true, error: expect.stringContaining('moved since it was shown') });
+    }
     const callsAtHand = git.calls.length;
     const resumedOld = await resumeRequest({ root, state, publish: git.publish, requestId: 'req-2', previewId: fresh.id });
     expect([resumedOld.resumed, resumedOld.state, git.calls.length - callsAtHand, requestStatus(state, {}).state]).toEqual(['already-known', 'superseded', 0, 'filed-unconfirmed']);

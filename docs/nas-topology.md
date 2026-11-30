@@ -475,3 +475,11 @@ validated-hash/holder hand-off, unchanged — then run `install`. The first
 genuine Apply is verified through its published digest and a device Refresh.
 Until then the installed app's configuration points at the disposable
 rehearsal folder, which is the staged example for the owner's walkthrough.
+
+### 30 November rework rehearsal
+
+The installed Mac launcher reached the NAS over host-verified SSH and the existing Keychain login. The rehearsal parent, private state and release directories were owned by the operator, mode 700, with Linux permissions and no Synology ACL. The production runner still had digest prefix `a398054a5d07`. The read-only sudo policy query permitted the expected command.
+
+A fresh synthetic archive under that parent used a substitute publisher which stored the validated digest and deliberately lost its first reply. Apply filed one registration. Status reported publication unconfirmed. A stale journal token and an extra resume parameter were refused. Reopening the request recognised the published digest, and a duplicate request reported the original confirmation. The original walkthrough still offered its class 42 question.
+
+Rollback restored the prior pair with its original confirmed journal. The first reinstall returned an error. A subsequent install succeeded and the installed launcher matched the lane byte for byte. Its confirmed journal and digest matched the pre-rollback reading. The app cold-launched. This session could not inspect its dialog through desktop automation. The earlier visual rehearsal above and the manual owner walkthrough remain the evidence for recognising the on-screen choice.

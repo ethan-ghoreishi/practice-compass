@@ -26,12 +26,12 @@
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, statSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { applyMaintenance, DEFAULT_RUNNER, planMaintenance, publishWithRunner, recordedJournal, Refusal, retryMaintenance, rollbackMaintenance } from './setar-archive-maintenance.mjs';
+import { applyMaintenance, inspectPrivateState, DEFAULT_RUNNER, planMaintenance, publishWithRunner, recordedJournal, recoveryToken, Refusal, retryMaintenance, rollbackMaintenance } from './setar-archive-maintenance.mjs';
 import { attentionReport, buildIndex, fileExt, formatAssetStem, parseAssetStem, parseRegistry, parseSessionFolderName, readStableSource } from './scan-setar-classes.mjs';
 
 /**
@@ -130,6 +130,7 @@ export async function applyDecision({ root, state, decision, previewId, requestI
   if (!requestId || typeof requestId !== 'string') throw new Refusal('Every apply carries its request id; nothing was changed.');
   const earlier = readRequests(state)[requestId];
   // The recorded outcome, but the publication of that change as it stands now (a later resume may have confirmed it).
+  if (earlier && (earlier.previewId ?? earlier.journalId) && (earlier.previewId ?? earlier.journalId) !== previewId) throw new Refusal('The recorded request belongs to another preview.');
   if (earlier) return { ...earlier, duplicate: true, publication: publicationOf(state, earlier.journalId ?? previewId, earlier.settled) ?? earlier.publication };
   const action = actionFor(decision);
   if (!action) return { status: 'left-unresolved', publication: publicationStatus(state) };
@@ -143,6 +144,7 @@ export async function applyDecision({ root, state, decision, previewId, requestI
     contentHash: out.contentHash ?? null,
     message: out.message ?? null,
     journalId,
+    previewId,
     publication: journalId ? publicationStatus(state) : { state: 'nothing-to-publish' },
   };
   recordRequest(state, requestId, outcome);
@@ -205,11 +207,13 @@ function settleCurrent(state) {
  * Asked about no request, it is the current journal's.
  */
 export function requestStatus(state, { requestId, previewId } = {}) {
-  if (!requestId && !previewId) return { ...publicationStatus(state), request: null, applied: null };
+  if (!requestId && !previewId) return { ...publicationStatus(state), journal: recoveryToken(recordedJournal(state)), request: null, applied: null };
   const recorded = requestId ? (readRequests(state)[requestId] ?? null) : null;
+  const recordedPreview = recorded?.previewId ?? recorded?.journalId;
+  if (recordedPreview && previewId && recordedPreview !== previewId) throw new Refusal('The recorded request belongs to another preview.');
   const own = publicationOf(state, recorded?.journalId ?? previewId, recorded?.settled);
   const applied = recorded ? recorded.status !== 'left-unresolved' && recorded.status !== 'unchanged' : !!own;
-  return { ...(own ?? recorded?.publication ?? { state: 'nothing-filed' }), request: recorded, applied };
+  return { ...(own ?? recorded?.publication ?? { state: 'nothing-filed' }), request: recorded, applied, journal: recoveryToken(recordedJournal(state)) };
 }
 
 /**
@@ -228,13 +232,13 @@ export async function resumeRequest({ root, state, publish, requestId, previewId
   // Only while the journal is still THIS request's own: the retry publishes whatever the journal holds.
   const own = recordedJournal(state)?.id === (seen.request?.journalId ?? previewId);
   if (seen.state !== 'filed-unconfirmed' || !own) return { ...seen, resumed: 'already-known' };
-  const out = await retryPublication({ root, state, publish });
+  const out = await retryPublication({ root, state, publish, expectedJournal: seen.journal });
   return { ...out, request: seen.request, applied: true, resumed: out.publication.state === 'confirmed' ? 'recognised' : 'still-unconfirmed' };
 }
 
 /** Put an interrupted change back — the writer's own rollback, nothing more. */
-export async function rollbackChange({ root, state, publish }) {
-  const out = await rollbackMaintenance({ root: resolve(root), state, publish });
+export async function rollbackChange({ root, state, publish, expectedJournal }) {
+  const out = await rollbackMaintenance({ root: resolve(root), state, publish, expectedJournal });
   return { status: out.status, contentHash: out.contentHash ?? null, message: out.message ?? null, publication: publicationStatus(state) };
 }
 
@@ -271,15 +275,17 @@ export function establishedState(root, state) {
  */
 export function establishState(root, state) {
   const real = realpathSync.native(resolve(state));
-  if (establishedState(root, state) === real) return { established: 'unchanged' };
+  const established = establishedState(root, state);
   const journal = join(real, 'journal.json');
   const ours = existsSync(journal) && JSON.parse(readFileSync(journal, 'utf8')).rootId === archiveIdOf(root);
-  if (!ours && process.env.PC_OPERATOR_NEW_STATE !== '1') {
+  if (!established && !ours && process.env.PC_OPERATOR_NEW_STATE !== '1') {
     throw new Refusal('This folder holds no journal of this archive, so it may not be the one its changes are kept in; nothing was established. Name the folder that holds them, or — only if this archive has never had a change — install with PC_NEW_STATE=1.');
   }
   if (!ours && (existsSync(journal) || existsSync(requestsPath(real)))) {
     throw new Refusal('This folder already holds another archive’s journal (or requests), so it is not a new one; nothing was established. Name this archive’s own folder, or an empty one.');
   }
+  inspectPrivateState(root, state);
+  if (established === real) return { established: 'unchanged' };
   const all = { ...readBindings(), [archiveIdOf(root)]: real };
   mkdirSync(dirname(bindingsPath()), { recursive: true, mode: 0o700 });
   writeFileSync(`${bindingsPath()}.tmp`, `${JSON.stringify(all, null, 2)}\n`, { mode: 0o600 });
@@ -294,6 +300,15 @@ export function releaseVersion() {
   return { modules: Object.fromEntries(files.map((f) => [f, createHash('sha256').update(readFileSync(join(here, f))).digest('hex')])) };
 }
 
+function readableFile(path, mode) {
+  try {
+    accessSync(path, mode);
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The publisher a change will use is HERE before anything is written — so an
  * Apply never files a change a Retry cannot publish. The configured command
@@ -305,7 +320,7 @@ export function releaseVersion() {
 export function publisherReady(env = process.env) {
   const words = (env.PC_MAINT_PUBLISH ?? '').trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) {
-    if (existsSync(DEFAULT_RUNNER)) return { publisher: 'beside the writer' };
+    if (readableFile(DEFAULT_RUNNER, constants.R_OK)) return { publisher: 'beside the writer' };
     throw new Refusal('This release has no publisher: none is configured (PC_MAINT_PUBLISH) and none ships beside it, so a change could be filed but never published. Nothing was changed. Install the Setar classes action again with its publisher (PC_REMOTE_PUBLISH).');
   }
   if (words[0] === 'sudo' && words[1] === '-n') {
@@ -315,14 +330,19 @@ export function publisherReady(env = process.env) {
   }
   const missing = words.find((w) => w.startsWith('/') && !existsSync(w));
   if (missing) throw new Refusal(`The configured publisher names ${missing}, which is not on this NAS. Nothing was changed.`);
+  const [program, ...args] = words;
+  const candidates = program.includes('/') ? [program] : (env.PATH ?? process.env.PATH ?? '').split(delimiter).map((dir) => join(dir, program));
+  if (!candidates.some((path) => readableFile(path, constants.X_OK)) || args.some((arg) => arg.startsWith('/') && !readableFile(arg, constants.R_OK))) {
+    throw new Refusal('The configured publisher or its script cannot be run on this NAS. Nothing was changed.');
+  }
   return { publisher: 'present' };
 }
 
 /** Publication only — never a new edit: offered while the last change's publication is pending or unknown. */
-export async function retryPublication({ root, state, publish }) {
+export async function retryPublication({ root, state, publish, expectedJournal }) {
   const before = publicationStatus(state);
   if (before.state !== 'filed-unconfirmed') throw new Refusal(before.state === 'confirmed' ? 'The last change is already published; nothing to retry.' : 'There is no unconfirmed publication to retry.');
-  const out = await retryMaintenance({ root: resolve(root), state, publish });
+  const out = await retryMaintenance({ root: resolve(root), state, publish, expectedJournal });
   return { status: out.status, contentHash: out.contentHash ?? null, message: out.message ?? null, publication: publicationStatus(state) };
 }
 
@@ -342,7 +362,10 @@ async function main() {
   const publish = publishWithRunner(resolve(root));
   if (command === 'outstanding') return outstanding(root);
   if (command === 'preview') return previewDecision(root, input());
-  if (command === 'establish') return establishState(root, state);
+  if (command === 'establish') {
+    publisherReady();
+    return establishState(root, state);
+  }
   // Everything that reads or writes the journal uses the archive's ONE established folder.
   if (!establishedState(root, state)) {
     if (command === 'status') return { state: 'not-established' };
@@ -350,15 +373,27 @@ async function main() {
   }
   if (command === 'status') return requestStatus(state, input());
   // Before ANY change: its publisher is usable here (the installer asks the same with `preflight`).
-  if (command === 'preflight') return { ready: true, ...publisherReady() };
+  if (command === 'preflight') {
+    inspectPrivateState(root, state);
+    return { ready: true, ...publisherReady() };
+  }
   if (['apply', 'retry', 'resume', 'rollback'].includes(command)) publisherReady();
   if (command === 'apply') {
     const { decision, previewId, requestId } = input();
     return applyDecision({ root, state, decision, previewId, requestId, publish });
   }
-  if (command === 'retry') return retryPublication({ root, state, publish });
-  if (command === 'resume') return resumeRequest({ root, state, publish, ...input() });
-  if (command === 'rollback') return rollbackChange({ root, state, publish });
+
+  if (command === 'resume') {
+    const args = input();
+    if (!args || typeof args.requestId !== 'string' || !args.requestId || typeof args.previewId !== 'string' || !args.previewId ||
+        Object.keys(args).length !== 2) throw new Refusal('Resume needs exactly the request and preview identifiers.');
+    return resumeRequest({ root, state, publish, requestId: args.requestId, previewId: args.previewId });
+  }
+  if (command === 'retry' || command === 'rollback') {
+    const { journal } = input();
+    if (typeof journal !== 'string' || !journal) throw new Refusal('Inspect the last change before choosing recovery.');
+    return (command === 'retry' ? retryPublication : rollbackChange)({ root, state, publish, expectedJournal: journal });
+  }
   throw new Refusal(`Unknown command "${command ?? ''}". Use outstanding, preview, apply, status, preflight, retry, resume, rollback, establish or version.`);
 }
 
