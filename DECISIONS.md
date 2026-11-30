@@ -20,11 +20,9 @@ each, recorded with its round-one blind spot in `docs/practice-session-model.md`
 - **Bytes are a record's file only at its recorded size**, at the full decoder
   and the export alike; an incomplete copy is never "in sync" and an archive
   lacking a file is not offered for restore.
-- **A chosen class file records its lesson** (`lessonId`, optional, display-only).
-  Derivation from path and date could not tell two classes of one date apart,
-  nor survive the chosen one's deletion. Additive and unvalidated by design —
-  an older build reads past it, so there is no schema bump, as with the
-  lesson-scoped suppression of 2026-11-29.
+- **A chosen class file records its lesson.** Schema v18 validates the optional
+  `lessonId` and maintains it through Combine and archive renames. The upgrade
+  preserves v17 data. Older clients refuse v18 and cannot overwrite its stores.
 - **A plan row is owned only by its own occurrence** (run, key AND item), and a
   run keyed at hydration drops the open block's tag (`hydratePlanRun`).
 - **Completion screens report what was saved**, at the tap's instant, beside the
@@ -127,12 +125,10 @@ Lane `20261129-shape-a-practice-session-as-you-play-wit-bd19` (issue #64).
   preview id, data on stdin; `register` is never consent to a roster; a request
   id answers a duplicate from its record; publication is reported from the
   writer's journal (filed / unconfirmed → retry only / confirmed at digest).
-- **Rollback is reinstalling the previous build.** No schema bump: the build
-  before this lane (`4c7f610`) hydrates this build's persisted state — keyed
-  plan rows, measured seconds, a block tagged with its row, routine keys, the
-  generation row — and imports its full export (proved in
-  `practice-session-inbound.browser.test.ts`, section 10). The Mac app keeps
-  each replaced copy, renamed, for `setar-operator.sh rollback`.
+- **Rolling back the web app requires a separate browser profile** and a full
+  pre-upgrade backup. The previous build refuses an upgraded origin. Follow
+  the v18 route in `docs/product-spec.md`. The Mac operator keeps each replaced
+  app and its NAS release for `setar-operator.sh rollback`.
 
 ## Setar maintenance stops and asks rather than recover on a guess (2026-10-31)
 

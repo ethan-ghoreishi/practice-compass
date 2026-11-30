@@ -331,21 +331,13 @@ describe('every inbound door reaches the current schema', () => {
       await now.page.getByRole('button', { name: 'Pause' }).click();
       const written = await persistedUntil(now, (s) => s.state as { activePlan: { segments: { key?: string }[] } | null; active: { plan?: unknown } | null }, (st) => !!st.active?.plan);
       expect(written.activePlan!.segments.every((seg) => typeof seg.key === 'string')).toBe(true);
-      await importBackup(before, 'prior.json', wrap({ ...v16Db(), attachments: [] }));
+      await importBackup(before, 'prior.json', wrap(v16Db(), [ATTACHMENT]));
       expect(await importOutcome(before)).toContain('Imported');
       const retained = await exportBackup(before);
       const previous = await readPersistedState(before);
       await importBackup(before, 'from-this-build.json', fullExport);
       expect(await importOutcome(before)).toMatch(/newer version/i);
       expect(await readPersistedState(before)).toEqual(previous);
-      await importBackup(before, 'retained-v17.json', retained);
-      expect(await importOutcome(before)).toContain('Imported');
-      await reload(before);
-      expect((await readPersistedState(before)).version).toBe(17);
-      // Two releases open on one origin. Let the old tab acknowledge a real
-      // paused block and attachment before the new tab upgrades the stores.
-      await importBackup(before, 'with-bytes.json', wrap(v16Db(), [ATTACHMENT]));
-      expect(await importOutcome(before)).toContain('Imported');
       await goTo(before, '/items/i-auto');
       await before.page.getByRole('button', { name: 'Start a block' }).click();
       await before.page.getByRole('button', { name: 'Pause' }).click();
@@ -382,6 +374,30 @@ describe('every inbound door reaches the current schema', () => {
       expect(await readPersistedState(shared)).toEqual(durable);
       expect(await attachmentText(upgraded)).toBe('practice-session attachment bytes');
       await upgraded.close();
+      await before.page.reload(); // Cold start the shipped v17 code on the upgraded origin.
+      await before.page.getByText(/newer version/i).first().waitFor();
+      expect(await before.page.getByLabel('Restore backup file').count()).toBe(0);
+      expect(await readPersistedState(before)).toEqual(durable);
+      expect(await attachmentText(before.page)).toBe('practice-session attachment bytes');
+
+      const profile = await before.page.context().browser()!.newContext({ acceptDownloads: true });
+      try {
+        const page = await profile.newPage();
+        page.on('dialog', dialog => dialog.accept());
+        await page.goto(before.origin);
+        const rollback = { ...before, page };
+        await importBackup(rollback, 'retained-v17.json', retained);
+        expect(await importOutcome(rollback)).toContain('Imported');
+        await reload(rollback);
+        const restored = JSON.parse(await exportBackup(rollback));
+        expect(restored.schemaVersion).toBe(17);
+        expect(restored.data).toEqual(JSON.parse(retained).data);
+        expect(restored.files).toEqual(JSON.parse(retained).files);
+        expect(restored.files[0].data).toBe(ATTACHMENT.data);
+        expect(await readPersistedState(before)).toEqual(durable);
+      } finally {
+        await profile.close();
+      }
       expect(now.pageErrors.map((e) => e.message)).toEqual([]);
     } finally {
       await now.close();
