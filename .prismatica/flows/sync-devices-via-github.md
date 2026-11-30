@@ -24,8 +24,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-01T19:48:18.109Z
-        commit: a8bbae210e29b6c4faa043e03b7d3831805b6566
+        at: 2026-11-30T23:41:14.620Z
+        commit: bf663a9eff2a00ce9278dacf143a6dca49464c81
     - actor: Practice Compass
       action: Builds a whole snapshot of the device's data and files, hashes it, and
         compares it three ways against the repo and the last synced hash.
@@ -34,8 +34,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-01T19:48:18.109Z
-        commit: a8bbae210e29b6c4faa043e03b7d3831805b6566
+        at: 2026-11-30T23:41:14.620Z
+        commit: bf663a9eff2a00ce9278dacf143a6dca49464c81
     - actor: Practice Compass
       action: Publishes the snapshot atomically when this device is ahead — blobs,
         then tree, then commit, then a fast-forward-only reference update.
@@ -47,8 +47,8 @@ truth:
         - The device is online and the token is valid for that repo
       evidence:
         method: manual
-        at: 2026-11-01T19:48:18.109Z
-        commit: a8bbae210e29b6c4faa043e03b7d3831805b6566
+        at: 2026-11-30T23:41:14.620Z
+        commit: bf663a9eff2a00ce9278dacf143a6dca49464c81
     - actor: Practice Compass
       action: Archives the current copy on this device before applying an incoming
         snapshot.
@@ -58,10 +58,9 @@ truth:
         validated.
       assumes: []
       evidence:
-        method: inferred
-        at: 2026-11-30T05:28:19.304Z
-        note: The restore offer depends on the actual saved state and matching file
-          bytes. A changed comparison requires another decision.
+        method: manual
+        at: 2026-11-30T23:41:14.620Z
+        commit: bf663a9eff2a00ce9278dacf143a6dca49464c81
     - actor: The musician
       action: Chooses a side when both copies changed.
       shows: A two-button choice; which side is newer is shown only as a hint, never
@@ -72,10 +71,9 @@ truth:
         copy both in the app and on an archive branch first.
       assumes: []
       evidence:
-        method: inferred
-        at: 2026-11-30T05:28:19.304Z
-        note: The restore offer depends on the actual saved state and matching file
-          bytes. A changed comparison requires another decision.
+        method: manual
+        at: 2026-11-30T23:41:14.620Z
+        commit: bf663a9eff2a00ce9278dacf143a6dca49464c81
     - actor: Practice Compass
       action: Syncs again on its own when the app opens, 30 quiet seconds after
         changes, and when the device comes back online.
@@ -83,8 +81,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-01T19:48:18.109Z
-        commit: a8bbae210e29b6c4faa043e03b7d3831805b6566
+        at: 2026-11-30T23:41:14.620Z
+        commit: bf663a9eff2a00ce9278dacf143a6dca49464c81
   endsWith: Both devices hold the same practice data, every replacement was
     explicit, and no copy was ever destroyed.
   variations:
@@ -217,4 +215,3 @@ Both devices hold the same practice data, every replacement was explicit, and no
 - The musician
 - The user's own GitHub repo
 - Two devices
-
