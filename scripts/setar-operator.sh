@@ -210,7 +210,11 @@ PLIST
       mv "$candidate" "$kept"
       candidate="$kept"
     fi
-    "$candidate/Contents/MacOS/Setar classes" --switch-app "$candidate" "$app" || refuse "The installed app could not be switched. Its previous release is still active."
+    # A candidate that never switched is not a pair to roll back to: move it off the kept name.
+    "$candidate/Contents/MacOS/Setar classes" --switch-app "$candidate" "$app" || {
+      [ "$candidate" != "$kept" ] || mv "$kept" "$apps/Setar classes (not installed $stamp-$$).app" || :
+      refuse "The installed app could not be switched. Its previous release is still active."
+    }
     printf '{"installed":"%s","release":"%s"}\n' "$app" "$rel"
     ;;
   rollback)

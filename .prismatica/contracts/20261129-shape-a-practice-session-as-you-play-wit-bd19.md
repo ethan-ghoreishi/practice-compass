@@ -10,7 +10,7 @@ baseline:
   branch: main
 branch: change/20261129-shape-a-practice-session-as-you-play-wit-bd19
 worktree: /Users/Ehsan/workspace/active/practice-compass-lanes/20261129-shape-a-practice-session-as-you-play-wit-bd19
-builder: codex
+builder: claude
 planHash: a52103818cd0ee20962e92a50069961eda13cb632993bb64ea79fa79c5672ff1
 allowedPaths:
   - src/pages/SessionPlan.tsx

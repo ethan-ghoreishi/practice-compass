@@ -407,4 +407,80 @@ describe('the Mac launcher', () => {
       expect(await sh(cmd, unpublished)).toEqual({ refused: true, error: 'The operator configuration lacks PC_REMOTE_PUBLISH, so a change could never be published; nothing was sent.' });
     }
   });
+
+  // The pending-note gates use macOS's own lockf and plutil, so ubuntu CI skips
+  // this case; the Check on the owner's Mac runs it. The installed shell over
+  // SSH is the native rehearsal in docs/nas-topology.md.
+  it.runIf(process.platform === 'darwin')('a pending recovery note survives every refused release switch before any connection', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'setar-launcher-home-'));
+    const support = join(home, 'Library', 'Application Support', 'PracticeCompass');
+    mkdirSync(support, { recursive: true });
+    const launcher = join(process.cwd(), 'scripts', 'setar-operator.sh');
+    const conf = join(support, 'setar-operator.conf');
+    // nas.invalid never resolves: a gate that let a case through ends in the NAS step's own refusal instead.
+    writeFileSync(
+      conf,
+      [
+        'PC_NAS_HOST=nas.invalid',
+        'PC_NAS_ACCOUNT=operator',
+        'PC_KEYCHAIN_ACCOUNT=Operator',
+        'PC_REMOTE_NODE=/opt/node/bin/node',
+        'PC_REMOTE_DIR=/home/operator/setar-releases/one',
+        'PC_REMOTE_RELEASES=/home/operator/setar-releases',
+        'PC_ARCHIVE_ROOT=/archive/setar-classes',
+        'PC_STATE_DIR=/home/operator/setar-state',
+        'PC_REMOTE_PUBLISH=sudo -n -u indexer /bin/sh /runtime/run-setar-index.sh',
+        '',
+      ].join('\n'),
+    );
+    const sh = (cmd: string) =>
+      run('sh', [launcher, cmd], { encoding: 'utf8', env: { ...process.env, HOME: home, PC_OPERATOR_CONF: conf } }).then(
+        (r) => JSON.parse(r.stdout.trim().split('\n').pop()!),
+        (e: { stdout: string }) => JSON.parse(e.stdout.trim().split('\n').pop()!),
+      );
+    const { destination } = await sh('destination');
+    const note = join(support, 'setar-operator-pending.json');
+    const writeNote = (target: string) => writeFileSync(note, JSON.stringify({ previewId: 'preview-1', requestId: 'request-1', destination: target }));
+    const apps = join(home, 'Applications');
+    const untouched = () => [readFileSync(note, 'utf8'), readFileSync(conf, 'utf8'), readdirSync(home).includes('Applications') ? readdirSync(apps).sort() : null];
+
+    // THE APP IS OPEN: its flock(2) on the shared lock refuses install AND rollback.
+    writeNote(destination);
+    const before = untouched();
+    const holder = execFile('perl', ['-MFcntl=:flock', '-e', 'open F,">>",shift; flock F,LOCK_EX or die; $|=1; print "held\\n"; sleep 30', join(support, 'setar-operator.lock')]);
+    await new Promise((ready) => holder.stdout!.once('data', ready));
+    try {
+      for (const cmd of ['install', 'rollback']) {
+        expect(await sh(cmd)).toEqual({ refused: true, error: 'Setar classes is open. Close it before switching releases.' });
+      }
+    } finally {
+      holder.kill();
+      await new Promise((done) => holder.once('exit', done));
+    }
+    expect(untouched()).toEqual(before);
+
+    // A NOTE FROM ANOTHER ARCHIVE CONNECTION: only its original connection may recover it.
+    writeNote('a-different-connection');
+    const elsewhere = untouched();
+    expect(await sh('install')).toEqual({ refused: true, error: 'Restore the pending change\'s original archive connection and use its matching installer. The recovery note was kept.' });
+    expect(untouched()).toEqual(elsewhere);
+
+    // THIS CONNECTION, BUT NO INSTALLED RELEASE RECORD to compare the new release with.
+    writeNote(destination);
+    const unbound = untouched();
+    expect(await sh('install')).toEqual({ refused: true, error: 'The installed release record is needed to recover the pending change.' });
+    // Rollback never moves the pair while a change is pending.
+    expect(await sh('rollback')).toEqual({ refused: true, error: 'A change is pending. Repair the installed pair with its matching installer and reopen Setar classes before rolling back.' });
+    expect(untouched()).toEqual(unbound);
+
+    // CONTROL: with its release record present the same note passes every gate and
+    // reaches the NAS, which does not resolve; the app and the note stay as they were.
+    const resources = join(apps, 'Setar classes.app', 'Contents', 'Resources');
+    mkdirSync(resources, { recursive: true });
+    writeFileSync(join(resources, 'release.json'), '{"modules":{}}\n');
+    writeFileSync(join(resources, '..', 'Info.plist'), '<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>local.practice-compass.setar-classes</string></dict></plist>');
+    const bound = untouched();
+    expect(await sh('install')).toEqual({ refused: true, error: 'Could not create a new release in the owner-only NAS releases folder. The installed app is unchanged.' });
+    expect(untouched()).toEqual(bound);
+  });
 });
