@@ -1171,11 +1171,20 @@ describe('session model migration', () => {
     const again = validateDB(JSON.parse(JSON.stringify(v16)));
     const twice = validateDB(JSON.parse(JSON.stringify(once)));
     expect(once.schemaVersion).toBe(SCHEMA_VERSION);
-    expect(SCHEMA_VERSION).toBe(17);
+    expect(SCHEMA_VERSION).toBe(18);
     expect(again).toEqual(once);
     expect(twice).toEqual(once);
     expect(await hashState(once)).toBe(await hashState(again));
     expect(migrateToCurrent(once, SCHEMA_VERSION)).toEqual(once);
+
+    const old = { ...once, schemaVersion: 17 };
+    expect(validateDB(old)).toEqual({ ...old, schemaVersion: 18 });
+    const original = { id: 'ref-old', title: 'Score', path: 'score.pdf', createdAt: T };
+    const legacyRefs = { ...old, items: [{ ...old.items[0], references: [original] }] };
+    expect(validateDB(legacyRefs).items[0].references).toEqual([original]);
+    const chosen = { ...original, lessonId: 'class-chosen' };
+    expect(validateDB({ ...once, items: [{ ...once.items[0], references: [chosen] }] }).items[0].references).toEqual([chosen]);
+    expect(() => validateDB({ ...once, items: [{ ...once.items[0], references: [{ ...original, lessonId: 12 }] }] })).toThrow(/invalid class id/);
 
     // Every record and field preserved verbatim, nothing inferred.
     const src = v16.data as PracticeDB;
@@ -1193,9 +1202,9 @@ describe('session model migration', () => {
     expect(once.lessons).toEqual(src.lessons);
     expect(once.archiveSources).toEqual(src.archiveSources);
 
-    // The supported older chain arrives at the same v17 shape.
+    // The supported older chain arrives at the current shape.
     const v11 = JSON.parse(readFileSync(join(FIXTURES, 'practice-decisions-v11.json'), 'utf8'));
-    expect(validateDB(v11).schemaVersion).toBe(17);
+    expect(validateDB(v11).schemaVersion).toBe(18);
 
     // New fields round-trip; wrong ones are refused before anything is installed.
     const current = validateDB({
@@ -1208,7 +1217,7 @@ describe('session model migration', () => {
     expect(() => validateDB({ ...once, blocks: once.blocks.map((b, n) => (n === 0 ? { ...b, scope: 'chunk' } : b)) })).toThrow(/unknown evidence scope/);
     expect(() => validateDB({ ...once, items: once.items.map((i, n) => (n === 0 ? { ...i, returnIntent: 1 } : i)) })).toThrow(/unknown return intention/);
     expect(() => validateDB({ ...once, reviews: [...once.reviews, once.reviews[0]] })).toThrow(/share the id/);
-    expect(() => validateDB({ ...once, schemaVersion: 18 })).toThrow(SchemaTooNewError);
+    expect(() => validateDB({ ...once, schemaVersion: SCHEMA_VERSION + 1 })).toThrow(SchemaTooNewError);
     // The hydration-only shapes refuse a wrong type, never coerce it.
     expect(validateUnfinishedRun({ activeRoutine: { segs: [{ seconds: 'x' }], authoredSegments: [{}], accumulatedSeconds: 0 } })).toMatch(/unreadable segment/);
     expect(validateUnfinishedRun({ activePlan: { segments: [{ status: 'done', actualMinutes: -1 }], pointer: 0 } })).toMatch(/recorded minutes/);

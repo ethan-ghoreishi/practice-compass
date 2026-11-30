@@ -2657,3 +2657,7 @@ recommendation engine's `scoreItems` — no second ranking — and is pure and d
 - Sleep consolidation → cool-down / end-on-stability (Simmons & Duke 2006).
 
 No claim of an optimal minute ratio is made; the shares are defaults the user can adjust.
+
+## 2026-11-30 · Chosen class references use schema v18
+
+The owner approved v18 because Combine and archive renames depend on the recorded class. The upgrade preserves v17 records verbatim and sets the version. It infers no class from dates, names or paths. A v17 client refuses the newer snapshot.

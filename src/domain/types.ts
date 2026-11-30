@@ -93,8 +93,7 @@ export interface LessonRecording {
   notes?: string;
   /**
    * On a practice item's own reference: the class it was CHOSEN from —
-   * provenance only, never membership. Additive and display-only, so an older
-   * build reads past it (no schema bump); a dangling or wrong value claims no class.
+   * provenance only, never membership. A deleted class claims no files.
    */
   lessonId?: ID;
   createdAt: ISODateTime;
@@ -667,7 +666,7 @@ export interface SchedulingParams {
 
 // --- Persisted database -----------------------------------------------------
 
-export const SCHEMA_VERSION = 17;
+export const SCHEMA_VERSION = 18;
 
 export interface PracticeDB {
   schemaVersion: number;
