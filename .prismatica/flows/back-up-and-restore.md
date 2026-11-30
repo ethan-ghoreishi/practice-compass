@@ -22,8 +22,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-01T19:44:36.538Z
-        commit: 56755a11b1e9a30d9e427d5a0a924025a6737d84
+        at: 2026-11-30T23:38:35.811Z
+        commit: 9ed7c619cd616126045316f2c29b6bb28da4d40f
     - actor: The musician
       action: Saves it wherever they keep backups — NAS, iCloud, anywhere.
       shows: Settings shows the last export from this device and the latest change
@@ -31,8 +31,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-01T19:44:36.538Z
-        commit: 56755a11b1e9a30d9e427d5a0a924025a6737d84
+        at: 2026-11-30T23:38:35.811Z
+        commit: 9ed7c619cd616126045316f2c29b6bb28da4d40f
     - actor: The musician
       action: Taps 'Import backup' on any device and picks a file.
       shows: A confirmation naming the device the backup came from — and an explicit
@@ -40,8 +40,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-01T19:44:36.538Z
-        commit: 56755a11b1e9a30d9e427d5a0a924025a6737d84
+        at: 2026-11-30T23:38:35.811Z
+        commit: 9ed7c619cd616126045316f2c29b6bb28da4d40f
     - actor: Practice Compass
       action: Decodes every attachment before touching anything.
       shows: A corrupt file, or one whose bytes contradict its record's size, aborts
@@ -53,10 +53,9 @@ truth:
         install changes nothing.
       assumes: []
       evidence:
-        method: inferred
-        at: 2026-11-29T09:55:04.466Z
-        note: Restated by the builder of lane 20261129-…-bd19 from the code it changed;
-          only this step differs.
+        method: manual
+        at: 2026-11-30T23:38:35.811Z
+        commit: 9ed7c619cd616126045316f2c29b6bb28da4d40f
     - actor: Practice Compass
       action: Leaves existing files alone when the file has no attachments section at
         all.
@@ -65,8 +64,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-01T19:44:36.538Z
-        commit: 56755a11b1e9a30d9e427d5a0a924025a6737d84
+        at: 2026-11-30T23:38:35.811Z
+        commit: 9ed7c619cd616126045316f2c29b6bb28da4d40f
   endsWith: There is an independent full copy of everything, and restoring it is a
     single, clearly-confirmed step.
   variations:
@@ -181,4 +180,3 @@ There is an independent full copy of everything, and restoring it is a single, c
 
 - The musician
 - The NAS or other storage
-
