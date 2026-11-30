@@ -1066,7 +1066,10 @@ describe('deletions, unlinking and hiding', () => {
     expect(membersForSession(store().db.archiveSources[0]!, 28).some((m) => m.key === 'به-زندان-شوشتری')).toBe(false);
 
     // --- a MANUAL reference is removed without touching the archive --------
-    store().addItemReference(zendan.id, { title: 'my own copy', path: 'session-28-28-10-2025/نت-به-زندان-شوشتری.pdf' });
+    const scorePath = 'session-28-28-10-2025/نت-به-زندان-شوشتری.pdf';
+    expect(store().addItemReference(zendan.id, { lessonId: lesson28.id, title: 'Class score', path: scorePath }))
+      .toEqual({ refusal: 'That file is already in this item’s material.' });
+    expect(store().addItemReference(zendan.id, { title: 'my own copy', path: scorePath })).toHaveProperty('id');
     const added = store().db.items.find((i) => i.id === zendan.id)!.references![0]!;
     const suppressionsBefore = suppressions().length;
     store().removeItemReference(zendan.id, added.id);

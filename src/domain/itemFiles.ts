@@ -483,6 +483,8 @@ function materialReferenceKeys(db: PracticeDB, itemId: ID): Set<string> {
   return new Set(itemFiles(db, itemId).flatMap((file) => file.source === 'reference' ? [fileKey(file.root, file.path)] : []));
 }
 
-export function hasMaterialReference(db: PracticeDB, itemId: ID, path: string): boolean {
-  return materialReferenceKeys(db, itemId).has(fileKey('archive', path));
+/** Direct links remain separately editable even when the archive supplies the same path. */
+export function hasDirectReference(item: { references?: { path: string }[] }, path: string): boolean {
+  const key = referenceKey(path);
+  return (item.references ?? []).some((r) => referenceKey(r.path) === key);
 }

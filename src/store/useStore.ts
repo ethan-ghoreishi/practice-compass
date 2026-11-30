@@ -25,7 +25,7 @@ import {
   retargetEntry as retargetAgendaEntry,
   completePlanSegment,
   discardPlanBlock,
-  hasMaterialReference,
+  hasDirectReference,
   classFileChoices,
   newReferenceRefusal,
   movePlanRunSegment as movePlanRunSegmentPure,
@@ -1609,9 +1609,13 @@ export const useStore = create<StoreState>()(
         if (refusal) return { refusal };
         const item = get().db.items.find((i) => i.id === itemId);
         if (!item) return { refusal: 'That practice item is gone.' };
-        if (hasMaterialReference(get().db, itemId, ref.path)) return { refusal: 'That file is already in this item’s material.' };
-        if (ref.lessonId && !classFileChoices(get().db, itemId).some((group) => group.lessonId === ref.lessonId && group.files.some((file) => file.path === ref.path))) {
-          return { refusal: 'That file is no longer offered by this class.' };
+        if (ref.lessonId) {
+          const group = classFileChoices(get().db, itemId).find((g) => g.lessonId === ref.lessonId);
+          const offered = group?.files.find((file) => file.path === ref.path);
+          if (!offered) return { refusal: 'That file is no longer offered by this class.' };
+          if (offered.pinned) return { refusal: 'That file is already in this item’s material.' };
+        } else if (hasDirectReference(item, ref.path)) {
+          return { refusal: 'That file is already in this item’s material.' };
         }
         const now = new Date();
         const id = newId();

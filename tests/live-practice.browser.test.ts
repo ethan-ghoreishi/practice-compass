@@ -655,12 +655,13 @@ describe('asking the teacher while practising', () => {
         await holdWrites(page);
         await askBox(page).fill('Typed as the run ends');
         await page.clock.fastForward(61_000);
-        await page.getByText('Routine complete').waitFor();
+        await page.getByText('Finishing routine').waitFor();
         expect(await askBox(page).inputValue(), engine).toBe('Typed as the run ends');
         await ask(page).getByText(`About: ${B_TITLE}`).waitFor();
         await askStatus(page, 'Saving…').waitFor();
         await answerWrites(page, true);
         await askStatus(page, SAVED_L0).waitFor();
+        await page.getByText('Routine complete').waitFor();
         await page.getByText('Saved on this device — no feedback needed.').waitFor();
         expect((await questionLanded(app, 'Typed as the run ends')).itemId, engine).toBe(B);
         await ask(page).getByRole('button', { name: 'Done' }).click();

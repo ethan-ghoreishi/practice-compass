@@ -763,7 +763,7 @@ const LTR_ISOLATE_SITES: { file: string; snippet: string }[] = [
   // Refresh Setar archive: a difference line and an attention line, each ONE
   // isolate with its values nested.
   { file: 'components/ArchiveRefresh.tsx', snippet: "<span dir=\"ltr\">\n            {FIELD_NAMES[sg.field]}: {sg.from ? <span dir=\"auto\">{sg.from}</span> : 'none'} → <span dir=\"auto\">{sg.to}</span>" },
-  { file: 'components/ArchiveRefresh.tsx', snippet: '<span dir="ltr">\n              <span dir="auto">{d.path}</span> — {d.reason}' },
+  { file: 'components/ArchiveRefresh.tsx', snippet: '<span dir="ltr">\n              <span dir="auto">{displayReferencePath(d.path)}</span> — {displayReferencePath(d.reason)}' },
   { file: 'pages/Today.tsx', snippet: '<span dir="ltr">{recs.best.reason}</span>' },
   { file: 'pages/Today.tsx', snippet: '<span dir="ltr">{rec.reason}</span>' },
   { file: 'pages/Today.tsx', snippet: '<span dir="ltr">due {relativeDay(r.dueDate, now)}</span>' },

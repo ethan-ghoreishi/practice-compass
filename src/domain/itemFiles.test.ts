@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import SETAR_INDEX_TEXT from '../../tests/fixtures/setar-archive.json?raw';
-import { classFileChoices, hasMaterialReference, lessonFiles, type ItemFileReference } from './itemFiles';
+import { classFileChoices, lessonFiles, type ItemFileReference } from './itemFiles';
 import { decodeSourceIndex } from './sourceArchive';
 import { applyArchiveImport, planArchiveImport } from './sourceReconcile';
 import { emptyDB } from './seed';
@@ -272,7 +272,6 @@ describe('archive material for a piece', () => {
     const pieceId = idFor(db, 'پیش-درامد-ماهور-هرمزی');
     const choices = classFileChoices(db, pieceId).flatMap(group => group.files);
     expect(choices.find(file => file.path === mahur[0]!.path)?.pinned).toBe(true);
-    expect(hasMaterialReference(db, pieceId, mahur[0]!.path)).toBe(true);
 
     // No piece in the real corpus currently carries BOTH a correction and a
     // clean score of its own, so the retention rule is exercised against a

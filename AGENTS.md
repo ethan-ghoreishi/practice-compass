@@ -2,7 +2,7 @@
 
 ## The core loop
 
-Preserve **one item · one mode · one focus · one result · one next action.** A change blurring the loop or adding a second thing per step is wrong, however useful. The loop closes: `ActiveBlock` shows the latest NON-EMPTY `nextAction` before you play (`lastNextAction`). Anything the app asks you to record, it must use.
+Preserve **one item · one mode · one focus · one result · one next action.** Keep each step singular. `ActiveBlock` shows the latest NON-EMPTY `nextAction` before you play (`lastNextAction`). Anything the app asks you to record, it must use.
 
 ## Hard do-nots (only an explicit owner decision, recorded here, changes one)
 
@@ -13,8 +13,8 @@ Preserve **one item · one mode · one focus · one result · one next action.**
 
 ## How to change this file
 
-- CURRENT rules only, each once, as an imperative plus where it is enforced, edited in place only when a rule changes; never append how a rule was found (why: a dated `DECISIONS.md` entry; mechanism: `docs/*.md` or the enforcing code).
-- CLAUDE.md plus its imports, and this file alone, each stay <= 32,768 bytes (`tests/agent-context.test.ts`): condense in place; detail may move to its doc; a prohibition aimed at agents stays here. Rule ids (`r-*`) sit beside their text.
+- State each current rule once with its enforcement, edited in place only when a rule changes; never append how a rule was found (why: a dated `DECISIONS.md` entry; mechanism: `docs/*.md` or the enforcing code).
+- CLAUDE.md plus its imports, and this file alone, each stay <= 32,768 bytes (`tests/agent-context.test.ts`): condense in place; detail may move to its doc; a prohibition aimed at agents stays here. Put rule ids (`r-*`) beside their text.
 
 ## Practice information has one home per kind (schema v13)
 
