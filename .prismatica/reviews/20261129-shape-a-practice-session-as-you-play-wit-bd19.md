@@ -1,61 +1,10 @@
 ---
 id: 20261129-shape-a-practice-session-as-you-play-wit-bd19
 contractId: 20261129-shape-a-practice-session-as-you-play-wit-bd19
-patchId: 43ad38b770f5e91bdbd431f7659fdc7465c75adb
-reviewer: claude
-state: sealed
-verdict: request_changes
-findings:
-  - family: sync-retry-is-bounded
-    summary: A sync that ends in 'moved' must compare again, but never loop without
-      a bound. The rework returns rerun whenever the in-memory rev differs from
-      the durable envelope's, and syncNow reruns with no limit.
-    counterexample: "A persist write fails without a stale window (quota or abort,
-      as ac-12 injects), so the in-memory rev stays ahead of the stored
-      envelope. buildFullBackupWithRev swallows the rejected storageSettled()
-      and snapshots the durable rev. local.current() is false, so runSync
-      returns MOVED: from the in-sync branch, or from push after publish has
-      already uploaded blobs, a tree and a commit. applyOutcome sets
-      rerunWanted, and the do/while loop in syncNow repeats at once and never
-      stops. Every lap re-reads, base64-encodes and SHA-1s every attachment and
-      calls GitHub, and the status stays 'Comparing again.', never an error. The
-      githubSync comment 'It cannot spin' is false. syncEngine tests assert only
-      that one run returns rerun; nothing tests that the loop ends."
-  - family: rollback-route-after-storage-upgrade
-    summary: At heavy tier, the rollback route must be stated truthfully and tested
-      on a device that has run this build. The decision record must not claim
-      the opposite.
-    counterexample: The Dexie v3/v4 upgrade puts a version-18 envelope under the old
-      kv table name (keyPath retiredKey), so the prior build 4c7f610 on the same
-      origin would read data it treats as too new, with no recovery door, and
-      its writes are refused (asserted in
-      practice-session-inbound.browser.test.ts). That test restores the retained
-      v17 backup only BEFORE the origin is upgraded, and never cold-loads
-      4c7f610 after the upgrade. DECISIONS.md still says 'an older build reads
-      past it, so there is no schema bump' and 'Rollback is reinstalling the
-      previous build… hydrates this build's persisted state… imports its full
-      export'. Both contradict the v18 entry, io.ts validating lessonId, and the
-      test's /newer version/ refusal. docs/product-spec.md's 'an older build can
-      only restore a backup taken before the upgrade' no longer holds on an
-      upgraded origin. The only route that might still work (export, clear site
-      data, restore in the old build) is neither stated nor tested.
-  - family: operator-compatible-release
-    summary: An outstanding operator request must keep a usable recovery path when
-      the installed release stops answering its handshake. Today the two
-      refusals point at each other.
-    counterexample: A pending note exists, from a lost reply or a publication still
-      unconfirmed. The installed pair's version then fails with a non-255 exit,
-      for example after PC_REMOTE_NODE moves in a DSM Node update (exit 127), or
-      when a release module changes. Resume and apply then refuse with 'not the
-      one this Mac app was installed with… Install again or roll back', and the
-      Swift app keeps the note. Install and rollback refuse while that note
-      exists ('Finish the pending change in the installed app before switching
-      releases'), so the only way out is deleting ~/Library/Application
-      Support/PracticeCompass/setar-operator-pending.json by hand. The 30
-      November native rehearsal also records 'The first reinstall returned an
-      error' without saying why or what it left switched.
-createdAt: 2026-11-30T12:38:59.892Z
-sealedAt: 2026-11-30T13:53:38.594Z
+patchId: be6e6d3ccbdccdf424224090898e9ddc9c3f426c
+reviewer: supervisor
+state: draft
+createdAt: 2026-11-30T17:10:01.138Z
 ---
 
 # Review: Shape a practice session as you play, with simpler feedback and class material
@@ -69,7 +18,7 @@ sealedAt: 2026-11-30T13:53:38.594Z
 - **Contract:** 20261129-shape-a-practice-session-as-you-play-wit-bd19
 - **Issue:** https://github.com/ethan-ghoreishi/practice-compass/issues/64
 - **Risk tier:** heavy — auth, payments, saved data, schema/migrations — full checks, sealed review, a signed owner decision, and a tested rollback route
-- **Diff patch-id:** `43ad38b770f5e91bdbd431f7659fdc7465c75adb`
+- **Diff patch-id:** `be6e6d3ccbdccdf424224090898e9ddc9c3f426c`
 - **Computed by:** prismatica 0.13.0 · build sha256:20755b1b381377fd · installed package, not registry-verified
 
 ## The plan the owner approved
@@ -607,64 +556,19 @@ Remove two rows, give both releases to the same row, start it, reorder the tail 
 ```json
 [
   {
-    "family": "sync-compares-complete-snapshots",
-    "summary": "Bind comparison, archive, install, publication and bookkeeping to the local copy, agreed base and remote head actually checked.",
-    "counterexample": "Automatic pull and Keep GitHub both install SHOWN and book it after GitHub advances to LATER during archival. Push and Keep this device also save the book after asynchronous publication without checking whether a later run advanced it."
+    "family": "sync-retry-is-bounded",
+    "summary": "A sync that ends in 'moved' must compare again, but never loop without a bound. The rework returns rerun whenever the in-memory rev differs from the durable envelope's, and syncNow reruns with no limit.",
+    "counterexample": "A persist write fails without a stale window (quota or abort, as ac-12 injects), so the in-memory rev stays ahead of the stored envelope. buildFullBackupWithRev swallows the rejected storageSettled() and snapshots the durable rev. local.current() is false, so runSync returns MOVED: from the in-sync branch, or from push after publish has already uploaded blobs, a tree and a commit. applyOutcome sets rerunWanted, and the do/while loop in syncNow repeats at once and never stops. Every lap re-reads, base64-encodes and SHA-1s every attachment and calls GitHub, and the status stays 'Comparing again.', never an error. The githubSync comment 'It cannot spin' is false. syncEngine tests assert only that one run returns rerun; nothing tests that the loop ends."
   },
   {
-    "family": "snapshot-write-authority",
-    "summary": "Fence every writer that can share the device store, including an open tab running the previous build, and fence the pre-sync archive at its write boundary.",
-    "counterexample": "An old tab saves an unfinished block without a writer marker. An open new tab accepts the unchanged markers and overwrites the acknowledged envelope. First-load migration also copies malformed legacy state before validation, and the pre-sync slot write is unchecked after its durable read."
-  },
-  {
-    "family": "snapshot-content-and-completeness",
-    "summary": "Require held bytes to belong to the incoming attachment and derive archive restore claims from actual completeness.",
-    "counterexample": "A state-only import accepts a same-id, same-size blob held for another class, then the next export labels it as the incoming class's file. Older incomplete archive slots still offer Restore, and pull or Keep GitHub says an incomplete saved slot is restorable."
-  },
-  {
-    "family": "operator-outcome-and-recovery",
-    "summary": "Durably bind each pending request and recovery action to its archive and journal until that operation has a definite answer.",
-    "counterexample": "An unwritable Mac pending-note location still allows Apply. A JSON error after a committed change clears the note. A rollback dialog for interrupted A can undo B if another session settles A and files B before confirmation."
+    "family": "rollback-route-after-storage-upgrade",
+    "summary": "At heavy tier, the rollback route must be stated truthfully and tested on a device that has run this build. The decision record must not claim the opposite.",
+    "counterexample": "The Dexie v3/v4 upgrade puts a version-18 envelope under the old kv table name (keyPath retiredKey), so the prior build 4c7f610 on the same origin would read data it treats as too new, with no recovery door, and its writes are refused (asserted in practice-session-inbound.browser.test.ts). That test restores the retained v17 backup only BEFORE the origin is upgraded, and never cold-loads 4c7f610 after the upgrade. DECISIONS.md still says 'an older build reads past it, so there is no schema bump' and 'Rollback is reinstalling the previous build… hydrates this build's persisted state… imports its full export'. Both contradict the v18 entry, io.ts validating lessonId, and the test's /newer version/ refusal. docs/product-spec.md's 'an older build can only restore a backup taken before the upgrade' no longer holds on an upgraded origin. The only route that might still work (export, clear site data, restore in the old build) is neither stated nor tested."
   },
   {
     "family": "operator-compatible-release",
-    "summary": "Prove publisher and private state compatibility before binding or switching a release, and preserve a usable installed pair across failure.",
-    "counterexample": "Preflight returns present for a nonexistent bare publisher command. Install establishes state before publisher preflight, and app rename and config replacement can fail separately. Resume does not restrict its input to the two request identifiers."
-  },
-  {
-    "family": "archive-decisions-reachable-and-preserving",
-    "summary": "Refresh the outstanding premise and publication status after each confirmed change, including grouped corrections, and ask roster questions only as approved.",
-    "counterexample": "After the first of two corrections files but fails publication, Finder still offers confirmation of the second from the old list. Register always asks whether the class taught the piece, even when there is no unnamed demonstration."
-  },
-  {
-    "family": "material-write-acknowledgement",
-    "summary": "Let each acknowledgement settle only its original material, owner and editor state.",
-    "counterexample": "A delayed class-file save closes the chooser after the musician has selected another class. Item-link success can clear a new draft with the same words after its kind changed. The lesson-add store method returns a fresh id even if the lesson no longer exists."
-  },
-  {
-    "family": "class-file-identity-and-provenance",
-    "summary": "Use the same root/path and class identity at selection, composition and archive refresh.",
-    "counterexample": "The chooser enables an archive file already composed on the item and saves a pin that the earlier archive row hides. An indexed rename updates the lesson resource but leaves the chosen reference opening the old path."
-  },
-  {
-    "family": "legacy-reference-display",
-    "summary": "Keep legacy sign-ins out of visible and accessible reference text without rewriting saved links.",
-    "counterexample": "A URL with a raw space in its password is accepted by the URL parser and passes the display regex unchanged. Refresh Technical details also prints a retained recording URL verbatim when no NAS base is configured."
-  },
-  {
-    "family": "review-date-provenance",
-    "summary": "Explain the existing date using recorded provenance and keep the preview consistent with the explicit saved choice.",
-    "counterexample": "An owner-entered fixed-cadence date reads as fixed cadence, and a source-unknown manual date reads as yours. Explicitly re-entering the displayed date can save it as user-owned while retaining the automatic preview rationale."
-  },
-  {
-    "family": "session-time-discloses-missing-evidence",
-    "summary": "Keep measured clock time, saved block records and durable completion separate in both runners.",
-    "counterexample": "If the final write of an unbound or fully skipped routine fails, Routine complete hides the failure and retry because there are zero blocks, and reload resumes the unfinished run. Plan Close also drops its draft and shows recorded credit without awaiting the write."
-  },
-  {
-    "family": "flow-truth-follows-owner-visible-changes",
-    "summary": "Update canonical Flow claims when the patch changes what a musician can do or what the app promises.",
-    "counterexample": "The Session Plan Flow still caps Give to one at the old ceiling, Log a class still groups by action, and Sync still offers the archived copy as restorable. The report treats all three as mechanics-only."
+    "summary": "An outstanding operator request must keep a usable recovery path when the installed release stops answering its handshake. Today the two refusals point at each other.",
+    "counterexample": "A pending note exists, from a lost reply or a publication still unconfirmed. The installed pair's version then fails with a non-255 exit, for example after PC_REMOTE_NODE moves in a DSM Node update (exit 127), or when a release module changes. Resume and apply then refuse with 'not the one this Mac app was installed with… Install again or roll back', and the Swift app keeps the note. Install and rollback refuse while that note exists ('Finish the pending change in the installed app before switching releases'), so the only way out is deleting ~/Library/Application Support/PracticeCompass/setar-operator-pending.json by hand. The 30 November native rehearsal also records 'The first reinstall returned an error' without saying why or what it left switched."
   }
 ]
 ```
@@ -680,6 +584,7 @@ Review the whole current patch, including behaviour outside those findings.
 - DECISIONS.md
 - docs/nas-topology.md
 - docs/practice-session-model.md
+- docs/product-spec.md
 - docs/scheduling-evidence.md
 - docs/setar-archive.md
 - docs/setar-lesson-lifecycle.md
@@ -1107,3 +1012,4 @@ If your verdict is `DO NOT SEAL`, make the hand-off self-contained: save your fi
 with each entry shaped exactly `{ "family": "...", "summary": "...", "counterexample": "..." }`. Then report two things verbatim: the exact temporary file path, and the exact command, using this change's own contract id (shown above as **Contract**): `prismatica seal <id> --request-changes --findings <that path>`. The owner should never have to reconstruct that JSON from your prose by hand.
 
 Current policy: acceptance evidence is the exact NAMED test, never a whole test file. After a rejection, rework is judged by the invariant FAMILY a finding named, not by matching its exact wording. A Check already bound to the reviewed head is proof — it is not to be rerun wholesale. Use the stored rejection findings from the sealed review record, verbatim, rather than re-deriving them from memory. A finding names an invariant: sweep the repository for every instance of it and list each one found plus the consumers checked clean, in one round — not one counterexample at a time.
+
