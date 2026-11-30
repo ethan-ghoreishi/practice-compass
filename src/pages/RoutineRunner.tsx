@@ -242,10 +242,9 @@ export default function RoutineRunner() {
         <div className="timer-ring" style={{ background: 'var(--tone-good-soft)' }}>
           <div style={{ display: 'grid', placeItems: 'center', gap: 6 }}>
             <CheckIcon width={48} height={48} style={{ color: 'var(--tone-good)' }} />
-            <div className="title-md">Routine complete</div>
+            <div className="title-md">{saved === 'saved' ? 'Routine complete' : 'Finishing routine'}</div>
           </div>
         </div>
-        {recorded.size > 0 && (
           <div className="tiny" role="status" style={{ color: saved === 'failed' ? 'var(--tone-alert)' : undefined }}>
             {saved === 'failed' ? (
               <>
@@ -267,10 +266,9 @@ export default function RoutineRunner() {
               </span>
             )}
           </div>
-        )}
         {recorded.size > 0 ? (
           <div className="card stack-sm" style={{ textAlign: 'left' }}>
-            <div className="section-label">Recorded</div>
+            <div className="section-label">{saved === 'saved' ? 'Recorded' : 'Waiting to save'}</div>
             {/* textAlign 'start' on the row itself: the card above pins a
                 physical 'left', so without this the row resolves a Farsi
                 item's direction but never carries it to the alignment —
@@ -299,8 +297,8 @@ export default function RoutineRunner() {
         </p>
         {/* A question typed as the run ended stays open, its words and controls intact. */}
         <TeacherQuestionCapture recover session={result.startedAt} />
-        {recorded.size > 0 && <RoutineCapture blockIds={result.blockIds} />}
-        <button className="btn btn-primary btn-lg" onClick={() => navigate(backTo)}>
+        {saved === 'saved' && recorded.size > 0 && <RoutineCapture blockIds={result.blockIds} />}
+        <button className="btn btn-primary btn-lg" disabled={saved !== 'saved'} onClick={() => navigate(backTo)}>
           {stage ? `Back to ${stage.code}` : 'Back'}
         </button>
       </div>

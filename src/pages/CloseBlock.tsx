@@ -32,6 +32,7 @@ import {
   type ReviewType,
 } from '../domain';
 import { sessionElapsedSeconds, useStore } from '../store/useStore';
+import { storageSettled } from '../store/idb';
 import { getItem, instrumentName, itemBlocks } from '../store/lookups';
 import { Field, OptionPills, RatingInput } from '../components/ui';
 import { CheckIcon, PlayIcon } from '../components/icons';
@@ -63,6 +64,7 @@ const RESULT_BUTTON_LIST: { value: BlockResult; label: string }[] = [
 export default function CloseBlock() {
   const db = useStore((s) => s.db);
   const active = useStore((s) => s.active);
+  const [closing, setClosing] = useState<{ key: string; failed: boolean } | null>(null);
   const closeSession = useStore((s) => s.closeSession);
   const cancelSession = useStore((s) => s.cancelSession);
   const resumeSession = useStore((s) => s.resumeSession);
@@ -189,7 +191,7 @@ export default function CloseBlock() {
       reviewType: override.reviewType ?? base?.reviewType ?? 'retention',
       // The rationale explains the DATE. Once the owner sets their own, quoting
       // the engine's reason would explain a number it did not choose.
-      rationale: base && dueDate === base.dueDate ? base.rationale : 'The date you chose.',
+      rationale: override.dueDate !== undefined ? 'The date you chose.' : base!.rationale,
     };
   }, [item, result, now, params, override, scope, intent]);
 
@@ -261,6 +263,22 @@ export default function CloseBlock() {
     if (item && intent && !reviewOverrideSurvivesResultChange(item, now, params, { scope: next, intent })) setOverride(null);
   }
 
+  function acknowledgeClose(key: string) {
+    setClosing({ key, failed: false });
+    void storageSettled().then(() => {
+      dropCloseDraft(key);
+      navigate(useStore.getState().activePlan ? '/plan' : '/');
+    }, () => setClosing({ key, failed: true }));
+  }
+
+  if (closing) return (
+    <div className="stack">
+      <h1 className="page-title">Closing practice</h1>
+      <p role="status">{closing.failed ? 'This block has not been saved on this device. Try again to keep the result and its minutes.' : 'Saving…'}</p>
+      {closing.failed && <button className="btn btn-primary" onClick={() => { useStore.getState().persistAgain(); acknowledgeClose(closing.key); }}>Try again</button>}
+    </div>
+  );
+
   if (!active || !item) {
     return (
       <div className="stack" style={{ textAlign: 'center', paddingTop: 'var(--space-6)' }}>
@@ -318,6 +336,7 @@ export default function CloseBlock() {
     if (effortPick !== null) itemEdits.difficulty = effortPick;
     if (intentPick !== null) itemEdits.returnIntent = intentPick;
 
+    keepDraft();
     closeSession({
       result: finalResult,
       scope,
@@ -339,13 +358,10 @@ export default function CloseBlock() {
           ? { text: teacherQText.trim(), lessonId: questionLesson?.id }
           : undefined,
     });
-    dropCloseDraft(draftKey);
-    // If a Session Plan is running, return to it (closeSession advanced it).
-    navigate(useStore.getState().activePlan ? '/plan' : '/');
+    acknowledgeClose(draftKey);
   }
 
-  /** Back to practising THIS block: what is typed here waits for its Finish. */
-  function practiseMore() {
+  function keepDraft() {
     holdCloseDraft({
       key: draftKey,
       result,
@@ -362,6 +378,10 @@ export default function CloseBlock() {
       scope,
       intentPick,
     });
+  }
+
+  function practiseMore() {
+    keepDraft();
     resumeSession();
     navigate('/active');
   }

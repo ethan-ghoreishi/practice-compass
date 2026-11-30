@@ -1077,7 +1077,12 @@ describe('live practice tools', () => {
         await page.clock.runFor(60_000);
         await sessionLine(2, planned - 2).waitFor();
         await page.getByRole('button', { name: 'Finish' }).click();
+        await page.getByRole('button', { name: 'Save without a result' }).waitFor();
+        await holdWrites(page);
         await page.getByRole('button', { name: 'Save without a result' }).click();
+        await page.getByRole('heading', { name: 'Closing practice' }).waitFor();
+        await answerWrites(page, false);
+        await page.getByRole('button', { name: 'Try again' }).click();
         await page.getByRole('button', { name: 'End the plan' }).waitFor();
         // Back between blocks: the saved row is done and its clock time counted once.
         await sessionLine(2, planned - first.minutes).waitFor();
@@ -1210,7 +1215,12 @@ describe('live practice tools', () => {
         await page.getByRole('button', { name: 'Delete item' }).click();
         await page.getByRole('navigation', { name: 'Primary' }).waitFor();
         await goTo(app, '/routine/rt-live');
+        await holdWrites(page);
         await page.getByRole('button', { name: 'Finish & save' }).click();
+        await page.getByText('Finishing routine', { exact: true }).waitFor();
+        await answerWrites(page, false);
+        await page.getByRole('button', { name: 'Try again' }).click();
+        await page.getByText('Routine complete', { exact: true }).waitFor();
         await page.getByText('Nothing was recorded from this run.', { exact: true }).waitFor();
         await page.getByText('1 min of session time', { exact: true }).waitFor();
         expect((await db(app)).blocks.filter((b) => b.practiceItemId === A), engine).toEqual([]);

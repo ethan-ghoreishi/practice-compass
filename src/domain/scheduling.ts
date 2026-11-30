@@ -181,9 +181,8 @@ export interface ReviewDecision {
  */
 export function reviewDateOwner(item: PracticeItem): 'your date' | 'fixed cadence' | 'set by the app' | 'an older date' {
   const mode = item.reviewMode ?? 'auto';
-  if (mode === 'manual') return 'your date';
-  if (mode === 'interval') return 'fixed cadence';
   if (item.nextReviewSource === 'user') return 'your date';
+  if (mode === 'interval' && item.nextReviewSource === 'auto') return 'fixed cadence';
   if (item.nextReviewSource === 'auto') return 'set by the app';
   return 'an older date';
 }
@@ -195,7 +194,7 @@ function protectedDateStands(item: PracticeItem): string {
     ? 'Your own date for this item stands'
     : owner === 'fixed cadence'
       ? 'Its fixed-cadence date stands'
-      : 'Its date stands — who set it is not recorded, so it is kept';
+      : owner === 'set by the app' ? 'The date set by the app stands' : 'Its date stands — who set it is not recorded, so it is kept';
 }
 
 export function isProtectedPendingDate(item: PracticeItem, now: Date): boolean {
@@ -324,7 +323,7 @@ export function decideReview(args: {
 
   // 2. The owner sets this item's dates by hand.
   if (mode === 'manual') {
-    return keep('You choose this item’s dates — the existing one stands.');
+    return keep(item.nextReviewDate ? protectedDateStands(item) + '.' : 'You choose this item’s dates. No date is scheduled.');
   }
 
   // W. Working on this: short useful returns, spacing state never touched.

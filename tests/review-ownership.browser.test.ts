@@ -372,6 +372,21 @@ describe('handing a review date back to the app', () => {
       const autoAfter = await facts(app, AUTO_DUE);
       expect([autoAfter.nextReviewDate, autoAfter.nextReviewSource === 'user']).toEqual([shownDate || undefined, false]);
 
+      await goTo(app, `/items/${AUTO_DUE}`);
+      await page.getByRole('button', { name: 'Start a block' }).click();
+      await page.getByRole('button', { name: 'Finish' }).click();
+      await page.getByRole('button', { name: 'Same', exact: true }).click();
+      await page.getByRole('button', { name: 'Change', exact: true }).click();
+      const editor = page.getByLabel('Next review date');
+      const existingDate = await editor.inputValue();
+      await editor.fill('2027-12-15');
+      await editor.fill(existingDate);
+      await page.getByText('The date you chose.', { exact: false }).first().waitFor();
+      await page.getByRole('button', { name: 'Save block' }).click();
+      await page.getByRole('navigation', { name: 'Primary' }).waitFor();
+      await reload(app);
+      expect(await facts(app, AUTO_DUE)).toMatchObject({ nextReviewDate: existingDate, nextReviewSource: 'user' });
+
       // --- 9. A date WITHOUT a recorded owner stays uncertain -------------
       // An automatic-mode item holding a date nobody recorded the source of
       // is never "You chose" and never "the app manages": it says the source
@@ -388,6 +403,12 @@ describe('handing a review date back to the app', () => {
             ...now9,
             attachments: [],
             items: now9.items.map((i) => {
+              if (i.id === FARSI_ITEM) return { ...i, reviewMode: 'interval', nextReviewSource: 'user' };
+              if (i.id === ROWLESS) {
+                const older = { ...i, reviewMode: 'manual', nextReviewDate: '2027-01-22' };
+                delete older.nextReviewSource;
+                return older;
+              }
               if (i.id !== 'i-english') return i;
               const rest: Record<string, unknown> = { ...i, reviewMode: 'auto' };
               delete rest.nextReviewSource;
@@ -410,6 +431,11 @@ describe('handing a review date back to the app', () => {
       // Working, focused and Keep fresh, whole: the date stands in both, and
       // neither summary calls it the musician's own. Saved, it is still
       // nobody's on record.
+      await goTo(app, '/items/' + FARSI_ITEM);
+      await page.getByText(/Fixed cadence: every .* You chose this date/).waitFor();
+      await goTo(app, '/items/' + ROWLESS);
+      await page.getByText(/You set each date yourself.*Who set this date is not recorded/).waitFor();
+      await goTo(app, '/items/i-english');
       const unknownBefore = await facts(app, 'i-english');
       await page.getByRole('button', { name: 'Start a block' }).click();
       await page.getByRole('button', { name: 'Finish' }).click();

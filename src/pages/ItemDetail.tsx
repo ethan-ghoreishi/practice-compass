@@ -746,6 +746,9 @@ function ReviewOwnership({ item, now: polledNow }: { item: PracticeItem; now: Da
               : mode === 'interval'
                 ? `Fixed cadence: every ${item.reviewIntervalDays ?? 7} days.`
                 : 'You set each date yourself.'}
+            {mode !== 'auto' && item.nextReviewDate && (item.nextReviewSource === 'user'
+              ? ' You chose this date.'
+              : !item.nextReviewSource ? ' Who set this date is not recorded.' : '')}
           </span>
         </div>
         {!engineOwnsDate && (
