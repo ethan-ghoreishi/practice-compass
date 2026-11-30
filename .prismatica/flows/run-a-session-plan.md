@@ -34,8 +34,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-01T19:48:03.914Z
-        commit: 1e1365e0899aa993d5be6c8777103ec551cf8be1
+        at: 2026-11-30T23:40:37.875Z
+        commit: 4c7e6f5091ec491f58318918599a4732be1e8902
     - actor: The musician
       action: Reorders (Move earlier / Move later, by keyboard or touch), swaps,
         removes or regenerates segments until the shape looks right.
@@ -51,10 +51,9 @@ truth:
       changes: Only a local copy of the plan — nothing is saved yet.
       assumes: []
       evidence:
-        method: inferred
-        at: 2026-11-30T05:28:19.302Z
-        note: Giving freed time to one row can exceed its automatic cap. Upcoming rows
-          can move during practice and credit waits for the block save.
+        method: manual
+        at: 2026-11-30T23:40:37.875Z
+        commit: 4c7e6f5091ec491f58318918599a4732be1e8902
     - actor: The musician
       action: Taps 'Start plan' — or, when class work is left out, 'Start without N
         class items', a choice bound to exactly that coverage.
@@ -68,10 +67,9 @@ truth:
         synced), and the chosen length is remembered for this instrument.
       assumes: []
       evidence:
-        method: inferred
-        at: 2026-11-30T05:28:19.302Z
-        note: Giving freed time to one row can exceed its automatic cap. Upcoming rows
-          can move during practice and credit waits for the block save.
+        method: manual
+        at: 2026-11-30T23:40:37.875Z
+        commit: 4c7e6f5091ec491f58318918599a4732be1e8902
     - actor: The musician
       action: Taps 'Start' on the current segment.
       shows: The ordinary active-block screen, with the segment's minutes as the
@@ -83,8 +81,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-01T19:48:03.914Z
-        commit: 1e1365e0899aa993d5be6c8777103ec551cf8be1
+        at: 2026-11-30T23:40:37.875Z
+        commit: 4c7e6f5091ec491f58318918599a4732be1e8902
     - actor: The musician
       action: Finishes and saves the block as usual.
       shows: Back on the plan, that segment reads 'done' with the minutes actually
@@ -95,10 +93,9 @@ truth:
         unplanned block.
       assumes: []
       evidence:
-        method: inferred
-        at: 2026-11-30T05:28:19.302Z
-        note: Giving freed time to one row can exceed its automatic cap. Upcoming rows
-          can move during practice and credit waits for the block save.
+        method: manual
+        at: 2026-11-30T23:40:37.875Z
+        commit: 4c7e6f5091ec491f58318918599a4732be1e8902
     - actor: The musician
       action: Skips any segment not yet started, skips the running one with 'Skip this
         one — save nothing', or ends the plan at any time; Finish (then Save,
@@ -111,10 +108,9 @@ truth:
         logged block untouched.
       assumes: []
       evidence:
-        method: inferred
-        at: 2026-11-30T05:28:19.302Z
-        note: Giving freed time to one row can exceed its automatic cap. Upcoming rows
-          can move during practice and credit waits for the block save.
+        method: manual
+        at: 2026-11-30T23:40:37.875Z
+        commit: 4c7e6f5091ec491f58318918599a4732be1e8902
   endsWith: The plan leaves the saved practice blocks, with measured time and
     recorded minutes shown separately.
   variations:
@@ -261,4 +257,3 @@ The plan leaves the saved practice blocks, with measured time and recorded minut
 - The musician
 - The plan builder
 - The recommendation engine
-
