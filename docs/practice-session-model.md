@@ -509,3 +509,26 @@ The Check also exposed a distinction in the class-file family. Choosing a class 
 | `sync-retry-is-bounded` | The engine test stopped at one moved outcome. It never waited for Settings to finish. | “sync stops on a failed save, bounds moving copies and honours the next request” injects a real IndexedDB quota failure. Sync makes zero GitHub calls and export recovers the durable copy. After a successful edit, the test counts remote head reads for persistent movement, a settled retry and a new online request during the last comparison. |
 | `rollback-route-after-storage-upgrade` | AC14 restored the backup before upgrading the origin. | “session model inbound doors preserve live practice and fail before replacing data” cold-loads the previous build on the upgraded origin, then restores the pre-upgrade export on that Mac in a fresh profile. It compares all restored records and file bytes and reads back the original upgraded profile. |
 | `operator-compatible-release` | AC8 proved request recovery through a healthy release. The earlier native rehearsal switched releases with no pending receipt. Its procedure was then committed with no recorded run, and no test ran the shell's pending-note gates. | AC8 checks the four-module handshake and reads the same request through a restored release. “a pending recovery note survives every refused release switch before any connection” runs the shell's lock, destination, release-record and rollback gates in the Mac Check (skipped on ubuntu CI). The 30 November native run in `docs/nas-topology.md` records what was observed over SSH. It also found two ways a pair that was never the prior one could end up at the newest kept path `rollback` chooses: a failed install swap, and a rollback's own swap. Both are fixed and the fixes observed. |
+
+### Rework of the `operator-compatible-release` finding sealed on 30 November (19:45)
+
+**Invariant.** A release rollback restores the pair that the live app replaced, or nothing. The live app's own record names that pair. `install` writes the record into the candidate before the one atomic swap, so the swap commits the record with the app. No later step can corrupt it. Bundle names, their times, the clock and NAS digests that match are never evidence.
+
+**What 7902aa0 and its test missed.** That fix kept choosing by the newest `(kept …)` name. It made correctness depend on two best-effort relabels after a swap, so an interruption or a failed relabel undid it. It was proved only by one happy-path native sequence, with no named test.
+
+**Consumers.**
+
+- `install`, fixed: it writes the record before staging.
+- `rollback`, fixed: it reads only the live app's record, and the glob and sort are gone.
+- The `(not installed …)` and `(rolled back …)` relabels are now labels only.
+- Checked clean: the Swift `--switch-app`, which is the swap itself, and Swift line 266, a human instruction. Also the pending-note gate, which still refuses first, and the older-launcher `PC_REMOTE_DIR` branch, which is unchanged.
+
+**Proof.** The named test “a release rollback restores only the pair the live app replaced” runs in the Mac Check and is skipped on ubuntu CI. It drives the real `install` and `rollback` with the real compiled swap in a temporary home. A local stand-in NAS runs each release's real four modules, so every release answers `version` identically. The test covers:
+
+- a clock set back a year;
+- a never-installed candidate under the newest kept name;
+- a relabel undone after a rollback;
+- an older-launcher predecessor;
+- a live app with no record beside kept apps the NAS would accept.
+
+Run against the 7902aa0 launcher, it fails at the first rollback, which activates the never-installed candidate. The native run over SSH is in `docs/nas-topology.md`.

@@ -387,11 +387,22 @@ its release folder from that bundle. The replaced app
 is kept whole; every release folder stays. Before EVERY change (apply, retry,
 resume, rollback-change) the launcher asks the configured release for its
 `version` and sends nothing unless it is exactly the recorded one.
-`setar-operator.sh rollback` restores the most recent kept app AND its own
-release folder, after checking that release still answers as recorded. The app
-it replaces is set aside as `(rolled back …)`, and a candidate whose install
-never switched as `(not installed …)`. Neither is a kept app, so a later
-rollback goes further back and never forward. A
+`setar-operator.sh rollback` restores the pair the INSTALLED app replaced, and
+nothing else. Before the swap, `install` writes into the candidate
+(`Contents/Resources/replaced`) the kept path the current app will move to and
+that app's release folder. The one atomic swap that makes the candidate live
+therefore also makes that record true. A swap that never happens leaves the
+live app and its own record as they were. Rollback reads only the live app's
+record. It refuses when there is no record: a first install, or an app installed
+before the record existed, which covers every bundle on this Mac before
+2026‑11‑30. It also refuses when the kept bundle is gone, is not this action, or
+records another release folder. Only then does it ask that release to answer as
+recorded. The restored app's own record names the pair before it, so a second
+rollback goes further back and never forward. Bundle names (`(kept …)`,
+`(rolled back …)`, `(not installed …)`), their times, the clock and matching
+NAS digests decide nothing, so failed or interrupted relabels cannot mislead
+rollback. Run rollback from the current launcher: an older installed launcher
+still picks the newest kept name. A
 state folder other than the established one is refused for every journal
 command, so an empty one can never read as "nothing filed" beside a pending
 change. A lost reply to a change is reported as unknown; the next launch
@@ -529,3 +540,31 @@ A separate Swift controller test compiled the current `run`, `questions`, `confi
 **Not covered.** The owner-walkthrough app in the real home still runs the launcher installed at 05:32 on 30 November. Reinstalling it from the lane needs the owner's go-ahead. The real GUI dialogs were not driven here; the Swift controller test above covers the receipt logic. Production was not touched.
 
 Portable proof: "a pending recovery note survives every refused release switch before any connection" (`tests/setar-operator.test.ts`) runs the four pending-note gates of the shell, plus a control that reaches the NAS step. It needs macOS's `lockf` and `plutil`, so it runs in the Mac Check and is skipped on ubuntu CI.
+
+#### Named test and native run: a release rollback restores only the pair the live app replaced
+
+**What was wrong.** Rollback chose the newest `(kept …)` name. Best-effort steps wrote those names, before the swap or after it. An interrupted or failed install, or a relabel after a rollback that failed, could put a pair that was never the prior one at that name. Moving the clock back could rank an older pair first. Matching NAS digests prove nothing, because every release built from the same files answers `version` identically. The rule is now in the rollback paragraph above: the live app's own record, committed by the swap.
+
+**Portable proof.** The named test “a release rollback restores only the pair the live app replaced” (`tests/setar-operator.test.ts`) runs in the Mac Check and is skipped on ubuntu CI. Substitute: the launcher copy's `/usr/bin/ssh` runs each remote command locally, against releases holding the real four modules under the real Node. The swap is the real compiled `--switch-app`. Run against the 7902aa0 launcher, the first rollback activated the never-installed candidate.
+
+**Native run, 2026‑11‑30, 20:19–20:20 UTC, by the builder.**
+
+- **Launcher.** This lane's `scripts/setar-operator.sh` (sha256 `5b7dc68f4234`), with real `/usr/bin/ssh` and the Keychain login.
+- **Mac.** A temporary home whose `Library/Keychains` links to the owner's. The first attempt, without that link, waited at the Keychain lookup before any NAS step. It was stopped, and nothing had switched.
+- **NAS.** A new owner-only family, `pc-operator-rehearsal-20261129/family-rollback-20261130` (mode 700, no ACL), with a copy of the synthetic archive, new state and releases folders, and the substitute `publish.sh`. No change was applied, so the substitute was only checked, never run.
+- **Tree.** The sha256 of every file in a bundle.
+
+| step | observed |
+| --- | --- |
+| `install` (A, first, `PC_NEW_STATE=1`) | release `201932-SY9QpoWN`; tree `77affae98f2b`; no `replaced` record (nothing before it) |
+| `install` (B) | release `201937-WEcdEfT2`. B's record names `Setar classes (kept 20261130-201937-12252).app` and A's release. **The real swap left A there unchanged, tree `77affae98f2b`.** |
+| `install` (D) with the live app `chflags uchg` | "The installed app could not be switched…". B stayed live. D's candidate (release `201945-NstImLi1`) was relabelled `(not installed …)`, then moved by hand to `(kept 99991231-235959-1)`, the newest kept name, as an interrupted install leaves it |
+| the three releases' `version`, read on the NAS | identical (`2b6998778de4`): D's never-installed release passes every NAS check |
+| `rollback` | restored A (`{"release":"…201932-SY9QpoWN"}`), live tree `77affae98f2b`. B was relabelled `(rolled back …)`. D was not considered. |
+| `rollback` again | "The installed app records no pair it replaced…; nothing was changed." All three bundles were unchanged. |
+
+**Production**, read-only, the same day: the four runtime files still hash `f3f15f9f3517`, `e00454df18c8`, `a60a573597c1` and `a398054a5d07`, and the operator is not deployed there.
+
+**The owner's real home** was read only. Its live app (installed 05:32) has no `replaced` record, so this launcher's `rollback` there refuses. Neither `(kept 20261130-052709-42826)`, the never-installed bundle, nor any older kept bundle can be reached. Rollback becomes available after the next owner-approved `install`.
+
+**Not repeated:** the clock reversal, an older-launcher predecessor and an undone relabel after a rollback. The named test covers them with the same swap, and the SSH hop does not change which bundle is chosen.

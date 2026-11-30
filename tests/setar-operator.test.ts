@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { applyDecision, outstanding, previewDecision, publisherReady, requestStatus, resumeRequest, retryPublication } from '../scripts/setar-operator.mjs';
@@ -483,4 +483,121 @@ describe('the Mac launcher', () => {
     expect(await sh('install')).toEqual({ refused: true, error: 'Could not create a new release in the owner-only NAS releases folder. The installed app is unchanged.' });
     expect(untouched()).toEqual(bound);
   });
+
+  // The REAL install and rollback, with the REAL compiled --switch-app swap, in a temporary home on this Mac.
+  // The one substitute, said so: the launcher copy's /usr/bin/ssh runs each remote command line here, so the
+  // "NAS" is this Mac running each release's real four modules under the real Node. Every release is built from
+  // the same files and answers `version` identically, so no name, time or digest tells them apart; only the
+  // release folder does. The SSH hop itself is the native run in docs/nas-topology.md.
+  it.runIf(process.platform === 'darwin')('a release rollback restores only the pair the live app replaced', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'setar-release-'));
+    const home = join(base, 'home');
+    const support = join(home, 'Library', 'Application Support', 'PracticeCompass');
+    mkdirSync(support, { recursive: true });
+    const apps = join(home, 'Applications');
+    const live = join(apps, 'Setar classes.app');
+    const [src, bin, nasBin, releases] = ['release', 'bin', 'nas-bin', 'releases'].map((d) => join(base, d));
+    for (const d of [src, bin, nasBin, releases]) mkdirSync(d, { mode: 0o700 });
+    chmodSync(releases, 0o700);
+    for (const f of ['setar-operator.mjs', 'setar-archive-maintenance.mjs', 'scan-setar-classes.mjs', 'publish-setar-index.mjs', 'setar-operator.swift']) {
+      copyFileSync(join(process.cwd(), 'scripts', f), join(src, f));
+    }
+    const exe = (path: string, body: string) => (writeFileSync(path, `#!/bin/sh\n${body}\n`), chmodSync(path, 0o755));
+    writeFileSync(join(src, 'setar-operator.sh'), readFileSync(join(process.cwd(), 'scripts', 'setar-operator.sh'), 'utf8').replaceAll('/usr/bin/ssh', join(bin, 'ssh')));
+    exe(join(bin, 'ssh'), `for a; do last=$a; done\nPATH='${nasBin}':"$PATH" exec /bin/sh -c "$last"`);
+    exe(join(nasBin, 'stat'), 'exec /usr/bin/stat -f %Lp "$3"'); // the NAS's GNU `stat -c %a <path>`
+    const clock = join(base, 'clock');
+    exe(join(bin, 'date'), `exec cat '${clock}'`); // the launcher's only clock, set per step below
+    const { root, state } = scratch();
+    const publisher = join(base, 'publish.sh');
+    writeFileSync(publisher, 'exit 1\n'); // checked as present, never run here
+    const conf = join(support, 'setar-operator.conf');
+    writeFileSync(
+      conf,
+      [
+        'PC_NAS_HOST=nas.invalid',
+        'PC_NAS_ACCOUNT=operator',
+        'PC_KEYCHAIN_ACCOUNT=Operator',
+        `PC_REMOTE_NODE=${process.execPath}`,
+        `PC_REMOTE_DIR=${join(releases, 'none')}`,
+        `PC_REMOTE_RELEASES=${releases}`,
+        `PC_ARCHIVE_ROOT=${root}`,
+        `PC_STATE_DIR=${state}`,
+        `PC_REMOTE_PUBLISH=/bin/sh ${publisher}`,
+        '',
+      ].join('\n'),
+    );
+    const sh = (cmd: string, at: string) => {
+      writeFileSync(clock, `${at}\n`);
+      const env = { ...process.env, HOME: home, PC_OPERATOR_CONF: conf, PC_NEW_STATE: '1', PATH: `${bin}:${process.env.PATH}` };
+      return run('sh', [join(src, 'setar-operator.sh'), cmd], { encoding: 'utf8', env }).then(
+        (r) => JSON.parse(r.stdout.trim().split('\n').pop()!),
+        (e: { stdout: string }) => JSON.parse(e.stdout.trim().split('\n').pop()!),
+      );
+    };
+    const resources = (bundle: string) => join(bundle, 'Contents', 'Resources');
+    const releaseOf = (bundle: string) => readFileSync(join(resources(bundle), 'release-dir'), 'utf8').trim();
+    const tree = (dir: string) =>
+      readdirSync(dir, { recursive: true, withFileTypes: true })
+        .filter((e) => e.isFile())
+        .map((e) => `${relative(dir, join(e.parentPath, e.name))} ${sha(readFileSync(join(e.parentPath, e.name)))}`)
+        .sort();
+    const shelf = () => Object.fromEntries(readdirSync(apps).filter((n) => n.endsWith('.app')).map((n) => [n, tree(join(apps, n))]));
+    const named = (prefix: string) => readdirSync(apps).filter((n) => n.startsWith(prefix));
+    try {
+      // A: the first install, so nothing before it; then given an OLDER launcher (no --switch-app), which reads
+      // its release from the configuration.
+      expect(await sh('install', '20261201-090000')).toMatchObject({ installed: live });
+      const rA = releaseOf(live);
+      writeFileSync(join(resources(live), 'setar-operator.sh'), '#!/bin/sh\n# an older launcher: its release is the configuration\'s PC_REMOTE_DIR\n');
+      const treeA = tree(live);
+      // B replaces A. The real swap leaves A whole, byte for byte, at its kept path.
+      expect(await sh('install', '20261202-090000')).toMatchObject({ installed: live });
+      const rB = releaseOf(live);
+      const [keptA] = named('Setar classes (kept ');
+      expect([keptA.startsWith('Setar classes (kept 20261202-090000-'), tree(join(apps, keptA))]).toEqual([true, treeA]);
+      const treeB = tree(live);
+      // C replaces B with the clock set back a year: B's kept name now sorts BEFORE A's.
+      expect(await sh('install', '20260101-090000')).toMatchObject({ installed: live });
+      const rC = releaseOf(live);
+      const [keptB] = named('Setar classes (kept ').filter((n) => n !== keptA);
+      expect([keptB < keptA, tree(join(apps, keptB))]).toEqual([true, treeB]);
+      // D never switches (the live app made unswappable). Its candidate, valid on the NAS, is then left under
+      // the NEWEST kept name, as an interrupted install or a failed relabel leaves it.
+      await run('chflags', ['uchg', live]);
+      expect(await sh('install', '20261203-090000')).toEqual({ refused: true, error: 'The installed app could not be switched. Its previous release is still active.' });
+      await run('chflags', ['nouchg', live]);
+      expect(releaseOf(live)).toBe(rC);
+      const [neverInstalled] = named('Setar classes (not installed ');
+      const rD = releaseOf(join(apps, neverInstalled));
+      renameSync(join(apps, neverInstalled), join(apps, 'Setar classes (kept 99991231-235959-1).app'));
+      const version = (rel: string) => run(process.execPath, [join(rel, 'setar-operator.mjs'), 'version'], { encoding: 'utf8' }).then((r) => r.stdout);
+      expect(new Set(await Promise.all([rA, rB, rC, rD].map(version))).size).toBe(1);
+
+      // Rollback 1 follows C's record to B: never the newest name (D), never the newest time (A).
+      expect(await sh('rollback', '20261204-090000')).toEqual({ restored: live, release: rB });
+      expect(tree(live)).toEqual(treeB);
+      // C, just replaced, is then put back under a newer kept name still, as a failed relabel or an interrupted
+      // rollback leaves it.
+      const [rolledBack] = named('Setar classes (rolled back ');
+      expect(releaseOf(join(apps, rolledBack))).toBe(rC);
+      renameSync(join(apps, rolledBack), join(apps, 'Setar classes (kept 99991231-235959-2).app'));
+      // Rollback 2 follows B's record further back to A, never forward to C; A's older launcher gets its
+      // release through the configuration.
+      expect(await sh('rollback', '20261205-090000')).toEqual({ restored: live, release: rA });
+      expect(tree(live)).toEqual(treeA);
+      expect(readFileSync(conf, 'utf8')).toContain(`PC_REMOTE_DIR=${rA}\n`);
+      // Rollback 3: A records nothing before it, so nothing moves, beside kept apps for C and D the NAS would accept.
+      const before = [shelf(), readFileSync(conf, 'utf8')];
+      expect(named('Setar classes (kept ').map((n) => releaseOf(join(apps, n))).sort()).toEqual([rC, rD].sort());
+      expect(await sh('rollback', '20261206-090000')).toEqual({
+        refused: true,
+        error: 'The installed app records no pair it replaced (it was the first, or installed before this record existed), so there is nothing to put back; nothing was changed.',
+      });
+      expect([shelf(), readFileSync(conf, 'utf8')]).toEqual(before);
+    } finally {
+      await run('chflags', ['-R', 'nouchg', base]).catch(() => undefined);
+      rmSync(base, { recursive: true, force: true });
+    }
+  }, 120_000);
 });

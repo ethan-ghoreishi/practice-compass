@@ -5,10 +5,12 @@
 #   setar-operator.sh apply|retry|resume|rollback-change     a change: checked against this release first
 #   setar-operator.sh check      read the configuration and say whether it is complete (no connection)
 #   setar-operator.sh install    install a NAS release and "Setar classes.app" TOGETHER (the ones replaced are kept)
-#   setar-operator.sh rollback   put the most recent kept app AND its NAS release back (the current app is set aside as "rolled back")
+#   setar-operator.sh rollback   put back the app AND NAS release the installed app replaced (the current app is set aside as "rolled back")
 #
 # Nothing is ever deleted: every replaced app is renamed aside with its time,
-# and every NAS release stays in its own folder.
+# and every NAS release stays in its own folder. Those names are labels for
+# people: rollback follows only the installed app's own record of the pair it
+# replaced, written inside it before the one swap that made it live.
 #
 # It runs ONE fixed command on the NAS — setar-operator.mjs in this release's
 # own owner-only folder, with the maintenance writer, scanner and publisher
@@ -207,10 +209,12 @@ PLIST
     [ ! -e "$kept" ] || refuse "The rollback path already exists. Try the install again."
     candidate="$work/Setar classes.app"
     if [ -d "$app" ]; then
+      # What this candidate replaces travels inside it, so the swap that makes it live is the one commit of that history.
+      { printf '%s\n' "${kept##*/}"; cat "$app/Contents/Resources/release-dir" 2>/dev/null || :; } > "$candidate/Contents/Resources/replaced"
       mv "$candidate" "$kept"
       candidate="$kept"
     fi
-    # A candidate that never switched is not a pair to roll back to: move it off the kept name.
+    # A label only: nothing records this candidate as replaced, so no rollback can reach it.
     "$candidate/Contents/MacOS/Setar classes" --switch-app "$candidate" "$app" || {
       [ "$candidate" != "$kept" ] || mv "$kept" "$apps/Setar classes (not installed $stamp-$$).app" || :
       refuse "The installed app could not be switched. Its previous release is still active."
@@ -222,13 +226,19 @@ PLIST
     lock_app
     [ ! -e "$note" ] || refuse "A change is pending. Repair the installed pair with its matching installer and reopen Setar classes before rolling back."
     stamp=$(date +%Y%m%d-%H%M%S)
-    kept=$(ls -d "$apps"/"Setar classes (kept "*").app" 2>/dev/null | sort | tail -n 1)
-    [ -n "$kept" ] || refuse "There is no kept Setar classes app to put back."
-    ours "$kept" || refuse "The kept copy is not this action; nothing was changed."
     if [ -d "$app" ]; then ours "$app" || refuse "Something else is installed as Setar classes.app; it was left as it is."; fi
-    # The kept app names its own NAS release; it must still answer exactly as recorded before anything switches.
+    # Only the installed app's own record names the pair it replaced; a bundle's name, time or NAS answer never does.
+    record="$app/Contents/Resources/replaced"
+    [ -f "$record" ] || refuse "The installed app records no pair it replaced (it was the first, or installed before this record existed), so there is nothing to put back; nothing was changed."
+    name=$(sed -n 1p "$record"); was=$(sed -n 2p "$record")
+    case "$name" in ''|*/*) refuse "The installed app's record of the pair it replaced is not readable; nothing was changed." ;; esac
+    kept="$apps/$name"
+    [ -d "$kept" ] || refuse "The pair the installed app replaced is no longer where it was kept; nothing was changed."
+    ours "$kept" || refuse "The kept copy is not this action; nothing was changed."
+    # The kept app names its own NAS release; it must be the one replaced, and still answer exactly as recorded, before anything switches.
     prev=$(cat "$kept/Contents/Resources/release-dir" 2>/dev/null) || prev=''
     [ -n "$prev" ] || refuse "The kept app records no NAS release, so app and NAS cannot be put back together; nothing was changed."
+    [ "$prev" = "$was" ] || refuse "The kept app is not the pair the installed app replaced; nothing was changed."
     rc=0; have=$(nas "$(operator "$prev") version" </dev/null) || rc=$?
     [ "$rc" != 255 ] || refuse "The NAS could not be reached, or it refused this Mac's login. Nothing was changed."
     [ "$rc" = 0 ] && [ "$have" = "$(cat "$kept/Contents/Resources/release.json")" ] || refuse "The kept app's NAS release no longer answers as recorded; nothing was changed."
@@ -241,7 +251,7 @@ PLIST
     fi
     switcher="$app/Contents/MacOS/Setar classes"
     "$switcher" --switch-app "$kept" "$app" || refuse "The installed app could not be switched. Its previous release is still active."
-    # The pair just replaced is newer, not a prior one: off the kept name, so the next rollback goes further back.
+    # A label only: the restored app's own record already names the pair before it, so the next rollback goes further back.
     [ ! -e "$kept" ] || mv "$kept" "$apps/Setar classes (rolled back $stamp-$$).app" || :
     printf '{"restored":"%s","release":"%s"}\n' "$app" "$prev"
     ;;
