@@ -595,6 +595,21 @@ describe('the Mac launcher', () => {
         error: 'The installed app records no pair it replaced (it was the first, or installed before this record existed), so there is nothing to put back; nothing was changed.',
       });
       expect([shelf(), readFileSync(conf, 'utf8')]).toEqual(before);
+      // A record still has to hold: the kept bundle it names must be there, be this action and record the release
+      // folder written beside its name. Each refusal changes nothing.
+      mkdirSync(join(apps, 'Something else.app', 'Contents'), { recursive: true });
+      const record = join(resources(live), 'replaced');
+      for (const [text, error] of [
+        [`Setar classes (kept 99991231-235959-1).app\n${rA}\n`, 'The kept app is not the pair the installed app replaced; nothing was changed.'],
+        [`../Applications/Setar classes (kept 99991231-235959-1).app\n${rD}\n`, "The installed app's record of the pair it replaced is not readable; nothing was changed."],
+        [`Setar classes (kept 20261130-052709-42826).app\n${rA}\n`, 'The pair the installed app replaced is no longer where it was kept; nothing was changed.'],
+        [`Something else.app\n${rA}\n`, 'The kept copy is not this action; nothing was changed.'],
+      ]) {
+        writeFileSync(record, text);
+        const unchanged = [shelf(), readFileSync(conf, 'utf8')];
+        expect(await sh('rollback', '20261207-090000')).toEqual({ refused: true, error });
+        expect([shelf(), readFileSync(conf, 'utf8')]).toEqual(unchanged);
+      }
     } finally {
       await run('chflags', ['-R', 'nouchg', base]).catch(() => undefined);
       rmSync(base, { recursive: true, force: true });

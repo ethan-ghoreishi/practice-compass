@@ -529,6 +529,7 @@ The Check also exposed a distinction in the class-file family. Choosing a class 
 - a never-installed candidate under the newest kept name;
 - a relabel undone after a rollback;
 - an older-launcher predecessor;
-- a live app with no record beside kept apps the NAS would accept.
+- a live app with no record beside kept apps the NAS would accept;
+- a record naming another release, a path, a gone bundle or a foreign bundle, each refused with nothing changed.
 
 Run against the 7902aa0 launcher, it fails at the first rollback, which activates the never-installed candidate. The native run over SSH is in `docs/nas-topology.md`.

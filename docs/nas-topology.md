@@ -394,9 +394,9 @@ that app's release folder. The one atomic swap that makes the candidate live
 therefore also makes that record true. A swap that never happens leaves the
 live app and its own record as they were. Rollback reads only the live app's
 record. It refuses when there is no record: a first install, or an app installed
-before the record existed, which covers every bundle on this Mac before
-2026‑11‑30. It also refuses when the kept bundle is gone, is not this action, or
-records another release folder. Only then does it ask that release to answer as
+by an earlier launcher (before `8b0c6a1`), including the owner's walkthrough app
+installed at 05:32 on 2026‑11‑30. It also refuses when the kept bundle is gone,
+is not this action, or records another release folder. Only then does it ask that release to answer as
 recorded. The restored app's own record names the pair before it, so a second
 rollback goes further back and never forward. Bundle names (`(kept …)`,
 `(rolled back …)`, `(not installed …)`), their times, the clock and matching
@@ -545,7 +545,7 @@ Portable proof: "a pending recovery note survives every refused release switch b
 
 **What was wrong.** Rollback chose the newest `(kept …)` name. Best-effort steps wrote those names, before the swap or after it. An interrupted or failed install, or a relabel after a rollback that failed, could put a pair that was never the prior one at that name. Moving the clock back could rank an older pair first. Matching NAS digests prove nothing, because every release built from the same files answers `version` identically. The rule is now in the rollback paragraph above: the live app's own record, committed by the swap.
 
-**Portable proof.** The named test “a release rollback restores only the pair the live app replaced” (`tests/setar-operator.test.ts`) runs in the Mac Check and is skipped on ubuntu CI. Substitute: the launcher copy's `/usr/bin/ssh` runs each remote command locally, against releases holding the real four modules under the real Node. The swap is the real compiled `--switch-app`. Run against the 7902aa0 launcher, the first rollback activated the never-installed candidate.
+**Portable proof.** The named test “a release rollback restores only the pair the live app replaced” (`tests/setar-operator.test.ts`) runs in the Mac Check and is skipped on ubuntu CI. Substitute: the launcher copy's `/usr/bin/ssh` runs each remote command locally, against releases holding the real four modules under the real Node. The swap is the real compiled `--switch-app`. It also writes records naming another release, a path, a gone bundle and a foreign bundle; each is refused with nothing changed. Run against the 7902aa0 launcher, the first rollback activated the never-installed candidate.
 
 **Native run, 2026‑11‑30, 20:19–20:20 UTC, by the builder.**
 
