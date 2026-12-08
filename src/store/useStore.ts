@@ -1,10 +1,13 @@
+import { useSyncExternalStore } from 'react';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { deleteBlob, idbStorage, installCommitting, storageSettled, storageWasEmpty } from './idb';
 import { dropNoteDraft, heldNoteDrafts, holdNoteDraft, notesHydrated, notesLanded, notesWritten } from './notesDrafts';
 import { withRevision } from './revision';
 import { primePracticeSound } from '../components/practiceCue';
+import type { WindowHold } from '../components/appUpdate';
 import {
+  hasUnfinishedPractice,
   acknowledgeThrough,
   partRelationRefusal,
   applyBlockStats,
@@ -195,6 +198,11 @@ export interface ArchiveCommitResult {
  * the retry says "Already current" over data that was never saved.
  */
 let archivePersistFailed = false;
+
+/** Read-only: the last archive commit was not saved on this device (a Try again is still owed). */
+export function archiveSaveFailed(): boolean {
+  return archivePersistFailed;
+}
 
 export interface ActiveSession {
   itemId: ID;
@@ -507,7 +515,14 @@ interface StoreState {
     /** This device's own media base, for converting a stored full URL. */
     verifiedBase?: string;
     now?: Date;
-  }) => { plan: ImportPlan; rev: number };
+  }) => {
+    plan: ImportPlan;
+    rev: number;
+    /** Whether Apply would change the database — the commit's own test (`applyArchiveImport`'s identity). */
+    changes: boolean;
+    /** The last archive commit was not saved on this device: memory holds a graph storage does not. */
+    unsaved: boolean;
+  };
   /** Apply a previewed plan in ONE mutation, and wait for IndexedDB to say so. */
   commitArchiveImport: (input: {
     index: SourceIndex;
@@ -784,11 +799,32 @@ function deleteBlobsOnceLanded(ids: ID[]): void {
     () => undefined,
   );
 }
+/**
+ * Whether this window's latest persisted write has NOT landed — in flight, or
+ * failed so that only memory holds it. Read-only: it watches the writes below
+ * and changes nothing about how, when or whether they are made. A reload now
+ * would lose what memory holds, so the update offer waits on it (`windowHold`).
+ */
+let unlanded = false;
+const unlandedListeners = new Set<() => void>();
+function noteUnlanded(next: boolean): void {
+  if (next === unlanded) return;
+  unlanded = next;
+  for (const fn of unlandedListeners) fn();
+}
+const subscribeUnlanded = (fn: () => void) => {
+  unlandedListeners.add(fn);
+  return () => void unlandedListeners.delete(fn);
+};
+
 const landingStorage: typeof jsonStorage = {
   ...jsonStorage,
   setItem: (name, value) => {
     const result = jsonStorage.setItem(name, value);
     const written = storageSettled();
+    noteUnlanded(true);
+    // Only the LATEST write decides: a later one that lands carries everything before it.
+    void written.then(() => written === storageSettled() && noteUnlanded(false), () => undefined);
     const db = (value.state as { db?: PracticeDB }).db;
     if (db) void written.then(() => notesLanded(db, written === storageSettled()), () => undefined);
     return result;
@@ -1438,10 +1474,8 @@ export const useStore = create<StoreState>()(
         // ONE statement, so the plan and the revision it was decided against
         // cannot drift apart across an await that does not exist yet.
         const { db, rev } = get();
-        return {
-          plan: planArchiveImport({ db, index, instrumentId, decisions, verifiedBase, now: now ?? new Date() }),
-          rev,
-        };
+        const plan = planArchiveImport({ db, index, instrumentId, decisions, verifiedBase, now: now ?? new Date() });
+        return { plan, rev, changes: applyArchiveImport(db, plan, decisions) !== db, unsaved: archivePersistFailed };
       },
 
       commitArchiveImport: async ({ index, instrumentId, decisions = [], verifiedBase, decidedFromRev, now }) => {
@@ -2783,6 +2817,19 @@ export const useStore = create<StoreState>()(
     },
   ),
 );
+
+/** A block, routine or session plan under way — running, paused, away or closing. */
+const practiceUnderway = (s: Pick<StoreState, 'active' | 'activeRoutine' | 'activePlan'>) => hasUnfinishedPractice(s) || !!s.activePlan;
+
+/** What this window holds that a reload would cost, as it stands now (src/components/appUpdate.ts). */
+export function windowHold(): WindowHold {
+  return { practice: practiceUnderway(useStore.getState()), unsaved: unlanded };
+}
+
+/** `windowHold`, for rendering. */
+export function useWindowHold(): WindowHold {
+  return { practice: useStore(practiceUnderway), unsaved: useSyncExternalStore(subscribeUnlanded, () => unlanded) };
+}
 
 /**
  * The message from the most recent REFUSED hydration attempt (§C7), or null

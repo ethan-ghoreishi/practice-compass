@@ -272,9 +272,13 @@ describe('archive transport', () => {
     expect(archiveRootUrl(mac)).not.toContain('نمونه');
 
     // --- index readability and media reachability are TWO statements ---------
-    const fetched = describeArchiveAccess({ indexFetchedAt: '2026-09-17 09:00', indexChangedAt: '2026-09-16 04:15', baseUrl: mac });
-    expect(fetched.index).toContain('last fetched');
-    expect(fetched.index).toContain('last changed');
+    // Each time is said as what it is: this device's fetch, this device's
+    // acceptance — never "changed", which only the publisher could know.
+    const fetched = describeArchiveAccess({ indexFetchedAt: '2026-09-17 09:00', indexAcceptedAt: '2026-09-16 04:15', baseUrl: mac });
+    expect(fetched.index).toBe('Index fetched 2026-09-17 09:00. Last accepted on this device 2026-09-16 04:15.');
+    expect(fetched.index).not.toMatch(/changed/i);
+    // Before any fetch on this screen (idle), only the acceptance is known.
+    expect(describeArchiveAccess({ indexAcceptedAt: '2026-09-16 04:15' }).index).toBe('Last accepted on this device 2026-09-16 04:15.');
     // Reading the index says NOTHING about the NAS, and the media sentence
     // never claims a file is absent — a certificate, a CORS refusal and an
     // outage are indistinguishable from here, so none of them is called
@@ -283,7 +287,7 @@ describe('archive transport', () => {
     expect(fetched.media).toMatch(/cannot verify/);
     for (const word of ['missing', 'not found', 'absent', 'gone']) expect(fetched.media.toLowerCase()).not.toContain(word);
     const noIndex = describeArchiveAccess({ baseUrl: mac });
-    expect(noIndex.index).toMatch(/No index has been fetched/);
+    expect(noIndex.index).toBe('No index has been accepted on this device yet.');
     expect(describeArchiveAccess({ indexFetchedAt: 'x' }).media).toMatch(/No media base is set/);
     expect(describeArchiveAccess({ indexFetchedAt: 'x', baseUrl: 'ftp://nas' }).media).toMatch(/not a usable/);
 

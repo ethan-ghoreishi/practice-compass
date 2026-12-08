@@ -130,7 +130,7 @@ const until = <V,>(app: PracticeApp, read: (d: Db) => V, ok: (v: V) => boolean, 
 async function refreshArchive(app: PracticeApp) {
   await openSettings(app);
   await app.page.getByRole('button', { name: 'Refresh Setar archive' }).click();
-  await app.page.getByRole('button', { name: /^(Apply|Already current)$/ }).waitFor({ timeout: 30_000 });
+  await app.page.getByRole('button', { name: 'Apply', exact: true }).or(app.page.getByRole('status').filter({ hasText: 'Already current.' })).waitFor({ timeout: 30_000 });
 }
 async function connected(app: PracticeApp, indexText: string) {
   const remote = newFakeRemote();

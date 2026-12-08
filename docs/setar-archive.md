@@ -327,9 +327,28 @@ there before deciding anything.
 ref, then the file **at that commit**, validates it, shows what would change, and
 applies the lot in one store mutation.
 
-- **Refresh means "the latest published index", not "rescan the NAS now."** The
-  UI says when the index was last *fetched* and last *changed*. It never says
-  "last scanned", because nothing here can know that.
+- **Refresh means "the latest published index", not "rescan the NAS now."**
+  Technical details says when THIS device *fetched* the index on screen and
+  when it last *accepted* one, both in this device's local time; before any
+  fetch on the screen only the acceptance is said (or that none was ever
+  accepted). It never says "last scanned" or "last changed", because nothing
+  here can know either.
+- **A check that finds nothing to decide is the whole answer.** On a current,
+  saved graph — Apply would change nothing, no question is open, no field is
+  offered — Refresh shows ONE result ("Already current."), each class that
+  needs something on the Mac, and each way to answer said once; there is no
+  Apply, no "Already current" button and no Cancel. A new published change, an
+  open question, or a standing difference chosen under Technical details
+  (`changes` from `previewArchiveImport`: whether `applyArchiveImport` returns
+  a new database) brings back the preview and an explicit Apply.
+- **A save this device could not make is its own result.** If IndexedDB refuses
+  the commit, memory holds the graph and storage still holds the copy from
+  before. Refresh then says "Not saved on this device" with **Try again** —
+  after leaving Settings and coming back too (`archiveSaveFailed`), and even
+  when the published index is the one memory already holds — never "Already
+  current". Try again fetches, re-plans and, when nothing else is left to
+  decide, saves at once ("Saved on this device."); otherwise Apply saves it with
+  the changes shown.
 - **Exact source binding wins.** A record already bound to a source identity *is*
   that entity, whatever its title or date has since been edited to.
 - **One class, one record** (`docs/setar-lesson-lifecycle.md`). A class you
@@ -611,8 +630,9 @@ backup.
 
 Refresh reads what the NAS job last PUBLISHED, and groups what needs you by
 class — "Class 42 — a class roster to confirm; a piece the archive does not
-know yet." — naming the installed **Setar classes** action for the musical
-decisions (each diagnostic's `code` says which kind it is). Since 2026‑11‑29 it leads with the
+know yet." — then names the installed **Setar classes** action for the musical
+decisions ONCE, however many classes need it (each diagnostic's `code` says
+which kind it is; every other way of answering is likewise said once). Since 2026‑11‑29 it leads with the
 musical changes, the questions and one truthful Apply (which names how many it
 leaves undecided — those write nothing); access, hashes, the published commit,
 the file-by-file notes and the differences you already kept sit behind ONE

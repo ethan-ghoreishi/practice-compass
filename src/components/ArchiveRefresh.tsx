@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { useStore } from '../store/useStore';
+import { archiveSaveFailed, useStore } from '../store/useStore';
 import { fetchPublishedIndex, type FetchedIndex } from '../store/archiveIndex';
 import { getNasBaseUrl } from '../store/backup';
 import {
@@ -13,6 +13,7 @@ import {
   diagnosticAction,
   displayReferencePath,
   PLANNED_CLASS_WHY,
+  toISODate,
   type AnsweredQuestion,
   type DiagnosticAction,
   type SourceDiagnostic,
@@ -35,22 +36,47 @@ import { DuplicateQuestion } from './LessonReconcile';
 // branch of the private data repository), says what would change, asks only
 // the questions that genuinely need an owner, and applies the lot in one go.
 //
-// It is deliberately honest about what it knows: the index was FETCHED at a
-// device-local time and CHANGED when the scanner last published something
-// different. Neither is proof that a scan ran recently, and this never says
-// "last scanned" — Refresh reads what the NAS job last PUBLISHED; it never
-// rescans the NAS.
+// A routine check that finds nothing to decide ENDS there: one result, the
+// classes that need something on the Mac, and the way to do it, said once —
+// no Apply, no Cancel. A new published change, an open question, a field the
+// owner chose, or a save this device could not make leads to the preview and
+// an explicit Apply (or Try again); a check alone never applies a choice.
+//
+// It is deliberately honest about what it knows: this device FETCHED the index
+// at one time and last ACCEPTED one at another, both in this device's own
+// clock. Neither is proof that a scan ran recently, and this never says "last
+// scanned" — Refresh reads what the NAS job last PUBLISHED; it never rescans
+// the NAS.
 // ---------------------------------------------------------------------------
 
 /** The owner's runbook for every source declaration this screen can point to. */
 const RUNBOOK = 'https://github.com/ethan-ghoreishi/practice-compass/blob/main/docs/setar-archive.md#7-when-refresh-says-something-needs-attention';
+
+/** A fetched index, and what it would do to this database as the store judged it. */
+interface Preview {
+  fetched: FetchedIndex;
+  rev: number;
+  plan: ImportPlan;
+  /** Whether Apply would change anything. */
+  changes: boolean;
+  notice?: string;
+}
 
 type Phase =
   | { kind: 'idle' }
   | { kind: 'working' }
   | { kind: 'error'; message: string }
   | { kind: 'done'; message: string; plan?: ImportPlan; commitSha?: string; fromArchive: number }
-  | { kind: 'preview'; fetched: FetchedIndex; rev: number; plan: ImportPlan; notice?: string };
+  | ({ kind: 'preview' } & Preview);
+
+/** Nothing to decide and nothing Apply would write: the check's result is the whole answer. */
+const settled = (p: Preview) => !p.changes && !p.notice && p.plan.questions.length === 0 && p.plan.answered.length === 0 && p.plan.suggestions.length === 0;
+
+/** A device-local time, as this device's clock reads it — never the UTC digits of an ISO string. */
+function localTime(iso: string): string {
+  const d = new Date(iso);
+  return `${toISODate(d)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
 
 export default function ArchiveRefresh() {
   const db = useStore((s) => s.db);
@@ -59,6 +85,10 @@ export default function ArchiveRefresh() {
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   const [decisions, setDecisions] = useState<ReconcileDecision[]>([]);
   const [instrumentId, setInstrumentId] = useState<string>('');
+  const [fetchedAt, setFetchedAt] = useState<string | null>(null);
+  // Whether the last archive commit failed to reach storage — asked of the
+  // store, so leaving Settings and coming back still shows it.
+  const [unsaved, setUnsaved] = useState(() => archiveSaveFailed());
 
   const source = archiveFor(db, SETAR_ARCHIVE_ID);
   // FIRST USE picks the instrument only when there is no doubt about it. An
@@ -70,23 +100,29 @@ export default function ArchiveRefresh() {
   const chosen = source?.instrumentId ?? (candidates.length === 1 ? candidates[0]!.id : instrumentId);
 
   const access = describeArchiveAccess({
-    indexFetchedAt: phase.kind === 'preview' ? phase.fetched.fetchedAt.slice(0, 16).replace('T', ' ') : null,
-    indexChangedAt: source ? source.acceptedAt.slice(0, 16).replace('T', ' ') : null,
+    indexFetchedAt: fetchedAt ? localTime(fetchedAt) : null,
+    indexAcceptedAt: source ? localTime(source.acceptedAt) : null,
     baseUrl: getNasBaseUrl(),
   });
   const rootUrl = archiveRootUrl(getNasBaseUrl());
 
-  function showPlan(fetched: FetchedIndex, nextDecisions: ReconcileDecision[], notice?: string) {
-    const { plan, rev } = preview({
+  function previewOf(fetched: FetchedIndex, nextDecisions: ReconcileDecision[], notice?: string): Preview {
+    const judged = preview({
       index: fetched.index,
       instrumentId: chosen,
       decisions: nextDecisions,
       verifiedBase: rootUrl ?? undefined,
     });
-    setPhase({ kind: 'preview', fetched, rev, plan, ...(notice ? { notice } : {}) });
+    setUnsaved(judged.unsaved);
+    return { fetched, rev: judged.rev, plan: judged.plan, changes: judged.changes, ...(notice ? { notice } : {}) };
   }
 
-  async function startRefresh() {
+  function showPlan(fetched: FetchedIndex, nextDecisions: ReconcileDecision[], notice?: string) {
+    setPhase({ kind: 'preview', ...previewOf(fetched, nextDecisions, notice) });
+  }
+
+  /** Refresh. `retry`: the owner's Try again — when nothing is left to decide, it saves again at once. */
+  async function startRefresh(retry = false) {
     if (!chosen) {
       setPhase({ kind: 'error', message: 'Choose which instrument this archive belongs to first.' });
       return;
@@ -98,7 +134,10 @@ export default function ArchiveRefresh() {
       setPhase({ kind: 'error', message: result.error });
       return;
     }
-    showPlan(result.value, []);
+    setFetchedAt(result.value.fetchedAt);
+    const next = previewOf(result.value, []);
+    if (retry && settled(next) && archiveSaveFailed()) await apply(next, []);
+    else setPhase({ kind: 'preview', ...next });
   }
 
   function decide(next: ReconcileDecision) {
@@ -132,17 +171,18 @@ export default function ArchiveRefresh() {
     showPlan(phase.fetched, kept);
   }
 
-  async function apply() {
-    if (phase.kind !== 'preview') return;
-    const { fetched, rev } = phase;
+  /** Apply `ds` to the preview `p` — Apply, or Try again (no new decisions) after a save that failed. */
+  async function apply(p: Preview, ds: ReconcileDecision[]) {
+    const { fetched, rev } = p;
     setPhase({ kind: 'working' });
     const result = await commit({
       index: fetched.index,
       instrumentId: chosen,
-      decisions,
+      decisions: ds,
       verifiedBase: rootUrl ?? undefined,
       decidedFromRev: rev,
     });
+    setUnsaved(archiveSaveFailed());
     if (!result.ok) {
       if (result.status === 'stale') {
         // Something changed underneath; look again rather than apply a plan
@@ -151,18 +191,28 @@ export default function ArchiveRefresh() {
         // same invalid answer for ever — and the fresh preview shows the
         // question, or the difference's real current value, as it is now.
         const kept = result.staleDecisions?.length
-          ? decisions.filter((d) => !result.staleDecisions!.includes(d))
-          : decisions;
+          ? ds.filter((d) => !result.staleDecisions!.includes(d))
+          : ds;
         setDecisions(kept);
         // Said, never silent: the choice the owner made is no longer on screen.
         showPlan(fetched, kept, result.message);
-        setPhase((p) => (p.kind === 'preview' ? p : { kind: 'error', message: result.message }));
+        setPhase((now) => (now.kind === 'preview' ? now : { kind: 'error', message: result.message }));
+        return;
+      }
+      if (result.status === 'unsaved') {
+        // Memory holds what was applied; storage does not. Look again against
+        // memory: what is left is the save itself, offered as Try again.
+        setDecisions([]);
+        showPlan(fetched, []);
         return;
       }
       setPhase({ kind: 'error', message: result.message });
       return;
     }
-    setPhase({ kind: 'done', message: result.message, plan: phase.plan, commitSha: fetched.commitSha, fromArchive });
+    const fromArchive = ds.filter((d) => p.plan.differences.some((x) => decisionMatchesSuggestion(d, x))).length;
+    // A Try again that saved what memory already held changed nothing more: say just that.
+    if (result.status === 'applied' && !p.changes) setPhase({ kind: 'done', message: 'Saved on this device.', fromArchive: 0 });
+    else setPhase({ kind: 'done', message: result.message, plan: p.plan, commitSha: fetched.commitSha, fromArchive });
   }
 
   // A restore changes what a preview on screen was decided against: look again.
@@ -171,6 +221,7 @@ export default function ArchiveRefresh() {
   };
 
   const plan = phase.kind === 'preview' ? phase.plan : undefined;
+  const answered = phase.kind === 'preview' && settled(phase);
   const standing = plan ? plan.differences.filter((d) => !d.fresh) : [];
   // What Apply will write from the difference rows: the plan's own matching
   // rule, so a choice is seen to count the moment it is made.
@@ -189,7 +240,7 @@ export default function ArchiveRefresh() {
     <section className="card stack-sm">
       <div className="row between">
         <h3 style={{ margin: 0 }}>Setar archive</h3>
-        <button type="button" className="btn btn-sm btn-primary" onClick={() => void startRefresh()} disabled={phase.kind === 'working'}>
+        <button type="button" className="btn btn-sm btn-primary" onClick={() => void startRefresh(false)} disabled={phase.kind === 'working'}>
           {phase.kind === 'working' ? 'Working…' : 'Refresh Setar archive'}
         </button>
       </div>
@@ -239,6 +290,13 @@ export default function ArchiveRefresh() {
               </span>
             </div>
           )}
+          <div>
+            <span dir="ltr">
+              Refresh reads the index the NAS job last published (it runs every 15 minutes). If a change you made to the
+              archive has not arrived, the job has not published it yet or it failed: opening Setar classes on the Mac
+              says which.
+            </span>
+          </div>
           {rootUrl && (
             <a className="tiny" href={rootUrl} target="_blank" rel="noreferrer">
               Open archive root
@@ -268,6 +326,27 @@ export default function ArchiveRefresh() {
         </p>
       )}
 
+      {/* A save this device could not make is its own result, never "Already
+          current": the change is only in memory until Try again lands it. */}
+      {unsaved && phase.kind !== 'working' && (
+        <div className="tiny stack-sm" role="alert" style={{ color: 'var(--tone-alert)', textAlign: 'start' }}>
+          <span dir="ltr">
+            Not saved on this device: the last refresh was read, but this device could not save it, so the saved copy is
+            still the one from before.{phase.kind === 'preview' && !answered ? ' Apply saves it with the changes below.' : ''}
+          </span>
+          {(phase.kind !== 'preview' || answered) && (
+            <button
+              type="button"
+              className="btn btn-sm btn-touch"
+              style={{ alignSelf: 'flex-start' }}
+              onClick={() => void (phase.kind === 'preview' ? apply(phase, []) : startRefresh(true))}
+            >
+              Try again
+            </button>
+          )}
+        </div>
+      )}
+
       {phase.kind === 'done' && (
         <div className="tiny" aria-live="polite" style={{ textAlign: 'start' }}>
           <span dir="ltr">{phase.message}</span>
@@ -280,7 +359,12 @@ export default function ArchiveRefresh() {
           {phase.notice}
         </p>
       )}
-      {phase.kind === 'preview' && plan && (
+      {answered && plan && !unsaved && (
+        <div className="stack-sm" role="status">
+          <Summary plan={plan} fromArchive={0} />
+        </div>
+      )}
+      {phase.kind === 'preview' && plan && !answered && (
         <div className="stack-sm">
           <Summary plan={plan} commitSha={phase.fetched.commitSha} fromArchive={fromArchive} />
 
@@ -356,12 +440,12 @@ export default function ArchiveRefresh() {
             <button
               type="button"
               className="btn btn-primary"
-              aria-describedby={plan.questions.length > 0 && !plan.summary.unchanged ? 'pc-refresh-undecided' : undefined}
-              onClick={() => void apply()}
+              aria-describedby={plan.questions.length > 0 ? 'pc-refresh-undecided' : undefined}
+              onClick={() => void apply(phase, decisions)}
             >
-              {plan.summary.unchanged ? 'Already current' : 'Apply'}
+              Apply
             </button>
-            {plan.questions.length > 0 && !plan.summary.unchanged && (
+            {plan.questions.length > 0 && (
               <span id="pc-refresh-undecided" className="tiny" style={{ alignSelf: 'center' }}>
                 <span dir="ltr">
                   {plan.questions.length} left undecided — Apply writes nothing for {plan.questions.length === 1 ? 'it' : 'them'}
@@ -440,6 +524,7 @@ function Summary({ plan, done = false, fromArchive }: { plan: ImportPlan; done?:
   // until Apply — never "0 to decide" beside a list of answers on screen.
   const answered = plan.answered.length;
   const questions = s.questions > 0 ? `${s.questions} still to decide${answered ? ` · ${answered} answered` : ''}` : answered > 0 ? `all ${answered} answered` : null;
+  const groups = attentionGroups(plan.attention, plan.source.sessions);
   const others = [
     s.metadata ? `${s.metadata} archive change${s.metadata === 1 ? '' : 's'} to look at` : null,
     s.attention ? `${s.attention} needing attention` : null,
@@ -449,29 +534,25 @@ function Summary({ plan, done = false, fromArchive }: { plan: ImportPlan; done?:
     <div className="stack-sm">
       <div className="tiny" style={{ textAlign: 'start' }}>
         <span dir="ltr">
-          {s.unchanged
+          {s.unchanged && !fromArchive
             ? ['Already current.', ...others].join(' · ')
             : [`${done ? 'Added' : 'Will add'} ${s.addedItems} pieces and ${s.addedLessons} classes${updated}${used}`, questions, ...others].filter(Boolean).join(' · ')}
         </span>
       </div>
-      {s.unchanged && (
-        <div className="tiny faint" style={{ textAlign: 'start' }}>
-          This is the index the NAS job last published. If you changed the archive and nothing moved here, the job has
-          not published yet (it runs every 15 minutes) or it failed: opening Setar classes on the Mac says which.
-        </div>
-      )}
-      {/* What needs attention, ONE group per CLASS naming each decision it
-          holds and the one way to answer them — the path-by-path notes wait
-          in Technical details. */}
+      {/* What needs attention: ONE line per CLASS naming what it holds, then
+          each way to answer them said ONCE — the path-by-path notes wait in
+          Technical details. */}
       {plan.attention.length > 0 && (
         <div className="tiny stack-sm" style={{ textAlign: 'start' }}>
-          {attentionGroups(plan.attention, plan.source.sessions).map((g) => (
+          {groups.map((g) => (
             <div key={g.n ?? 'none'}>
               <strong>{g.n === null ? 'Outside a class folder' : `Class ${g.n}`}</strong>
               {' — '}
-              {g.causes.map((c) => `${ACTIONS[c.action].title}${c.count > 1 ? ` (${c.count})` : ''}`).join('; ')}.{' '}
-              {[...new Set(g.causes.map((c) => ACTIONS[c.action].step))].join(' ')}
+              {g.causes.map((c) => `${ACTIONS[c.action].title}${c.count > 1 ? ` (${c.count})` : ''}`).join('; ')}.
             </div>
+          ))}
+          {[...new Set(groups.flatMap((g) => g.causes.map((c) => ACTIONS[c.action].step)))].map((step) => (
+            <div key={step}>{step}</div>
           ))}
         </div>
       )}
@@ -670,7 +751,7 @@ function sameTarget(a: ReconcileDecision, b: ReconcileDecision): boolean {
 
 /** Each kind of attention, said as the one thing to do about it (by published code, never by wording). */
 /** The musical decisions are answered in the installed Mac action, which opens at the outstanding classes. */
-const IN_SETAR_CLASSES = 'Answer in Setar classes on the Mac (Applications or Spotlight): it opens at this class’s questions and shows what each answer changes before anything is written.';
+const IN_SETAR_CLASSES = 'Answer these in Setar classes on the Mac (Applications or Spotlight): it opens at the classes above and shows what each answer changes before anything is written.';
 
 const ACTIONS: Record<DiagnosticAction, { title: string; step: string }> = {
   register: { title: 'a piece the archive does not know yet', step: IN_SETAR_CLASSES },

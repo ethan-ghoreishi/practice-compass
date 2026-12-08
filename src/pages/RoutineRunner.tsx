@@ -38,6 +38,7 @@ import { CheckIcon, PauseIcon, PlayIcon } from '../components/icons';
 import { useScreenAwake } from '../components/useScreenAwake';
 import { playPracticeCue, usePracticeSound } from '../components/practiceCue';
 import TeacherQuestionCapture from '../components/TeacherQuestionCapture';
+import { useHoldForPractice } from '../components/appUpdate';
 import { MaterialDuringPractice, Metronome, SoundNote } from './ActiveBlock';
 
 /** How long the "just arrived" cue stays visible after a segment boundary — long enough that glancing up a few seconds later still shows it, never a single-render flash. */
@@ -81,6 +82,8 @@ export default function RoutineRunner() {
   // — the finished screen must show exactly what was saved, never a value
   // recomputed later against a clock that has since stopped advancing.
   const [result, setResult] = useState<{ elapsedSeconds: number; blockIds: ID[]; startedAt: string } | null>(null);
+  // The completion screen still holds the run the store has let go: no update offer until it is left.
+  useHoldForPractice(result !== null);
   const previewTotalRef = useRef<HTMLDivElement>(null);
   // Whether what Finish wrote has reached IndexedDB — "Saved" is said only
   // then. A failed write keeps the run's outcome in memory (no second credit)

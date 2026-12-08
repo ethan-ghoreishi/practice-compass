@@ -55,7 +55,11 @@ export default defineConfig(({ command, isPreview }) => ({
     react(),
     cspPlugin(),
     VitePWA({
-      registerType: 'prompt',
+      // The worker is src/sw.ts, built with this config's `define`, so it carries
+      // the build stamp as its release (src/components/appUpdate.ts asks it).
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
       // The app registers its own worker, once per page (src/components/appUpdate.ts).
       injectRegister: false,
       includeAssets: ['icon.svg', 'apple-touch-icon.png'],
@@ -75,9 +79,10 @@ export default defineConfig(({ command, isPreview }) => ({
           { src: 'maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
-      workbox: {
+      injectManifest: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
-        navigateFallback: 'index.html',
+        // A classic worker script, as the shipped registration expects.
+        rollupFormat: 'iife',
       },
     }),
   ],

@@ -11,6 +11,7 @@ import {
   openSettings,
   persistedUntil,
   publishSourceIndex,
+  quietWindow,
   readPersistedState,
   stampSourceIndex,
   reload,
@@ -80,7 +81,24 @@ async function setUp(app: PracticeApp, indexText: string) {
 async function refresh(app: PracticeApp) {
   await openSettings(app);
   await app.page.getByRole('button', { name: 'Refresh Setar archive' }).click();
-  await app.page.getByRole('button', { name: /^(Apply|Already current)$/ }).waitFor({ timeout: 30_000 });
+  await app.page.getByRole('button', { name: 'Apply' }).or(settledResult(app)).waitFor({ timeout: 30_000 });
+}
+
+/** The whole answer of a check that found nothing to decide: one result, no Apply. */
+const settledResult = (app: PracticeApp) => app.page.getByRole('status').filter({ hasText: 'Already current.' });
+
+/** The persisted database and revision, exactly as storage holds them. */
+async function durable(app: PracticeApp): Promise<string> {
+  const { state } = await readPersistedState(app);
+  const { db: d, rev } = state as { db: unknown; rev: number };
+  return JSON.stringify({ d, rev });
+}
+
+/** The index facts Technical details states, read from the open disclosure. */
+async function indexFacts(app: PracticeApp): Promise<string> {
+  const details = app.page.locator('details', { has: app.page.locator('summary', { hasText: 'Technical details' }) });
+  if ((await details.getAttribute('open')) === null) await details.locator('summary').click();
+  return details.innerText();
 }
 
 /**
@@ -122,6 +140,21 @@ async function withSession40(text: string): Promise<string> {
   return stampSourceIndex(index as unknown as Record<string, unknown>);
 }
 
+/**
+ * The same index with ordinary diagnostics on two classes that both need the
+ * same answer on the Mac — a roster to confirm, a piece not registered yet.
+ */
+async function withMacQuestions(text: string): Promise<{ text: string; classes: number[] }> {
+  const index = JSON.parse(text) as { sessions: { n: number; folder: string }[]; diagnostics: unknown[] };
+  const [a, b] = [index.sessions[2]!, index.sessions[5]!];
+  index.diagnostics = [
+    ...index.diagnostics,
+    { path: `${a.folder}/نمونه.mp4`, reason: 'Roster not confirmed.', code: 'roster' },
+    { path: `${b.folder}/نمونه.pdf`, reason: 'Piece not registered.', code: 'unregistered' },
+  ];
+  return { text: await stampSourceIndex(index as unknown as Record<string, unknown>), classes: [a.n, b.n] };
+}
+
 /** The composer this journey's re-scanned registry proposes for one piece. */
 const NEW_COMPOSER = 'میرزا-عبدالله';
 
@@ -137,6 +170,23 @@ async function withBetterComposer(text: string): Promise<{ text: string; key: st
   return { text: await stampSourceIndex(index as unknown as Record<string, unknown>), key: target.key, was };
 }
 
+/** A refused IndexedDB write, as a full device refuses it — until `repairStorage`. */
+async function breakStorage(app: PracticeApp) {
+  await app.page.evaluate(() => {
+    const proto = IDBObjectStore.prototype as unknown as { put: unknown; __realPut?: unknown };
+    proto.__realPut = proto.put;
+    proto.put = function failing() {
+      throw new DOMException('storage is full', 'QuotaExceededError');
+    };
+  });
+}
+async function repairStorage(app: PracticeApp) {
+  await app.page.evaluate(() => {
+    const proto = IDBObjectStore.prototype as unknown as { put: unknown; __realPut?: unknown };
+    if (proto.__realPut) proto.put = proto.__realPut;
+  });
+}
+
 describe('the Setar archive, rendered', () => {
   it('setar archive journey works on phone and desktop in Chromium and WebKit', async () => {
     for (const engine of ['chromium', 'webkit'] as Engine[]) {
@@ -145,6 +195,12 @@ describe('the Setar archive, rendered', () => {
         try {
           const { page } = app;
           const remote = await setUp(app, INDEX_TEXT);
+
+          // --- IDLE: nothing accepted yet, and nothing fetched is claimed ----
+          await openSettings(app);
+          const idle = await indexFacts(app);
+          expect(idle).toContain('No index has been accepted on this device yet.');
+          expect(idle).not.toMatch(/Index fetched|changed/);
 
           // --- REFRESH: one action, a readable summary, no crawler output ---
           await refresh(app);
@@ -159,6 +215,10 @@ describe('the Setar archive, rendered', () => {
           expect(summary).toMatch(/New pieces arrive resting/);
           await page.getByRole('button', { name: 'Apply' }).click();
           await page.getByText('Archive updated.').waitFor({ timeout: 30_000 });
+          // DONE: the fetch and this device's acceptance, each said as what it is.
+          const done = await indexFacts(app);
+          expect(done).toMatch(/Index fetched \d{4}-\d{2}-\d{2} \d{2}:\d{2}\. Last accepted on this device \d{4}-\d{2}-\d{2} \d{2}:\d{2}\./);
+          expect(done).not.toMatch(/changed/i);
 
           const after = await persistedUntil(
             app,
@@ -297,10 +357,31 @@ describe('the Setar archive, rendered', () => {
           expect(wrapped!.overflows).toBe(false);
 
           // --- REPEAT REFRESH: nothing at all; then ONE new class -----------
+          // IDLE after a reload: the acceptance is known; no fetch is claimed.
+          await reload(app);
+          await openSettings(app);
+          const reopened = await indexFacts(app);
+          expect(reopened).toMatch(/Last accepted on this device \d{4}-\d{2}-\d{2} \d{2}:\d{2}\./);
+          expect(reopened).not.toContain('Index fetched');
+          // Newly published diagnostics are a change: the preview, and Apply.
+          const mac = await withMacQuestions(INDEX_TEXT);
+          publishSourceIndex(remote, mac.text, 'source-index-commit-diagnostics');
           await refresh(app);
-          await expect.poll(() => page.getByRole('button', { name: 'Already current' }).count()).toBe(1);
-          await page.getByRole('button', { name: 'Already current' }).click();
-          await page.getByText('Already current.').first().waitFor({ timeout: 20_000 });
+          await page.getByRole('button', { name: 'Apply' }).click();
+          await page.getByText('Archive updated.').waitFor({ timeout: 30_000 });
+          // Once that graph is current and saved, the check IS the result — each
+          // class named, the Mac's one instruction said once, and nothing to
+          // Apply, confirm or cancel. Storage is untouched by it.
+          await persistedUntil(app, (st) => (st.state as { db: Db }).db, (d) => JSON.stringify(d.archiveSources).includes('Piece not registered.'));
+          const unchanged = await durable(app);
+          await refresh(app);
+          const result = await settledResult(app).innerText();
+          for (const n of mac.classes) expect(result).toMatch(new RegExp(`Class ${n} — `));
+          expect(result.split('Answer these in Setar classes on the Mac').length - 1).toBe(1);
+          for (const name of ['Apply', 'Already current', 'Cancel']) expect(await page.getByRole('button', { name, exact: true }).count(), name).toBe(0);
+          expect(await indexFacts(app)).toMatch(/Index fetched .*Last accepted on this device/);
+          await quietWindow(app, 1_000);
+          expect(await durable(app), 'a check that found nothing writes nothing').toBe(unchanged);
 
           publishSourceIndex(remote, await withSession40(INDEX_TEXT), 'source-index-commit-2');
           await refresh(app);
@@ -348,15 +429,18 @@ describe('the Setar archive, rendered', () => {
           // value stands — but the difference is there to review on request,
           // and an answer given there is written, not thrown away as "Already
           // current".
+          const beforeChoice = await durable(app);
           await refresh(app);
-          await expect.poll(() => page.getByRole('button', { name: 'Already current' }).count()).toBe(1);
+          await settledResult(app).waitFor();
           expect(await page.getByRole('button', { name: 'Use archive value' }).count()).toBe(0);
           await page.locator('summary', { hasText: 'Technical details' }).click();
           await page
             .getByRole('group', { name: `composer of ${better.key}` })
             .getByRole('button', { name: 'Use archive value' })
             .click();
+          // The deliberate choice is a change: the preview and Apply return.
           await page.getByRole('button', { name: 'Apply' }).waitFor({ timeout: 20_000 });
+          expect(await durable(app), 'choosing writes nothing before Apply').toBe(beforeChoice);
           await page.getByRole('button', { name: 'Apply' }).click();
           await page.getByText('Archive updated.').waitFor({ timeout: 30_000 });
           const answeredDb = await persistedUntil(
@@ -367,10 +451,21 @@ describe('the Setar archive, rendered', () => {
           // Only that field moved: the piece keeps its title and its history.
           expect(answeredDb.items.find((i) => i.source?.pieceKey === better.key)!.title).toBe(better.key);
           expect(answeredDb.blocks).toHaveLength(1);
+          // Exactly that change, and nothing else in the database: with that
+          // one field, its edit time and the acceptance time masked, before
+          // and after are equal.
+          const was = (JSON.parse(beforeChoice) as { d: Db }).d;
+          const masked = (d: Db) => ({
+            ...d,
+            archiveSources: d.archiveSources.map((a) => ({ ...a, acceptedAt: '·' })),
+            items: d.items.map((i) => (i.source?.pieceKey === better.key ? { ...i, persian: { ...i.persian, composer: '·' }, updatedAt: '·' } : i)),
+          });
+          expect(was.items.find((i) => i.source?.pieceKey === better.key)!.persian?.composer).toBe(better.was);
+          expect(masked(answeredDb)).toEqual(masked(was));
           // …and the difference is gone, because it has been taken.
           await refresh(app);
+          await settledResult(app).waitFor();
           expect(await page.getByRole('group', { name: `composer of ${better.key}` }).count()).toBe(0);
-          await expect.poll(() => page.getByRole('button', { name: 'Already current' }).count()).toBe(1);
 
           // --- AN INVALID INDEX IS ACTIONABLE, and changes nothing ----------
           publishSourceIndex(remote, '{"format":"setar-archive-index","version":99}', 'source-index-commit-3');
@@ -405,6 +500,73 @@ describe('the Setar archive, rendered', () => {
         } finally {
           await app.close();
         }
+      }
+    }
+  });
+
+  it('archive Refresh keeps a failed local save retryable when the published index is unchanged', async () => {
+    for (const engine of ['chromium', 'webkit'] as Engine[]) {
+      const app = await openPracticeApp({ now: NOW, viewport: PHONE, engine });
+      try {
+        const { page } = app;
+        await setUp(app, INDEX_TEXT);
+        const old = await durable(app);
+        expect((JSON.parse(old) as { d: Db }).d.archiveSources, engine).toHaveLength(0);
+        const notSaved = page.getByRole('alert').filter({ hasText: 'Not saved on this device' });
+        const tryAgain = notSaved.getByRole('button', { name: 'Try again' });
+
+        // --- THE SAVE FAILS: read, applied in memory, refused by storage ----
+        await refresh(app);
+        await breakStorage(app);
+        await page.getByRole('button', { name: 'Apply' }).click();
+        await tryAgain.waitFor({ timeout: 30_000 });
+        expect(await page.getByText('Archive updated.').count(), engine).toBe(0);
+        expect(await settledResult(app).count(), engine).toBe(0);
+
+        // The published index is the one memory already holds: a plain Refresh
+        // must still say the save is owed, never "Already current".
+        await openSettings(app);
+        expect(await page.getByText(/^Index fetched /).count(), `${engine}: a fresh screen`).toBe(0);
+        await page.getByRole('button', { name: 'Refresh Setar archive' }).click();
+        await page.getByText(/^Index fetched /).waitFor({ state: 'attached', timeout: 30_000 });
+        await tryAgain.waitFor({ timeout: 30_000 });
+        expect(await settledResult(app).count(), `${engine}: unchanged hash`).toBe(0);
+        expect(await page.getByText('Already current.').count(), `${engine}: unchanged hash`).toBe(0);
+
+        // --- LEAVE AND RETURN: the owed save is still said, and retryable ---
+        await goTo(app, '/', { arrival: 'Today' });
+        await openSettings(app);
+        await tryAgain.waitFor({ timeout: 20_000 });
+        expect(await settledResult(app).count(), `${engine}: returned`).toBe(0);
+        // Storage still holds the copy from before the refresh, exactly.
+        expect(await durable(app), `${engine}: old durable copy`).toBe(old);
+
+        // --- TRY AGAIN, with storage working: one save, acknowledged --------
+        await repairStorage(app);
+        await tryAgain.click();
+        await page.getByText('Saved on this device.').waitFor({ timeout: 30_000 });
+        await quietWindow(app, 500);
+        expect(await notSaved.count(), `${engine}: acknowledged`).toBe(0);
+        await persistedUntil(app, (st) => (st.state as { db: Db }).db, (d) => d.archiveSources.length === 1);
+        await reload(app);
+        const saved = await db(app);
+        // The one correct change: the graph, its 35 new and 4 adopted classes,
+        // its 94 pieces — once each — and the owner's own data as it was.
+        const before = (JSON.parse(old) as { d: Db }).d;
+        expect(saved.archiveSources, engine).toHaveLength(1);
+        expect([saved.lessons.length, saved.items.length], engine).toEqual([40, 96]);
+        expect(saved.lessons.filter((l) => l.source), engine).toHaveLength(39);
+        expect(saved.items.filter((i) => i.source), engine).toHaveLength(94);
+        expect(new Set(saved.items.map((i) => i.id)).size, engine).toBe(saved.items.length);
+        expect(saved.blocks, engine).toEqual(before.blocks);
+        // …and nothing more is owed.
+        await openSettings(app);
+        await page.getByRole('button', { name: 'Refresh Setar archive' }).click();
+        await settledResult(app).waitFor({ timeout: 30_000 });
+        expect(await notSaved.count(), `${engine}: settled`).toBe(0);
+        expect(app.pageErrors.map((e) => e.message), engine).toEqual([]);
+      } finally {
+        await app.close();
       }
     }
   });

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { hasUnfinishedPractice } from '../domain';
-import { useStore } from '../store/useStore';
+import { useStore, useWindowHold } from '../store/useStore';
 import { useSyncStatus } from '../store/githubSync';
 import { isStaleWindow, onStaleWindow } from '../store/idb';
 import { useViewportGuard } from './useViewportGuard';
-import { offerShownOn, reloadToUpdate, useAppUpdate } from './appUpdate';
+import { offerShownOn, reloadToUpdate, useAppUpdate, useScreenHold } from './appUpdate';
 import {
   CompassIcon,
   ItemsIcon,
@@ -143,13 +143,15 @@ function pageWidthClass(pathname: string): string {
 }
 
 /**
- * Honest PWA updates: a new build shows this banner, and one tap reloads THIS
+ * Honest PWA updates: a new release shows this banner, and one tap reloads THIS
  * window into it — no reinstalling (src/components/appUpdate.ts decides when).
- * It waits while a close is unsaved, and stands in for a route whose code an
- * update removed.
+ * It waits while practice or an unsaved write holds the window, and stands in
+ * for a route whose code an update removed.
  */
 function LayoutUpdateBanner({ pathname }: { pathname: string }) {
-  return offerShownOn(useAppUpdate(), pathname) ? <UpdateBanner /> : null;
+  const hold = useWindowHold();
+  const screen = useScreenHold();
+  return offerShownOn(useAppUpdate(), pathname, { ...hold, practice: hold.practice || screen }) ? <UpdateBanner /> : null;
 }
 
 /** "A new version is ready." with its Reload — wherever the offer is shown. */
