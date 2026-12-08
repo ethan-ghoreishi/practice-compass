@@ -263,14 +263,28 @@ describe('an update arriving while practice holds the window', () => {
 
           // --- A DELAYED TAP: made at the break, landing after practice began -
           await page.evaluate(() => (window as unknown as { __skips: { hold(): void } }).__skips.hold());
+          // The worker this tap is for, kept so its own state can be watched later.
+          await page.evaluate(() =>
+            navigator.serviceWorker.getRegistration().then((reg) => {
+              (window as unknown as { __next: ServiceWorker }).__next = reg!.waiting!;
+            }),
+          );
           await page.getByRole('button', { name: 'Reload' }).click();
           expect(await page.evaluate(() => (window as unknown as { __skips: { queued(): number } }).__skips.queued()), engine).toBe(1);
           await goTo(w.app, `/items/${WARM}`);
           await page.getByRole('button', { name: 'Start a block' }).click();
           await page.getByRole('button', { name: 'Pause' }).waitFor();
           await page.evaluate(() => (window as unknown as { __skips: { release(): void } }).__skips.release());
-          // The new worker takes over this window's registration…
-          await page.evaluate(() => navigator.serviceWorker.ready.then((reg) => (reg.active?.state === 'activated' && !reg.waiting) || new Promise((done) => navigator.serviceWorker.addEventListener('controllerchange', () => done(true), { once: true }))));
+          // The new worker takes over this window's registration — read from
+          // that worker's own state, checked and watched in one task…
+          await page.evaluate(
+            () =>
+              new Promise<boolean>((done) => {
+                const next = (window as unknown as { __next: ServiceWorker }).__next;
+                if (next.state === 'activated') return done(true);
+                next.addEventListener('statechange', () => next.state === 'activated' && done(true));
+              }),
+          );
           // …and the practice begun since the tap stays exactly where it is.
           await noOffer(w, `${engine}: delayed tap`, loads);
           await page.getByRole('button', { name: 'Pause' }).waitFor();
