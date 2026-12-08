@@ -39,6 +39,11 @@ export interface CloseDraft {
 }
 
 let held: CloseDraft | null = null;
+const listeners = new Set<() => void>();
+function hold(next: CloseDraft | null): void {
+  held = next;
+  listeners.forEach((fn) => fn());
+}
 
 /** The identity of one practice block: when it started, and what. */
 export function closeDraftKey(session: { startedAt: string; itemId: string }): string {
@@ -46,21 +51,33 @@ export function closeDraftKey(session: { startedAt: string; itemId: string }): s
 }
 
 export function holdCloseDraft(draft: CloseDraft): void {
-  held = draft;
+  hold(draft);
 }
 
 /** The draft held for exactly this block, or null; one for another block is dropped. */
 export function closeDraftFor(key: string): CloseDraft | null {
+  // Silently: called while rendering, and a draft for another block never counted (`closeDraftHeld`).
   if (held && held.key !== key) held = null;
   return held;
 }
 
+/** Whether memory holds a draft for exactly this block — a reload would lose it. Reads only. */
+export function closeDraftHeld(key: string): boolean {
+  return held?.key === key;
+}
+
+/** Told whenever the held draft changes. */
+export function subscribeCloseDraft(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => void listeners.delete(fn);
+}
+
 /** Active's observation editor writes here while this block's draft is held. */
 export function editHeldObservation(key: string, observation: string): void {
-  if (held?.key === key) held = { ...held, observation };
+  if (held?.key === key) hold({ ...held, observation });
 }
 
 /** Forget this block's draft — and only this block's: a newer one stays. */
 export function dropCloseDraft(key: string): void {
-  if (held?.key === key) held = null;
+  if (held?.key === key) hold(null);
 }

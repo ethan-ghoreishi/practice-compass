@@ -6,6 +6,7 @@ import { dropNoteDraft, heldNoteDrafts, holdNoteDraft, notesHydrated, notesLande
 import { withRevision } from './revision';
 import { primePracticeSound } from '../components/practiceCue';
 import type { WindowHold } from '../components/appUpdate';
+import { closeDraftHeld, closeDraftKey, subscribeCloseDraft } from '../components/closeDraft';
 import {
   hasUnfinishedPractice,
   acknowledgeThrough,
@@ -198,11 +199,6 @@ export interface ArchiveCommitResult {
  * the retry says "Already current" over data that was never saved.
  */
 let archivePersistFailed = false;
-
-/** Read-only: the last archive commit was not saved on this device (a Try again is still owed). */
-export function archiveSaveFailed(): boolean {
-  return archivePersistFailed;
-}
 
 export interface ActiveSession {
   itemId: ID;
@@ -520,8 +516,6 @@ interface StoreState {
     rev: number;
     /** Whether Apply would change the database — the commit's own test (`applyArchiveImport`'s identity). */
     changes: boolean;
-    /** The last archive commit was not saved on this device: memory holds a graph storage does not. */
-    unsaved: boolean;
   };
   /** Apply a previewed plan in ONE mutation, and wait for IndexedDB to say so. */
   commitArchiveImport: (input: {
@@ -800,21 +794,25 @@ function deleteBlobsOnceLanded(ids: ID[]): void {
   );
 }
 /**
- * Whether this window's latest persisted write has NOT landed — in flight, or
- * failed so that only memory holds it. Read-only: it watches the writes below
- * and changes nothing about how, when or whether they are made. A reload now
- * would lose what memory holds, so the update offer waits on it (`windowHold`).
+ * Whether this window's latest persisted write has landed, is in flight, or
+ * failed so that only memory holds it — and the database storage last
+ * acknowledged. Read-only: it watches the writes below and changes nothing
+ * about how, when or whether they are made. A reload while memory holds what
+ * storage does not would lose it, so the update offer waits (`windowHold`);
+ * the archive says "current" only of what storage holds (`archiveDurability`).
  */
-let unlanded = false;
-const unlandedListeners = new Set<() => void>();
-function noteUnlanded(next: boolean): void {
-  if (next === unlanded) return;
-  unlanded = next;
-  for (const fn of unlandedListeners) fn();
+export type Durability = 'landed' | 'pending' | 'failed';
+let durability: Durability = 'landed';
+/** The database as storage last acknowledged it — hydration's, until a write lands. */
+let landedDb: PracticeDB | null = null;
+const durabilityListeners = new Set<() => void>();
+function durabilityChanged(next: Durability = durability): void {
+  durability = next;
+  for (const fn of durabilityListeners) fn();
 }
-const subscribeUnlanded = (fn: () => void) => {
-  unlandedListeners.add(fn);
-  return () => void unlandedListeners.delete(fn);
+const subscribeDurability = (fn: () => void) => {
+  durabilityListeners.add(fn);
+  return () => void durabilityListeners.delete(fn);
 };
 
 const landingStorage: typeof jsonStorage = {
@@ -822,11 +820,22 @@ const landingStorage: typeof jsonStorage = {
   setItem: (name, value) => {
     const result = jsonStorage.setItem(name, value);
     const written = storageSettled();
-    noteUnlanded(true);
-    // Only the LATEST write decides: a later one that lands carries everything before it.
-    void written.then(() => written === storageSettled() && noteUnlanded(false), () => undefined);
     const db = (value.state as { db?: PracticeDB }).db;
-    if (db) void written.then(() => notesLanded(db, written === storageSettled()), () => undefined);
+    durabilityChanged('pending');
+    // Writes land in order, each a whole state; only the LATEST one says whether memory is on disk.
+    void written.then(
+      () => {
+        const latest = written === storageSettled();
+        if (db) {
+          landedDb = db;
+          notesLanded(db, latest);
+        }
+        durabilityChanged(latest ? 'landed' : durability);
+      },
+      () => {
+        if (written === storageSettled()) durabilityChanged('failed');
+      },
+    );
     return result;
   },
 };
@@ -1475,7 +1484,7 @@ export const useStore = create<StoreState>()(
         // cannot drift apart across an await that does not exist yet.
         const { db, rev } = get();
         const plan = planArchiveImport({ db, index, instrumentId, decisions, verifiedBase, now: now ?? new Date() });
-        return { plan, rev, changes: applyArchiveImport(db, plan, decisions) !== db, unsaved: archivePersistFailed };
+        return { plan, rev, changes: applyArchiveImport(db, plan, decisions) !== db };
       },
 
       commitArchiveImport: async ({ index, instrumentId, decisions = [], verifiedBase, decidedFromRev, now }) => {
@@ -2821,14 +2830,54 @@ export const useStore = create<StoreState>()(
 /** A block, routine or session plan under way — running, paused, away or closing. */
 const practiceUnderway = (s: Pick<StoreState, 'active' | 'activeRoutine' | 'activePlan'>) => hasUnfinishedPractice(s) || !!s.activePlan;
 
-/** What this window holds that a reload would cost, as it stands now (src/components/appUpdate.ts). */
+/**
+ * What this window holds that a reload would cost, as it stands now
+ * (src/components/appUpdate.ts). Unsaved is everything only memory holds: a
+ * write not landed, the close draft of the block under way (closeDraft.ts),
+ * and a teacher question whose words are not yet saved. Practice notes and
+ * the session itself survive a reload (their device copy, the persisted
+ * session) and hold the window as practice, not as unsaved words.
+ */
 export function windowHold(): WindowHold {
-  return { practice: practiceUnderway(useStore.getState()), unsaved: unlanded };
+  const s = useStore.getState();
+  const question = useLiveQuestion.getState().capture;
+  return {
+    practice: practiceUnderway(s),
+    unsaved:
+      durability !== 'landed' ||
+      (!!s.active && closeDraftHeld(closeDraftKey(s.active))) ||
+      (!!question && !liveQuestionSettled(question, s.db.lessonAgenda)),
+  };
+}
+
+function subscribeHold(fn: () => void): () => void {
+  const off = [useStore.subscribe(fn), useLiveQuestion.subscribe(fn), subscribeCloseDraft(fn), subscribeDurability(fn)];
+  return () => off.forEach((o) => o());
 }
 
 /** `windowHold`, for rendering. */
 export function useWindowHold(): WindowHold {
-  return { practice: useStore(practiceUnderway), unsaved: useSyncExternalStore(subscribeUnlanded, () => unlanded) };
+  return {
+    practice: useSyncExternalStore(subscribeHold, () => windowHold().practice),
+    unsaved: useSyncExternalStore(subscribeHold, () => windowHold().unsaved),
+  };
+}
+
+/**
+ * Whether the archive graph this window shows is the one storage holds
+ * ('landed'), or a write carrying it is on its way ('pending') or was refused
+ * ('failed'). Any later whole-state write that lands carries it too.
+ */
+export function archiveDurability(): Durability {
+  return landedDb?.archiveSources === useStore.getState().db.archiveSources ? 'landed' : durability;
+}
+
+/** `archiveDurability`, for rendering: it follows every write, whichever screen made it. */
+export function useArchiveDurability(): Durability {
+  return useSyncExternalStore((fn) => {
+    const off = [useStore.subscribe(fn), subscribeDurability(fn)];
+    return () => off.forEach((o) => o());
+  }, archiveDurability);
 }
 
 /**
@@ -2886,6 +2935,7 @@ function replayNoteDrafts() {
 // Async IndexedDB hydration: flip the gate when done, and seed a fresh install.
 function finishHydration() {
   notesHydrated(useStore.getState().db);
+  landedDb = useStore.getState().db;
   if (storageWasEmpty && useStore.getState().db.pathways.length === 0) {
     useStore.setState({ db: createSeedDB() });
   }

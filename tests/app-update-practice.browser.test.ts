@@ -2,10 +2,13 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { createItem, SCHEMA_VERSION, type PracticeBlock, type PracticeItem } from '../src/domain';
 import { RESULT_LABELS } from '../src/domain/labels';
 import {
+  HELD_WRITES,
   UPDATE_OFFER as OFFER,
+  answerWrites,
   entryOf,
   foreground,
   goTo,
+  holdWrites,
   host,
   importBackup,
   importOutcome,
@@ -33,8 +36,16 @@ import {
 // refused then retried, a session plan between blocks, a routine and its
 // completion screen — and the offer never shows in any of them. A tap made at
 // a break, whose worker only takes over after practice has begun again, does
-// not navigate. At each safe break the offer is there, and the one tap that
-// takes it lands on the new release with everything recorded intact.
+// not navigate. Words only memory holds keep the window too: a close draft
+// left by Back — even on a screen whose code the update removed, where the
+// offer is otherwise the way forward — and a teacher question's new words
+// waiting for their autosave on Today. At each safe break the offer is there,
+// and the one tap that takes it lands on the new release with everything
+// recorded intact.
+//
+// The earlier version of this journey ran every step controlled by A, so no
+// route's code was ever missing during practice, and it never left words
+// only in memory at a break: the two holds the review found open.
 //
 // The seeded case is the close-and-review journey's own
 // (tests/practice-session.browser.test.ts): a focused "stable in context" on
@@ -50,40 +61,18 @@ const PIECE_TITLE = 'Pish-darāmad Shur';
 const WARM = 'it-warm';
 const WARM_TITLE = 'سیم‌های دست باز';
 const OBSERVATION = 'The second phrase sat better slower.';
+const DRAFTED = 'Open strings rang evenly after the shift.';
+const QUESTION = 'How long should the open strings ring?';
+const QUESTION_MORE = `${QUESTION} And with which finger?`;
 
 /**
- * Two fixtures, before any of the app's code. HELD WRITES, as live-practice
- * holds them: every readwrite transaction stays open until the test commits
- * or refuses it. A HELD SKIP_WAITING: the Reload tap's message to the waiting
- * worker is kept until released, so it takes effect only after the owner has
- * moved on — the delayed tap.
+ * Two fixtures, before any of the app's code: HELD WRITES (`HELD_WRITES`), as
+ * live-practice holds them, and a HELD SKIP_WAITING: the Reload tap's message
+ * to the waiting worker is kept until released, so it takes effect only after
+ * the owner has moved on — the delayed tap.
  */
-const FIXTURES = `(() => {
-  const openTx = IDBDatabase.prototype.transaction;
-  let holding = false;
-  const held = [];
-  function transaction(stores, mode, options) {
-    const tx = openTx.call(this, stores, mode, options);
-    if (mode !== 'readwrite' || !holding) return tx;
-    const store = tx.objectStore(tx.objectStoreNames[0]);
-    const w = { answer: null };
-    held.push(w);
-    tx.commit = () => {};
-    const spin = () => {
-      if (w.answer === null) store.count().onsuccess = spin;
-      else if (w.answer === 'refuse') tx.abort();
-    };
-    spin();
-    return tx;
-  }
-  transaction.unslowed = openTx;
-  IDBDatabase.prototype.transaction = transaction;
-  Object.defineProperty(window, '__writes', {
-    value: {
-      hold: () => { holding = true; },
-      answer: (ok) => { holding = false; for (const w of held.splice(0)) w.answer = ok ? 'commit' : 'refuse'; },
-    },
-  });
+const FIXTURES = `${HELD_WRITES}
+(() => {
   const post = ServiceWorker.prototype.postMessage;
   let holdSkip = false;
   const skips = [];
@@ -148,7 +137,8 @@ function fixture(): string {
 }
 
 type Persisted = {
-  db: { items: PracticeItem[]; blocks: PracticeBlock[] };
+  db: { items: PracticeItem[]; blocks: PracticeBlock[]; lessonAgenda: { kind: string; text: string }[] };
+  active: { running: boolean } | null;
   activePlan: { segments: { key: string; title: string; itemId?: string }[] } | null;
 };
 const persisted = async (w: Win) => (await readPersistedState(w.app)).state as Persisted;
@@ -216,11 +206,11 @@ describe('an update arriving while practice holds the window', () => {
           expect(await page.getByRole('spinbutton', { name: 'Minutes practised' }).inputValue(), engine).toBe('10');
 
           // --- THE SAVE IS HELD, REFUSED, AND RETRIED -------------------------
-          await page.evaluate(() => (window as unknown as { __writes: { hold(): void } }).__writes.hold());
+          await holdWrites(page);
           await page.getByRole('button', { name: 'Save block' }).click();
           await page.getByRole('heading', { name: 'Closing practice' }).waitFor();
           await noOffer(w, `${engine}: completion held`, loads);
-          await page.evaluate(() => (window as unknown as { __writes: { answer(ok: boolean): void } }).__writes.answer(false));
+          await answerWrites(page, false);
           await page.getByRole('button', { name: 'Try again' }).waitFor();
           await noOffer(w, `${engine}: completion refused`, loads);
           await page.getByRole('button', { name: 'Try again' }).click();
@@ -288,8 +278,54 @@ describe('an update arriving while practice holds the window', () => {
           // …and the practice begun since the tap stays exactly where it is.
           await noOffer(w, `${engine}: delayed tap`, loads);
           await page.getByRole('button', { name: 'Pause' }).waitFor();
+
+          // --- WORDS ONLY MEMORY HOLDS, where removed code needs the update ---
+          // V2 now controls this window, which still runs A: A's code for More
+          // — never opened here — is gone. Close with words typed, then Back:
+          // the close draft is memory's alone. With the practice write landed,
+          // More stands in for its code, yet the offer still waits — there
+          // too — and the words come back at Close.
+          await page.getByRole('button', { name: 'Finish' }).click();
+          await page.getByPlaceholder('What did you notice?').fill(DRAFTED);
+          await page.getByRole('button', { name: 'Back' }).click();
+          await page.getByRole('button', { name: 'Finish' }).waitFor();
+          // Back resumed the block, and that write has landed: only the draft is memory's.
+          await persistedUntil(w.app, (s) => (s.state as Persisted).active?.running, (running) => running === true);
+          await goTo(w.app, '/');
+          await page.getByRole('link', { name: 'More' }).click();
+          await page.locator('a.tab.active', { hasText: 'More' }).waitFor();
+          await page.getByText(/^This screen needs the new version\./).waitFor({ timeout: 20_000 });
+          await noOffer(w, `${engine}: removed code, a close draft in memory`, loads);
+          expect(w.errors.map((e) => e.message), engine).toEqual([]);
+          await goTo(w.app, '/active');
+          await page.getByRole('button', { name: 'Finish' }).click();
+          await page.getByPlaceholder('What did you notice?').waitFor();
+          expect(await page.getByPlaceholder('What did you notice?').inputValue(), `${engine}: the draft survived`).toBe(DRAFTED);
+          await page.getByRole('button', { name: 'Back' }).click();
+
+          // --- A TEACHER QUESTION, recovered on Today -------------------------
+          // Asked in the block, its write held then refused as the block is
+          // discarded: Today recovers it. Try again lands it — the offer is
+          // there — and new words typed into it wait for their autosave (the
+          // page clock holds that pause): the offer waits with them, and
+          // returns once they are saved.
+          await page.getByRole('button', { name: '+ Ask teacher' }).click();
+          await page.getByLabel('Question for your teacher').fill(QUESTION);
+          await holdWrites(page);
           await page.getByRole('button', { name: 'Discard block' }).click();
           await page.getByRole('navigation', { name: 'Primary' }).waitFor();
+          expect(await page.getByLabel('Question for your teacher').inputValue(), engine).toBe(QUESTION);
+          await noOffer(w, `${engine}: question saving`, loads);
+          await answerWrites(page, false);
+          await page.getByRole('button', { name: 'Try again' }).waitFor();
+          await noOffer(w, `${engine}: question refused`, loads);
+          await page.getByRole('button', { name: 'Try again' }).click();
+          await page.getByText(/^Saved on this device/).waitFor();
+          await offers(w).waitFor({ timeout: 20_000 });
+          await page.getByLabel('Question for your teacher').fill(QUESTION_MORE);
+          await noOffer(w, `${engine}: recovered question waiting for its autosave`, loads);
+          await page.clock.runFor(2_000);
+          await page.getByText(/^Saved on this device/).waitFor();
 
           // --- THE ONE TAP AT THE BREAK takes the new release -----------------
           await offers(w).waitFor({ timeout: 20_000 });
@@ -306,6 +342,7 @@ describe('an update arriving while practice holds the window', () => {
             [WARM, 2, 'not_logged'],
           ]);
           expect(after.db.blocks[0]!.observation, engine).toBe(OBSERVATION);
+          expect(after.db.lessonAgenda.map((e) => [e.kind, e.text]), engine).toEqual([['question', QUESTION_MORE]]);
           expect(piece.nextReviewDate, engine).toBe('2026-10-26');
           expect(w.errors.map((e) => e.message), engine).toEqual([]);
           await ctx.close();

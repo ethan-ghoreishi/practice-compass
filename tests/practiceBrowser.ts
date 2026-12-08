@@ -1085,6 +1085,51 @@ export async function syncMessage(page: Page): Promise<string> {
   return (await page.locator('main').innerText()).replace(/\s+/g, ' ');
 }
 
+/**
+ * HELD WRITES, as a slow device holds them — an init script (`initScript`, or
+ * a context's `addInitScript`) run before any of the app's own code. While
+ * held (`holdWrites`), every readwrite transaction stays open until
+ * `answerWrites` commits or refuses all of them; writes after that run as
+ * usual.
+ */
+export const HELD_WRITES = `(() => {
+  const openTx = IDBDatabase.prototype.transaction;
+  let holding = false;
+  const held = [];
+  function transaction(stores, mode, options) {
+    const tx = openTx.call(this, stores, mode, options);
+    if (mode !== 'readwrite' || !holding) return tx;
+    const store = tx.objectStore(tx.objectStoreNames[0]);
+    const w = { answer: null };
+    held.push(w);
+    tx.commit = () => {};
+    const spin = () => {
+      if (w.answer === null) store.count().onsuccess = spin;
+      else if (w.answer === 'refuse') tx.abort();
+    };
+    spin();
+    return tx;
+  }
+  transaction.unslowed = openTx;
+  IDBDatabase.prototype.transaction = transaction;
+  Object.defineProperty(window, '__writes', {
+    value: {
+      hold: () => { holding = true; },
+      answer: (ok) => { holding = false; for (const w of held.splice(0)) w.answer = ok ? 'commit' : 'refuse'; },
+    },
+  });
+})();`;
+
+/** Hold every readwrite transaction from now on (`HELD_WRITES`). */
+export async function holdWrites(page: Page): Promise<void> {
+  await page.evaluate(() => (window as unknown as { __writes: { hold(): void } }).__writes.hold());
+}
+
+/** Commit (`ok`) or refuse every held transaction, and stop holding. */
+export async function answerWrites(page: Page, ok: boolean): Promise<void> {
+  await page.evaluate((answer) => (window as unknown as { __writes: { answer(ok: boolean): void } }).__writes.answer(answer), ok);
+}
+
 // ---------------------------------------------------------------------------
 // PRODUCTION BUILDS ON A LOCAL HOST — for the journeys that take a new version.
 //

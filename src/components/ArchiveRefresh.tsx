@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { archiveSaveFailed, useStore } from '../store/useStore';
+import { useArchiveDurability, useStore, type Durability } from '../store/useStore';
 import { fetchPublishedIndex, type FetchedIndex } from '../store/archiveIndex';
 import { getNasBaseUrl } from '../store/backup';
 import {
@@ -39,8 +39,11 @@ import { DuplicateQuestion } from './LessonReconcile';
 // A routine check that finds nothing to decide ENDS there: one result, the
 // classes that need something on the Mac, and the way to do it, said once —
 // no Apply, no Cancel. A new published change, an open question, a field the
-// owner chose, or a save this device could not make leads to the preview and
-// an explicit Apply (or Try again); a check alone never applies a choice.
+// owner chose leads to the preview and an explicit Apply; a check alone never
+// applies a choice. "Current" is said only of the graph STORAGE holds: while
+// a write carrying it is on its way it says Saving…, and while storage has
+// refused it, Not saved with a Try again — whichever screen or action made
+// that write, through leaving and returning (`useArchiveDurability`).
 //
 // It is deliberately honest about what it knows: this device FETCHED the index
 // at one time and last ACCEPTED one at another, both in this device's own
@@ -66,11 +69,18 @@ type Phase =
   | { kind: 'idle' }
   | { kind: 'working' }
   | { kind: 'error'; message: string }
-  | { kind: 'done'; message: string; plan?: ImportPlan; commitSha?: string; fromArchive: number }
+  | { kind: 'done'; message: string; unchanged: boolean; plan: ImportPlan; fromArchive: number }
   | ({ kind: 'preview' } & Preview);
 
 /** Nothing to decide and nothing Apply would write: the check's result is the whole answer. */
 const settled = (p: Preview) => !p.changes && !p.notice && p.plan.questions.length === 0 && p.plan.answered.length === 0 && p.plan.suggestions.length === 0;
+
+/** What a check that changes nothing says, by what storage holds — "current" only of what it has. */
+const CURRENT: Record<Durability, string> = {
+  landed: 'Already current.',
+  pending: 'Saving on this device…',
+  failed: 'Not saved on this device yet.',
+};
 
 /** A device-local time, as this device's clock reads it — never the UTC digits of an ISO string. */
 function localTime(iso: string): string {
@@ -82,13 +92,19 @@ export default function ArchiveRefresh() {
   const db = useStore((s) => s.db);
   const preview = useStore((s) => s.previewArchiveImport);
   const commit = useStore((s) => s.commitArchiveImport);
+  const persistAgain = useStore((s) => s.persistAgain);
+  const durable = useArchiveDurability();
+  // A Restore's own outcome, kept here so its refusal and this screen's alert never both ask for Try again.
+  const restores = useAcknowledgedSaves();
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   const [decisions, setDecisions] = useState<ReconcileDecision[]>([]);
   const [instrumentId, setInstrumentId] = useState<string>('');
   const [fetchedAt, setFetchedAt] = useState<string | null>(null);
-  // Whether the last archive commit failed to reach storage — asked of the
-  // store, so leaving Settings and coming back still shows it.
-  const [unsaved, setUnsaved] = useState(() => archiveSaveFailed());
+  // The last fetched index and what it would do, kept through Apply, a retry
+  // and Cancel: Technical details reads it, never only a preview on screen.
+  const [shown, setShown] = useState<{ fetched: FetchedIndex; plan: ImportPlan } | null>(null);
+  // Try again was tapped: once storage holds the graph, say so.
+  const [resaved, setResaved] = useState(false);
 
   const source = archiveFor(db, SETAR_ARCHIVE_ID);
   // FIRST USE picks the instrument only when there is no doubt about it. An
@@ -113,7 +129,7 @@ export default function ArchiveRefresh() {
       decisions: nextDecisions,
       verifiedBase: rootUrl ?? undefined,
     });
-    setUnsaved(judged.unsaved);
+    setShown({ fetched, plan: judged.plan });
     return { fetched, rev: judged.rev, plan: judged.plan, changes: judged.changes, ...(notice ? { notice } : {}) };
   }
 
@@ -121,23 +137,28 @@ export default function ArchiveRefresh() {
     setPhase({ kind: 'preview', ...previewOf(fetched, nextDecisions, notice) });
   }
 
-  /** Refresh. `retry`: the owner's Try again — when nothing is left to decide, it saves again at once. */
-  async function startRefresh(retry = false) {
+  async function startRefresh() {
     if (!chosen) {
       setPhase({ kind: 'error', message: 'Choose which instrument this archive belongs to first.' });
       return;
     }
     setPhase({ kind: 'working' });
     setDecisions([]);
+    setShown(null);
+    setResaved(false);
     const result = await fetchPublishedIndex();
     if (!result.ok) {
       setPhase({ kind: 'error', message: result.error });
       return;
     }
     setFetchedAt(result.value.fetchedAt);
-    const next = previewOf(result.value, []);
-    if (retry && settled(next) && archiveSaveFailed()) await apply(next, []);
-    else setPhase({ kind: 'preview', ...next });
+    showPlan(result.value, []);
+  }
+
+  /** Try again: write what memory holds once more (the store's own retry), for whatever refused it. */
+  function saveAgain() {
+    setResaved(true);
+    persistAgain();
   }
 
   function decide(next: ReconcileDecision) {
@@ -171,7 +192,7 @@ export default function ArchiveRefresh() {
     showPlan(phase.fetched, kept);
   }
 
-  /** Apply `ds` to the preview `p` — Apply, or Try again (no new decisions) after a save that failed. */
+  /** Apply `ds` to the preview `p`. */
   async function apply(p: Preview, ds: ReconcileDecision[]) {
     const { fetched, rev } = p;
     setPhase({ kind: 'working' });
@@ -182,7 +203,6 @@ export default function ArchiveRefresh() {
       verifiedBase: rootUrl ?? undefined,
       decidedFromRev: rev,
     });
-    setUnsaved(archiveSaveFailed());
     if (!result.ok) {
       if (result.status === 'stale') {
         // Something changed underneath; look again rather than apply a plan
@@ -201,7 +221,8 @@ export default function ArchiveRefresh() {
       }
       if (result.status === 'unsaved') {
         // Memory holds what was applied; storage does not. Look again against
-        // memory: what is left is the save itself, offered as Try again.
+        // memory: what is left is the save itself, offered as Try again
+        // (`useArchiveDurability` says it is owed).
         setDecisions([]);
         showPlan(fetched, []);
         return;
@@ -210,9 +231,9 @@ export default function ArchiveRefresh() {
       return;
     }
     const fromArchive = ds.filter((d) => p.plan.differences.some((x) => decisionMatchesSuggestion(d, x))).length;
-    // A Try again that saved what memory already held changed nothing more: say just that.
-    if (result.status === 'applied' && !p.changes) setPhase({ kind: 'done', message: 'Saved on this device.', fromArchive: 0 });
-    else setPhase({ kind: 'done', message: result.message, plan: p.plan, commitSha: fetched.commitSha, fromArchive });
+    // A commit that saved what memory already held changed nothing more: say just that.
+    const message = result.status === 'applied' && !p.changes ? 'Saved on this device.' : result.message;
+    setPhase({ kind: 'done', message, unchanged: result.status === 'unchanged', plan: p.plan, fromArchive });
   }
 
   // A restore changes what a preview on screen was decided against: look again.
@@ -240,7 +261,7 @@ export default function ArchiveRefresh() {
     <section className="card stack-sm">
       <div className="row between">
         <h3 style={{ margin: 0 }}>Setar archive</h3>
-        <button type="button" className="btn btn-sm btn-primary" onClick={() => void startRefresh(false)} disabled={phase.kind === 'working'}>
+        <button type="button" className="btn btn-sm btn-primary" onClick={() => void startRefresh()} disabled={phase.kind === 'working'}>
           {phase.kind === 'working' ? 'Working…' : 'Refresh Setar archive'}
         </button>
       </div>
@@ -282,11 +303,11 @@ export default function ArchiveRefresh() {
           <div>
             <span dir="ltr">{access.media}</span>
           </div>
-          {plan && (
+          {shown && (
             <div>
               <span dir="ltr">
-                Index {plan.indexHash.slice(0, 12)}
-                {phase.kind === 'preview' && phase.fetched.commitSha ? ` · published commit ${phase.fetched.commitSha.slice(0, 7)}` : ''}
+                Index {shown.plan.indexHash.slice(0, 12)}
+                {shown.fetched.commitSha ? ` · published commit ${shown.fetched.commitSha.slice(0, 7)}` : ''}
               </span>
             </div>
           )}
@@ -302,7 +323,7 @@ export default function ArchiveRefresh() {
               Open archive root
             </a>
           )}
-          {plan && plan.attention.length > 0 && <AttentionDetails plan={plan} />}
+          {shown && shown.plan.attention.length > 0 && <AttentionDetails plan={shown.plan} />}
           {standing.length > 0 && (
             <div className="stack-sm">
               <div className="section-label">Differences you already kept ({standing.length})</div>
@@ -327,30 +348,30 @@ export default function ArchiveRefresh() {
       )}
 
       {/* A save this device could not make is its own result, never "Already
-          current": the change is only in memory until Try again lands it. */}
-      {unsaved && phase.kind !== 'working' && (
+          current": the change is only in memory until Try again lands it. A
+          refused Restore says so in its own row, with its own Try again: while
+          that is on screen, it is the one voice. */}
+      {durable === 'failed' && phase.kind !== 'working' && restores.states.restore?.status !== 'failed' && (
         <div className="tiny stack-sm" role="alert" style={{ color: 'var(--tone-alert)', textAlign: 'start' }}>
           <span dir="ltr">
-            Not saved on this device: the last refresh was read, but this device could not save it, so the saved copy is
-            still the one from before.{phase.kind === 'preview' && !answered ? ' Apply saves it with the changes below.' : ''}
+            Not saved on this device: this window holds archive changes storage refused, so the saved copy is still the
+            one from before.
           </span>
-          {(phase.kind !== 'preview' || answered) && (
-            <button
-              type="button"
-              className="btn btn-sm btn-touch"
-              style={{ alignSelf: 'flex-start' }}
-              onClick={() => void (phase.kind === 'preview' ? apply(phase, []) : startRefresh(true))}
-            >
-              Try again
-            </button>
-          )}
+          <button type="button" className="btn btn-sm btn-touch" style={{ alignSelf: 'flex-start' }} onClick={saveAgain}>
+            Try again
+          </button>
         </div>
+      )}
+      {resaved && durable === 'landed' && (
+        <p className="tiny" role="status" style={{ margin: 0, textAlign: 'start' }}>
+          Saved on this device.
+        </p>
       )}
 
       {phase.kind === 'done' && (
         <div className="tiny" aria-live="polite" style={{ textAlign: 'start' }}>
-          <span dir="ltr">{phase.message}</span>
-          {phase.plan && <Summary plan={phase.plan} done commitSha={phase.commitSha} fromArchive={phase.fromArchive} />}
+          <span dir="ltr">{phase.unchanged ? CURRENT[durable] : phase.message}</span>
+          <Summary plan={phase.plan} done durable={durable} fromArchive={phase.fromArchive} />
         </div>
       )}
 
@@ -359,14 +380,14 @@ export default function ArchiveRefresh() {
           {phase.notice}
         </p>
       )}
-      {answered && plan && !unsaved && (
+      {answered && plan && durable !== 'failed' && (
         <div className="stack-sm" role="status">
-          <Summary plan={plan} fromArchive={0} />
+          <Summary plan={plan} durable={durable} fromArchive={0} />
         </div>
       )}
       {phase.kind === 'preview' && plan && !answered && (
         <div className="stack-sm">
-          <Summary plan={plan} commitSha={phase.fetched.commitSha} fromArchive={fromArchive} />
+          <Summary plan={plan} durable={durable} fromArchive={fromArchive} />
 
           {asked.length > 0 && (
             <div className="stack-sm">
@@ -467,7 +488,7 @@ export default function ArchiveRefresh() {
         </div>
       )}
 
-      {source && <Recovery source={source} onRestored={afterRestore} />}
+      {source && <Recovery source={source} saves={restores} onRestored={afterRestore} />}
     </section>
   );
 }
@@ -514,7 +535,7 @@ function DifferenceRow({
   );
 }
 
-function Summary({ plan, done = false, fromArchive }: { plan: ImportPlan; done?: boolean; commitSha?: string; fromArchive: number }) {
+function Summary({ plan, done = false, durable, fromArchive }: { plan: ImportPlan; done?: boolean; durable: Durability; fromArchive: number }) {
   const s = plan.summary;
   // The fields chosen from the archive are said as what Apply sets; "update 0"
   // beside them read as a contradiction, so a zero update count gives way.
@@ -535,7 +556,7 @@ function Summary({ plan, done = false, fromArchive }: { plan: ImportPlan; done?:
       <div className="tiny" style={{ textAlign: 'start' }}>
         <span dir="ltr">
           {s.unchanged && !fromArchive
-            ? ['Already current.', ...others].join(' · ')
+            ? [CURRENT[durable], ...others].join(' · ')
             : [`${done ? 'Added' : 'Will add'} ${s.addedItems} pieces and ${s.addedLessons} classes${updated}${used}`, questions, ...others].filter(Boolean).join(' · ')}
         </span>
       </div>
@@ -596,11 +617,10 @@ function AttentionDetails({ plan }: { plan: ImportPlan }) {
  * exact decision (its kind, its target and its item scope) and nothing else;
  * the next Refresh brings back what the archive still describes.
  */
-function Recovery({ source, onRestored }: { source: ArchiveSource; onRestored: () => void }) {
+function Recovery({ source, saves, onRestored }: { source: ArchiveSource; saves: ReturnType<typeof useAcknowledgedSaves>; onRestored: () => void }) {
   const items = useStore((s) => s.db.items);
   const lessons = useStore((s) => s.db.lessons);
   const restore = useStore((s) => s.restoreArchiveSuppression);
-  const saves = useAcknowledgedSaves();
   // ONE outcome slot for the section, not one per row: a restored row leaves
   // the list the moment the store lifts it, and its Saving…/Not saved and Try
   // again must outlive it until storage has answered.

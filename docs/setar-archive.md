@@ -341,14 +341,22 @@ applies the lot in one store mutation.
   open question, or a standing difference chosen under Technical details
   (`changes` from `previewArchiveImport`: whether `applyArchiveImport` returns
   a new database) brings back the preview and an explicit Apply.
-- **A save this device could not make is its own result.** If IndexedDB refuses
-  the commit, memory holds the graph and storage still holds the copy from
-  before. Refresh then says "Not saved on this device" with **Try again** —
-  after leaving Settings and coming back too (`archiveSaveFailed`), and even
-  when the published index is the one memory already holds — never "Already
-  current". Try again fetches, re-plans and, when nothing else is left to
-  decide, saves at once ("Saved on this device."); otherwise Apply saves it with
-  the changes shown.
+- **"Current" is said only of what storage holds.** The archive graph this
+  window shows is either the one IndexedDB last acknowledged, on its way
+  there, or refused (`archiveDurability`, read-only over the store's own
+  writes — whichever screen or action made them). A check that changes
+  nothing says "Already current." only of the first; "Saving on this device…"
+  while a write carrying it is still landing, even one made by a screen since
+  left; and "Not saved on this device" with **Try again** once storage has
+  refused it — after leaving Settings and coming back, when the published
+  index is the one memory already holds, and when the refused write was a
+  Restore. Try again writes what memory holds once more (the store's
+  `persistAgain`) and says "Saved on this device." when it lands; any later
+  whole-state save that lands carries the graph too, and the alert goes.
+- **The fetched index stays inspectable.** Technical details names the index
+  hash, its published commit and the file-by-file notes of the last index
+  fetched on this screen — in the preview, after Apply, and after a save-only
+  retry — not only while a preview is on screen.
 - **Exact source binding wins.** A record already bound to a source identity *is*
   that entity, whatever its title or date has since been edited to.
 - **One class, one record** (`docs/setar-lesson-lifecycle.md`). A class you

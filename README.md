@@ -396,9 +396,11 @@ is your own independent full export (don't treat the sync repo as your only back
 The app updates itself: when a build with a different stamp is published, an
 in-app banner offers **Reload** (updates are also checked hourly, when the app
 regains focus and on reconnect). The offer waits while practice holds the window
-— a block, a session plan, a routine or its completion screen, or a save still
-landing — and appears at the next break; only the tap reloads, and only that
-window. The running build is shown at the bottom of Settings. Reinstalling is
+— a block, a session plan, a routine or its completion screen — and while
+something only memory holds would be lost (a save still landing, a close draft
+kept by Back, a teacher question waiting for its autosave), and appears at the
+next break; only the tap reloads, and only that window. A screen whose code
+the update removed shows the offer in its place. The running build is shown at the bottom of Settings. Reinstalling is
 never required. A device still on the release before this one is offered the
 update by its old banner as before.
 

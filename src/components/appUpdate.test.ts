@@ -26,10 +26,12 @@ import {
 // first install), get superseded, and a route's code goes missing. Each worker
 // answers RELEASE with the release compiled into it — or never, as a worker
 // built before that question existed — through a fake message channel whose
-// answers the test can hold and deliver late. `fetch` answers with the
-// server's index.html, which names that build's entry: the evidence that a
-// route's failed code was an update's. The window's hold (practice, an
-// unlanded write) and its route are the test's to set.
+// answers the test can hold and deliver late. `fetch` answers for this
+// page's own entry as its controller's precache, else the host, would: the
+// evidence that a route's failed code was removed. A check (`update`)
+// installs whatever the host serves that the newest worker is not. The
+// window's hold (practice, something only memory holds) and the screens open
+// are the test's to set.
 //
 // It is the cheap harness for the orders a real browser will not produce on
 // demand: late answers, silent workers, a tap that lands while practice has
@@ -48,7 +50,6 @@ import {
 const SHIPPED = 'c1b85b3';
 
 type Build = string;
-const indexHtml = (b: Build) => `<!doctype html><script type="module" crossorigin src="/assets/index-${b}.js"></script>`;
 const FREE: WindowHold = { practice: false, unsaved: false };
 
 class FakeWorker extends EventTarget {
@@ -98,13 +99,13 @@ class World {
   registerFails = false;
   updateFails = false;
   offline = false;
-  indexStatus = 200;
+  /** Not 200: the host answers every request with this status (it is failing). */
+  hostStatus = 200;
   postThrows = false;
   slowActivation = false;
   holdAnswers = false;
   heldAnswers: (() => void)[] = [];
   hold: WindowHold = FREE;
-  route = '/';
   fetched = 0;
   reloads = 0;
   listeners = 0;
@@ -116,7 +117,11 @@ class World {
     updates: 0,
     update: () => {
       this.reg.updates += 1;
-      return this.updateFails ? Promise.reject(new TypeError('sw.js: 503')) : Promise.resolve();
+      if (this.updateFails) return Promise.reject(new TypeError('sw.js: 503'));
+      // The browser compares the host's worker with the newest it has, and installs a different one.
+      const newest = this.reg.installing ?? this.reg.waiting ?? this.reg.active;
+      if (newest && newest.build !== this.server) this.find(this.server);
+      return Promise.resolve();
     },
   });
   container = Object.assign(new EventTarget(), {
@@ -197,17 +202,14 @@ async function openPage(world: World, opts: { controller?: FakeWorker | null; pr
     'document',
     Object.assign(doc, { visibilityState: 'visible', querySelector: () => ({ getAttribute: () => `/assets/index-${world.page}.js` }) }),
   );
-  vi.stubGlobal('location', {
-    href: 'https://app.test/',
-    get hash() {
-      return `#${world.route}`;
-    },
-    reload: () => (world.reloads += 1),
-  });
+  vi.stubGlobal('location', { href: 'https://app.test/', reload: () => (world.reloads += 1) });
+  // This page's entry: its controller's precache holds it when that worker carries this page's release; else the host decides.
   vi.stubGlobal('fetch', async () => {
     world.fetched += 1;
+    if (world.container.controller?.build === world.page) return { ok: true, status: 200 };
     if (world.offline) throw new TypeError('Failed to fetch');
-    return { ok: world.indexStatus === 200, status: world.indexStatus, text: async () => indexHtml(world.server) };
+    const status = world.hostStatus !== 200 ? world.hostStatus : world.server === world.page ? 200 : 404;
+    return { ok: status === 200, status };
   });
   vi.stubGlobal('setInterval', () => (world.intervals += 1));
   const m = await import('./appUpdate');
@@ -333,16 +335,41 @@ describe('the update controller', () => {
     }
 
     // --- UNCONTROLLED, an older worker already active beside the page -------
+    // The page's first check installs what the host serves — this page's own
+    // release — so the older worker is replaced, never offered.
     {
       const world = new World('V2');
       world.reg.active = new FakeWorker('V1', world);
       world.reg.active.state = 'activated';
       const page = await openPage(world);
-      expect(page.offer(), 'older active beside a network page').toBe(false);
-      // The page's own release then installs behind it: still nothing to offer.
-      world.installed(world.find('V2'));
+      expect([page.offer(), world.reg.installing?.build], 'older active beside a network page').toEqual([false, 'V2']);
+      world.installed(world.reg.installing!);
       await flush();
       expect(page.offer(), 'own release waiting').toBe(false);
+    }
+
+    // --- ANOTHER RELEASE TOOK OVER BEFORE THIS PAGE'S CODE RAN --------------
+    // Its worker is ASKED, never labelled current for where it sits — the
+    // worker a page was loaded under can be replaced before its entry runs.
+    {
+      const world = new World('A');
+      const b = new FakeWorker('B', world);
+      world.server = 'B';
+      world.installed(b);
+      const page = await openPage(world, { controller: b });
+      expect([page.offer(), b.asked()], 'controller replaced before the entry ran').toEqual([true, 1]);
+      await tap(page, 1);
+      expect([b.skips(), world.reloads], 'reloads onto it').toEqual([0, 1]);
+    }
+    // …and a page the network served, with that release already active: the
+    // check finds nothing newer on the host, so the active worker is the offer.
+    {
+      const world = new World('A');
+      world.server = 'B';
+      const b = new FakeWorker('B', world);
+      world.installed(b);
+      const page = await openPage(world);
+      expect([page.offer(), world.reg.installing, b.asked()], 'active before the page wired').toEqual([true, null, 1]);
     }
 
     // --- THE PRODUCTION HOST, in both engines --------------------------------
@@ -443,7 +470,7 @@ describe('the update controller', () => {
       expect([world.container.registered, world.listeners, world.intervals, page.offer()]).toEqual([0, 0, 0, false]);
       // A route that fails to load in development is its own error, never an update.
       world.server = 'V2';
-      expect([await page.m.routeCodeMissing('/more'), page.m.readAppUpdate(), world.fetched]).toEqual([false, { offer: false, missingRoutes: [] }, 0]);
+      expect([await page.m.routeCodeMissing(new TypeError('Importing a module script failed.')), page.m.readAppUpdate(), world.fetched]).toEqual([false, { offer: false }, 0]);
       const bare = await openPage(new World('A'), { noServiceWorker: true });
       expect(bare.offer()).toBe(false);
       const refusing = new World('A');
@@ -467,9 +494,9 @@ describe('the update controller', () => {
         await flush();
         expect(page.offer(), 'later update, uncontrolled').toBe(true);
         const now = page.m.readAppUpdate();
-        expect(page.m.offerShownOn(now, '/close', { practice: true, unsaved: false }), 'waits while practice holds the window').toBe(false);
-        expect(page.m.offerShownOn(now, '/', { practice: false, unsaved: true }), 'waits while a write has not landed').toBe(false);
-        expect(page.m.offerShownOn(now, '/', FREE), 'shown at a break').toBe(true);
+        expect(page.m.offerShownOn(now, false, { practice: true, unsaved: false }), 'waits while practice holds the window').toBe(false);
+        expect(page.m.offerShownOn(now, false, { practice: false, unsaved: true }), 'waits while memory alone holds something').toBe(false);
+        expect(page.m.offerShownOn(now, false, FREE), 'shown at a break').toBe(true);
         expect(world.reloads).toBe(0);
         await tap(page, taps);
         // SKIP_WAITING once; the reload follows its activation, exactly once.
@@ -551,8 +578,8 @@ describe('the update controller', () => {
         expect([v2.skips(), world.reloads]).toEqual([0, 1]);
       }
 
-      // --- A ROUTE WHOSE CODE IS GONE: only an update's removal is the offer,
-      // never a reload by itself; over practice, only for practice's own route
+      // --- A ROUTE WHOSE CODE IS GONE: only PROVEN removal is the offer, never
+      // a reload by itself; over practice, only on the screen standing in for it
       for (const controlled of [true, false]) {
         const world = new World('A');
         const a = new FakeWorker('A', world);
@@ -560,38 +587,85 @@ describe('the update controller', () => {
         const page = await openPage(world, { controller: controlled ? a : null });
         const now = () => page.m.readAppUpdate();
         const practising = { practice: true, unsaved: false };
+        const notLoaded = new TypeError('Failed to fetch dynamically imported module');
         expect(page.offer()).toBe(false);
         // The app still serves this page's build: the failure is the page's own.
-        expect(await page.m.routeCodeMissing('/more')).toBe(false);
-        // Unreachable, or answered not-OK: nothing proves an update either.
+        expect(await page.m.routeCodeMissing(notLoaded)).toBe(false);
         world.server = 'V2';
+        if (controlled) {
+          // Its own worker still holds the whole build, whatever the host serves.
+          expect(await page.m.routeCodeMissing(notLoaded), 'own worker').toBe(false);
+          // Another window takes V2: this window's code is gone from its new controller.
+          const v2 = world.find('V2');
+          world.installed(v2);
+          world.activate(v2);
+          await flush();
+          expect([page.offer(), world.reloads], 'another window took V2').toEqual([true, 0]);
+        }
+        // A module that RAN and threw is its own error, whatever is served.
+        expect(await page.m.routeCodeMissing(new Error('More failed on its own')), 'runtime error').toBe(false);
+        // A host that fails is a network failure, never proof.
+        world.hostStatus = 503;
+        expect(await page.m.routeCodeMissing(notLoaded), 'host failing').toBe(controlled);
+        world.hostStatus = 200;
+        // Unreachable: only a controller that SAID it carries another release proves it.
         world.offline = true;
-        expect(await page.m.routeCodeMissing('/more')).toBe(false);
+        expect(await page.m.routeCodeMissing(notLoaded), 'offline').toBe(controlled);
         world.offline = false;
-        world.indexStatus = 503;
-        expect(await page.m.routeCodeMissing('/more')).toBe(false);
-        expect([now(), world.reloads]).toEqual([{ offer: false, missingRoutes: [] }, 0]);
-        // Another build is served: More's code was removed by an update.
-        world.indexStatus = 200;
-        expect(await page.m.routeCodeMissing('/more')).toBe(true);
-        expect([now(), world.reloads]).toEqual([{ offer: true, missingRoutes: ['/more'] }, 0]);
-        expect(page.m.offerShownOn(now(), '/more', FREE), 'in place of the missing route').toBe(true);
-        // Practice holds the window: the close screen's code still loaded, so the offer waits there.
-        expect(page.m.offerShownOn(now(), '/close', practising), "another route's code over practice").toBe(false);
-        expect(page.m.offerShownOn(now(), '/', FREE), 'at a break').toBe(true);
-        // The close screen's OWN code gone: the offer stands in for it, at every spelling the router accepts.
-        expect(await page.m.routeCodeMissing('/close')).toBe(true);
-        for (const spelling of ['/close', '/close/', '/Close'])
-          expect(page.m.offerShownOn(now(), spelling, practising), `the close screen's own code at ${spelling}`).toBe(true);
-        // …but never over a write only memory holds.
-        expect(page.m.offerShownOn(now(), '/close', { practice: true, unsaved: true }), 'unlanded write').toBe(false);
-        expect(world.reloads).toBe(0);
-        // Tapped on that route, mid-practice: the way forward is taken.
-        world.route = '/close/';
+        if (!controlled) expect([now(), world.reloads]).toEqual([{ offer: false }, 0]);
+        // The host no longer has this page's entry, and an active worker holds a whole build.
+        expect(await page.m.routeCodeMissing(notLoaded), 'removed').toBe(true);
+        expect([now(), world.reloads]).toEqual([{ offer: true }, 0]);
+        expect(page.m.offerShownOn(now(), false, FREE), 'at a break').toBe(true);
+        expect(page.m.offerShownOn(now(), false, practising), 'over practice, elsewhere').toBe(false);
+        expect(page.m.offerShownOn(now(), true, practising), 'on the screen standing in for it').toBe(true);
+        expect(page.m.offerShownOn(now(), true, { practice: true, unsaved: true }), 'never over words only memory holds').toBe(false);
+        // Tapped there, mid-practice, while memory alone holds words: nothing.
+        const recovering = page.m.openScreen('recovery');
+        world.hold = { practice: true, unsaved: true };
+        await tap(page, taps);
+        expect(world.reloads, 'words only memory holds').toBe(0);
+        // Once they are saved, the way forward is taken — once.
         world.hold = practising;
         await tap(page, taps);
         expect(world.reloads).toBe(1);
+        recovering();
       }
+    }
+
+    // --- THE TAP IS FOR THE WORKER THE OFFER WAS MADE FOR --------------------
+    // B, another release, is active and offered. Before the offer is judged
+    // again, a worker of this page's own release is waiting: the tap never
+    // tells THAT unasked worker anything — it reloads onto B.
+    {
+      const world = new World('A');
+      const b = new FakeWorker('B', world);
+      world.installed(b);
+      const page = await openPage(world, { controller: b });
+      expect(page.offer()).toBe(true);
+      const unasked = new FakeWorker('A', world);
+      unasked.state = 'installed';
+      world.reg.waiting = unasked;
+      await tap(page, 2);
+      expect([unasked.skips(), unasked.asked(), world.reloads], 'unasked waiting worker').toEqual([0, 0, 1]);
+    }
+    // A waiting worker superseded before the offer was judged again: the tap tells neither.
+    {
+      const { world, page } = await controlledPage('A');
+      const v2 = world.find('V2');
+      world.installed(v2);
+      await flush();
+      expect(page.offer()).toBe(true);
+      const v3 = new FakeWorker('V3', world);
+      v3.state = 'installed';
+      world.reg.waiting = v3;
+      v2.state = 'redundant';
+      await tap(page, 1);
+      expect([v2.skips(), v3.skips(), world.reloads], 'superseded, not yet judged').toEqual([0, 0, 0]);
+      v2.dispatchEvent(new Event('statechange'));
+      await flush();
+      await tap(page, 1);
+      expect([v3.skips(), world.reloads], 'judged, then tapped').toEqual([1, 1]);
     }
 
     // --- TAP OWNERSHIP: an expired tap leaves nothing armed -----------------
@@ -630,18 +704,22 @@ describe('the update controller', () => {
     // A DELAYED tap: made at a break, its worker takes over only after practice
     // began — or while a write is in flight — and reloads nothing. The offer
     // waits; a fresh tap at the next break reloads once.
-    for (const late of ['practice', 'unsaved'] as const) {
+    // Landing on a screen standing in for removed code changes nothing while
+    // memory alone holds words: the same judgement as the banner's.
+    for (const late of ['practice', 'unsaved', 'recovery, words in memory'] as const) {
       const { world, page } = await controlledPage('A');
       world.slowActivation = true;
       const v2 = world.find('V2');
       world.installed(v2);
       await flush();
       await tap(page, 1);
-      world.hold = late === 'unsaved' ? { practice: false, unsaved: true } : { practice: true, unsaved: false };
+      world.hold = late === 'practice' ? { practice: true, unsaved: false } : late === 'unsaved' ? { practice: false, unsaved: true } : { practice: true, unsaved: true };
+      const recovering = late === 'recovery, words in memory' ? page.m.openScreen('recovery') : () => undefined;
       world.activate(v2);
       await flush();
       expect([world.container.controller?.build, world.reloads, page.offer()], `delayed tap, ${late}`).toEqual(['V2', 0, true]);
-      expect(page.m.offerShownOn(page.m.readAppUpdate(), '/', world.hold), `${late}: offer waits`).toBe(false);
+      expect(page.m.offerShownOn(page.m.readAppUpdate(), late === 'recovery, words in memory', world.hold), `${late}: offer waits`).toBe(false);
+      recovering();
       // A repeated check arms nothing either.
       await page.foreground();
       expect(world.reloads).toBe(0);

@@ -5,7 +5,7 @@ import { useStore, useWindowHold } from '../store/useStore';
 import { useSyncStatus } from '../store/githubSync';
 import { isStaleWindow, onStaleWindow } from '../store/idb';
 import { useViewportGuard } from './useViewportGuard';
-import { offerShownOn, reloadToUpdate, useAppUpdate, useScreenHold } from './appUpdate';
+import { offerShownOn, reloadToUpdate, useAppUpdate, useOpenScreens, useRouteRecovery } from './appUpdate';
 import {
   CompassIcon,
   ItemsIcon,
@@ -92,7 +92,7 @@ export default function Layout() {
       <main className="main" ref={mainRef}>
         <div className={`main-inner${pageWidthClass(location.pathname)}`}>
           <StaleWindowNotice />
-          <LayoutUpdateBanner pathname={location.pathname} />
+          <LayoutUpdateBanner />
           <SyncNotice pathname={location.pathname} />
           <Outlet />
         </div>
@@ -145,13 +145,30 @@ function pageWidthClass(pathname: string): string {
 /**
  * Honest PWA updates: a new release shows this banner, and one tap reloads THIS
  * window into it — no reinstalling (src/components/appUpdate.ts decides when).
- * It waits while practice or an unsaved write holds the window, and stands in
- * for a route whose code an update removed.
+ * It waits while practice or something only memory holds needs the window,
+ * and stands in for a screen whose code an update removed (`RouteRecovery`).
  */
-function LayoutUpdateBanner({ pathname }: { pathname: string }) {
+function LayoutUpdateBanner() {
   const hold = useWindowHold();
-  const screen = useScreenHold();
-  return offerShownOn(useAppUpdate(), pathname, { ...hold, practice: hold.practice || screen }) ? <UpdateBanner /> : null;
+  const open = useOpenScreens();
+  return offerShownOn(useAppUpdate(), open.recovery, { ...hold, practice: hold.practice || open.practice }) ? <UpdateBanner /> : null;
+}
+
+/**
+ * In place of a route whose code an update removed — wherever the router puts
+ * that route, at any path that reaches it. The banner above is its way
+ * forward; while something only memory holds would be lost by a reload, it
+ * says so instead.
+ */
+export function RouteRecovery() {
+  useRouteRecovery();
+  const { unsaved } = useWindowHold();
+  if (!unsaved) return null;
+  return (
+    <p className="small dim" role="status" style={{ textAlign: 'start' }}>
+      <span dir="ltr">This screen needs the new version. Something you have not saved yet keeps this window as it is — save or finish it, and Reload appears here.</span>
+    </p>
+  );
 }
 
 /** "A new version is ready." with its Reload — wherever the offer is shown. */

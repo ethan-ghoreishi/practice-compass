@@ -168,6 +168,11 @@ describe('taking a new version', () => {
     const broken = buildTemp('pc-broken-');
     cpSync(b.V2, broken, { recursive: true });
     writeFileSync(join(broken, 'assets', moreChunk), `throw new Error(${JSON.stringify(RUNTIME_ERROR)});\n`);
+    // V2 served beside A's OWN More code, which throws: a different index, and a module that ran.
+    const moreChunkA = readdirSync(join(b.A, 'assets')).find((f) => /^More-[\w-]+\.js$/.test(f))!;
+    const mixed = buildTemp('pc-mixed-');
+    cpSync(b.V2, mixed, { recursive: true });
+    writeFileSync(join(mixed, 'assets', moreChunkA), `throw new Error(${JSON.stringify(RUNTIME_ERROR)});\n`);
     for (const engine of ['chromium', 'webkit'] as Engine[]) {
       await withBrowser(engine, async (browser) => {
         const h = await host(b.A);
@@ -382,7 +387,11 @@ describe('taking a new version', () => {
           await ctx.close();
 
           // The close screen's OWN code gone (practice started under A, V2
-          // served before Finish): the offer stands in for it, no page error.
+          // served before Finish): the offer stands in for it, no page error —
+          // at whatever path the router reaches it by (`#close/` here, its
+          // trailing slash and missing leading one). The tap is its way
+          // forward over practice: the window reloads onto A's worker, whose
+          // build serves the close screen, the block kept.
           h.serve(b.A);
           ctx = await fresh();
           w = await openWindow(ctx, h);
@@ -392,11 +401,15 @@ describe('taking a new version', () => {
           await w.page.getByRole('button', { name: /Start · 10 min/ }).click();
           await w.page.getByRole('button', { name: 'Finish' }).waitFor();
           h.serve(b.V2);
-          await w.page.getByRole('button', { name: 'Finish' }).click();
+          await w.page.evaluate(() => void (location.hash = 'close/'));
           await w.page.getByText(OFFER).waitFor({ timeout: 20_000 });
           await quietWindow(w.app, 1_500);
           expect(await w.page.getByRole('button', { name: 'Discard without saving' }).count(), `${engine} F: close code gone`).toBe(0);
           expect([w.loads() - loadsBeforeF3, w.errors.map((e) => e.message)]).toEqual([0, []]);
+          await tapReload(w);
+          await w.page.getByRole('button', { name: 'Discard without saving' }).waitFor({ timeout: 20_000 });
+          expect(await runs(w), `${engine} F: recovered at #close/`).toEqual({ controlled: true, entry: entryA });
+          expect([w.loads() - loadsBeforeF3, w.errors.map((e) => e.message)]).toEqual([1, []]);
           await ctx.close();
 
           // --- (G) THE SHIPPED RELEASE → THIS ONE. Its page and worker are
@@ -463,23 +476,27 @@ describe('taking a new version', () => {
           expect([w.loads(), w.errors.map((e) => e.message)], `${engine} H: reconnect`).toEqual([0, []]);
           await ctx.close();
 
-          // --- (I) ON THE CURRENT RELEASE, a failure is itself. A window the
+          // --- (I) A failure that is not removed code is itself. A window the
           // network served loads each route's code from the host: a route that
           // throws, or a host that refuses it, is the page's own error — never
-          // an update offered, never a reload.
-          for (const failure of ['throws', 'refused'] as const) {
-            h.serve(b.V2);
+          // an update offered, never a reload. So is a route of an OLDER
+          // release that ran and threw while the host serves another index
+          // (`old code throws`, A the only worker): a module that ran is never
+          // read as removed code, whatever index is served.
+          for (const failure of ['throws', 'refused', 'old code throws'] as const) {
+            h.serve(failure === 'old code throws' ? b.A : b.V2);
             ctx = await fresh();
             w = await openWindow(ctx, h);
             await untilActive(w);
             expect((await runs(w)).controlled, `${engine} I: uncontrolled`).toBe(false);
             if (failure === 'throws') h.serve(broken);
+            else if (failure === 'old code throws') h.serve(mixed);
             else h.refuse((path) => path.endsWith(moreChunk), 503);
             // No error boundary catches a route: the error IS the outcome.
             const surfaced = w.page.waitForEvent('pageerror', { timeout: 20_000 });
             await w.page.getByRole('link', { name: 'More' }).click();
             const error = await surfaced;
-            if (failure === 'throws') expect(error.message, engine).toBe(RUNTIME_ERROR);
+            if (failure !== 'refused') expect(error.message, `${engine} I: ${failure}`).toBe(RUNTIME_ERROR);
             await quietWindow(w.app, 1_500);
             expect(await w.page.getByText(OFFER).count(), `${engine} I: ${failure}, no offer`).toBe(0);
             expect(w.loads(), `${engine} I: ${failure}, no reload`).toBe(0);
