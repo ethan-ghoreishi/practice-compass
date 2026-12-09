@@ -21,8 +21,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:40:12.657Z
-        commit: 0db409246665c1f133d886d8b2c8b7a25ddc716c
+        at: 2026-12-09T01:40:36.407Z
+        commit: 97f512d8f6ce6c51dd741c29d192ec6398d5a4a7
     - actor: Practice Compass
       action: Scores every item of that instrument from the one candidate pool Today,
         a plan's build, regeneration and swaps share — work already practised
@@ -38,8 +38,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:40:12.657Z
-        commit: 0db409246665c1f133d886d8b2c8b7a25ddc716c
+        at: 2026-12-09T01:40:36.407Z
+        commit: 97f512d8f6ce6c51dd741c29d192ec6398d5a4a7
     - actor: The musician
       action: Taps 'Start · 10 min'.
       shows: "The active block screen: item title, mode and focus chips, a running
@@ -51,8 +51,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:40:12.657Z
-        commit: 0db409246665c1f133d886d8b2c8b7a25ddc716c
+        at: 2026-12-09T01:40:36.407Z
+        commit: 97f512d8f6ce6c51dd741c29d192ec6398d5a4a7
     - actor: The musician
       action: Practises, optionally opening 'About this piece' or jotting a passing
         note; pauses and resumes as needed.
@@ -79,8 +79,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:40:12.657Z
-        commit: 0db409246665c1f133d886d8b2c8b7a25ddc716c
+        at: 2026-12-09T01:40:36.407Z
+        commit: 97f512d8f6ce6c51dd741c29d192ec6398d5a4a7
     - actor: The musician
       action: Taps 'Finish'.
       shows: The close screen, with the minutes already filled in.
@@ -88,8 +88,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:40:12.657Z
-        commit: 0db409246665c1f133d886d8b2c8b7a25ddc716c
+        at: 2026-12-09T01:40:36.407Z
+        commit: 97f512d8f6ce6c51dd741c29d192ec6398d5a4a7
     - actor: The musician
       action: Says what the block covered — focused work on a part or one aspect (the
         default) or an explicit whole-item check — picks one of the six results,
@@ -106,8 +106,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:40:12.657Z
-        commit: 0db409246665c1f133d886d8b2c8b7a25ddc716c
+        at: 2026-12-09T01:40:36.407Z
+        commit: 97f512d8f6ce6c51dd741c29d192ec6398d5a4a7
     - actor: The musician
       action: Taps 'Save block'.
       shows: Back to Today (or to the running plan), with the item's stats and status
@@ -121,8 +121,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:40:12.657Z
-        commit: 0db409246665c1f133d886d8b2c8b7a25ddc716c
+        at: 2026-12-09T01:40:36.407Z
+        commit: 97f512d8f6ce6c51dd741c29d192ec6398d5a4a7
   endsWith: "The session is recorded honestly: one block, one result, one next
     action — and the item knows when it should come back."
   variations:
