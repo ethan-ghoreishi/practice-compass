@@ -22,8 +22,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:38:35.811Z
-        commit: 9ed7c619cd616126045316f2c29b6bb28da4d40f
+        at: 2026-12-09T01:39:32.114Z
+        commit: eb67e9ea8ee1fae03eb0dda5d6b8f60572eb904d
     - actor: The musician
       action: Saves it wherever they keep backups — NAS, iCloud, anywhere.
       shows: Settings shows the last export from this device and the latest change
@@ -31,8 +31,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:38:35.811Z
-        commit: 9ed7c619cd616126045316f2c29b6bb28da4d40f
+        at: 2026-12-09T01:39:32.114Z
+        commit: eb67e9ea8ee1fae03eb0dda5d6b8f60572eb904d
     - actor: The musician
       action: Taps 'Import backup' on any device and picks a file.
       shows: A confirmation naming the device the backup came from — and an explicit
@@ -40,8 +40,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:38:35.811Z
-        commit: 9ed7c619cd616126045316f2c29b6bb28da4d40f
+        at: 2026-12-09T01:39:32.114Z
+        commit: eb67e9ea8ee1fae03eb0dda5d6b8f60572eb904d
     - actor: Practice Compass
       action: Decodes every attachment before touching anything.
       shows: A corrupt file, or one whose bytes contradict its record's size, aborts
@@ -54,8 +54,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:38:35.811Z
-        commit: 9ed7c619cd616126045316f2c29b6bb28da4d40f
+        at: 2026-12-09T01:39:32.114Z
+        commit: eb67e9ea8ee1fae03eb0dda5d6b8f60572eb904d
     - actor: Practice Compass
       action: Leaves existing files alone when the file has no attachments section at
         all.
@@ -64,8 +64,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:38:35.811Z
-        commit: 9ed7c619cd616126045316f2c29b6bb28da4d40f
+        at: 2026-12-09T01:39:32.114Z
+        commit: eb67e9ea8ee1fae03eb0dda5d6b8f60572eb904d
   endsWith: There is an independent full copy of everything, and restoring it is a
     single, clearly-confirmed step.
   variations:
