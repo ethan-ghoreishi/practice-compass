@@ -34,8 +34,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:40:37.875Z
-        commit: 4c7e6f5091ec491f58318918599a4732be1e8902
+        at: 2026-12-09T01:40:55.990Z
+        commit: 2f68c6fcb627a02711d65229d7bce0893460479f
     - actor: The musician
       action: Reorders (Move earlier / Move later, by keyboard or touch), swaps,
         removes or regenerates segments until the shape looks right.
@@ -52,8 +52,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:40:37.875Z
-        commit: 4c7e6f5091ec491f58318918599a4732be1e8902
+        at: 2026-12-09T01:40:55.990Z
+        commit: 2f68c6fcb627a02711d65229d7bce0893460479f
     - actor: The musician
       action: Taps 'Start plan' — or, when class work is left out, 'Start without N
         class items', a choice bound to exactly that coverage.
@@ -68,8 +68,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:40:37.875Z
-        commit: 4c7e6f5091ec491f58318918599a4732be1e8902
+        at: 2026-12-09T01:40:55.990Z
+        commit: 2f68c6fcb627a02711d65229d7bce0893460479f
     - actor: The musician
       action: Taps 'Start' on the current segment.
       shows: The ordinary active-block screen, with the segment's minutes as the
@@ -81,8 +81,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:40:37.875Z
-        commit: 4c7e6f5091ec491f58318918599a4732be1e8902
+        at: 2026-12-09T01:40:55.990Z
+        commit: 2f68c6fcb627a02711d65229d7bce0893460479f
     - actor: The musician
       action: Finishes and saves the block as usual.
       shows: Back on the plan, that segment reads 'done' with the minutes actually
@@ -94,8 +94,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:40:37.875Z
-        commit: 4c7e6f5091ec491f58318918599a4732be1e8902
+        at: 2026-12-09T01:40:55.990Z
+        commit: 2f68c6fcb627a02711d65229d7bce0893460479f
     - actor: The musician
       action: Skips any segment not yet started, skips the running one with 'Skip this
         one — save nothing', or ends the plan at any time; Finish (then Save,
@@ -109,8 +109,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:40:37.875Z
-        commit: 4c7e6f5091ec491f58318918599a4732be1e8902
+        at: 2026-12-09T01:40:55.990Z
+        commit: 2f68c6fcb627a02711d65229d7bce0893460479f
   endsWith: The plan leaves the saved practice blocks, with measured time and
     recorded minutes shown separately.
   variations:
