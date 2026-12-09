@@ -28,8 +28,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:40:27.715Z
-        commit: 4055627859fe5ffedaf2d7483b062568b9daf535
+        at: 2026-12-09T01:40:45.971Z
+        commit: e0e0ccf451b1bc17249df2cfa04aaf57d76490a3
     - actor: The musician
       action: Copies, downloads or prints the questions.
       shows: A numbered plain-text export that preserves mixed Farsi and English, or a
@@ -37,8 +37,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:40:27.715Z
-        commit: 4055627859fe5ffedaf2d7483b062568b9daf535
+        at: 2026-12-09T01:40:45.971Z
+        commit: e0e0ccf451b1bc17249df2cfa04aaf57d76490a3
     - actor: The musician
       action: Opens the Teacher report and picks the instrument and a date range (last
         two weeks by default).
@@ -46,8 +46,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:40:27.715Z
-        commit: 4055627859fe5ffedaf2d7483b062568b9daf535
+        at: 2026-12-09T01:40:45.971Z
+        commit: e0e0ccf451b1bc17249df2cfa04aaf57d76490a3
     - actor: The musician
       action: Taps 'Copy report'.
       shows: "'Copied ✓'."
@@ -55,8 +55,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:40:27.715Z
-        commit: 4055627859fe5ffedaf2d7483b062568b9daf535
+        at: 2026-12-09T01:40:45.971Z
+        commit: e0e0ccf451b1bc17249df2cfa04aaf57d76490a3
   endsWith: The musician walks into the lesson with their real questions and a
     truthful summary, without having kept a separate notebook.
   variations:
