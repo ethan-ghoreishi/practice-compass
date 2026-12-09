@@ -22,8 +22,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:39:30.772Z
-        commit: a67d270949b4f109763cc6516c0d5659e04a18d1
+        at: 2026-12-09T01:40:04.223Z
+        commit: 8c7f9ac4c5450475670a5882183af515d29658fe
     - actor: The musician
       action: Practises with no network at all.
       shows: Everything works — recommendations, blocks, reviews, notes.
@@ -32,8 +32,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:39:30.772Z
-        commit: a67d270949b4f109763cc6516c0d5659e04a18d1
+        at: 2026-12-09T01:40:04.223Z
+        commit: 8c7f9ac4c5450475670a5882183af515d29658fe
     - actor: Practice Compass
       action: Registers its worker once per page and checks for a new build every
         hour, whenever the app returns to the foreground and on reconnect; each
@@ -53,8 +53,9 @@ truth:
         byte-identical files under the same stamp, so no banner appears.
       assumes: []
       evidence:
-        method: inferred
-        at: 2026-12-08T22:00:00.000Z
+        method: manual
+        at: 2026-12-09T01:40:04.223Z
+        commit: 8c7f9ac4c5450475670a5882183af515d29658fe
     - actor: The musician
       action: Taps Reload when it suits them.
       shows: This window — only this one — restarts once on the newest build found;
@@ -65,8 +66,9 @@ truth:
       changes: Nothing in the practice data — an update replaces code, never data.
       assumes: []
       evidence:
-        method: inferred
-        at: 2026-12-08T22:00:00.000Z
+        method: manual
+        at: 2026-12-09T01:40:04.223Z
+        commit: 8c7f9ac4c5450475670a5882183af515d29658fe
   endsWith: Both devices run the current version, neither needed reinstalling, and
     neither needs a network to practise.
   variations:
@@ -183,4 +185,3 @@ Both devices run the current version, neither needed reinstalling, and neither n
 ## Involves
 
 - The musician
-
