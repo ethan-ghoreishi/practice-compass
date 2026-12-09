@@ -4,7 +4,7 @@ title: Offer real updates between practice sessions and simplify Setar archive R
 issue: https://github.com/ethan-ghoreishi/practice-compass/issues/66
 intent: 20261208-offer-real-updates-between-practice-sess-b9c6
 tier: normal
-stage: review
+stage: ship
 baseline:
   commit: ebb7f57d95e0ae603ab94ac8fbfe849a27b1daca
   branch: main
