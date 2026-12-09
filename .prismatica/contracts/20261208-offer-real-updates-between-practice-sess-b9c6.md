@@ -10,7 +10,7 @@ baseline:
   branch: main
 branch: change/20261208-offer-real-updates-between-practice-sess-b9c6
 worktree: /Users/Ehsan/workspace/active/practice-compass-lanes/20261208-offer-real-updates-between-practice-sess-b9c6
-builder: claude
+builder: codex
 planHash: 75a1a6529beddb606b1f9a0203e907bd09d134fedaa6d16558aa7117917cd038
 allowedPaths:
   - src/components/appUpdate.ts
