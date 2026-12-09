@@ -1,59 +1,48 @@
 ---
 id: 20261208-offer-real-updates-between-practice-sess-b9c6
 contractId: 20261208-offer-real-updates-between-practice-sess-b9c6
-patchId: 6e6d49f0afcbd2e613d1e74528834b74cced1fde
+patchId: af9757287bbf5d8c53427743abfefe4d6e5533b8
 reviewer: codex
 state: sealed
 verdict: request_changes
 findings:
-  - family: practice-reload-preserves-recoverable-inputs
-    summary: Keep the window while practice has recoverable input, including when a
-      different lazy route needs recovery. A delayed tap must use the same
-      protection.
-    counterexample: Type an observation in Close, choose Back, then leave for an
-      unvisited More after its chunk is removed. Once the current practice write
-      has landed, the More recovery exception lets Reload navigate even though
-      closeDraft.ts still holds the only copy of the observation. A delayed tap
-      armed at an earlier break takes the same path if it lands here. The normal
-      banner also permits Reload on Today while a recovered teacher question has
-      new text waiting for its autosave.
-  - family: archive-current-means-durably-current
-    summary: Refresh and Restore outcomes must follow the durable archive state
-      through pending writes, rejection, remount, retry and later
-      acknowledgement.
-    counterexample: Hold Apply in IndexedDB, leave Settings, return and Refresh the
-      same index. It says Already current with the old durable copy, and remains
-      there when the abandoned screen's write rejects. A later whole-state save
-      can land the new graph while the next Settings mount still says Not saved.
-      A refused Restore of a hidden file also permits Already current while the
-      durable copy still hides it.
-  - family: release-offer-and-reload-bind-to-the-actual-worker
-    summary: Compare the worker's own release with the running page and keep the
-      advertised worker's identity through the tap.
-    counterexample: A page runs A while B becomes active before A wires its
-      registration, or takes control before A starts its entry module. B is
-      permanently tagged current and never asked. If B was offered and the next
-      waiting worker is A before the UI updates, the old tap sends SKIP_WAITING
-      to that unasked A.
   - family: removed-route-recovery-is-proven-and-actionable
-    summary: Only confirmed removed code should become a recovery offer, and the
-      offer must act on a release that can serve that route using the router's
-      own path matching.
-    counterexample: "An old More module throws while the host serves a different
-      index. App.tsx drops the original error because routeCodeMissing only
-      compares entries, then Reload can run with old A still the sole active
-      worker. Recovery shows for router path /close/ at #close/ but the tap does
-      nothing, and /routine/new does not match the single RoutineEdit recovery
-      key."
+    summary: Prove the failed route asset and a live recovery target. Keep recovery
+      scoped to the failed route.
+    counterexample: Load A uncontrolled with A active, serve B without A's entry but
+      retain a More chunk that executes and throws TypeError. The original error
+      is swallowed, and leaving More for Today still offers Reload into A. A
+      route chunk missing while the entry returns 200 is missed, and an entry
+      503 with a different controller is treated as removal.
+  - family: release-offer-and-reload-bind-to-the-actual-worker
+    summary: Keep a verified serving release reachable and recheck the tapped worker
+      at navigation.
+    counterexample: Tap waiting B, let C become the controller before this window
+      processes B's queued activated event, then deliver that event. The window
+      reloads onto C. A silent installed waiter also masks an already verified
+      and usable active B.
+  - family: practice-reload-preserves-recoverable-inputs
+    summary: Keep the window when a recoverable notes editor has words only in
+      memory, including when its local recovery copy fails.
+    counterexample: On Item Detail or Lesson Notes, with a genuine update ready,
+      refuse only the note-draft localStorage write. Type new text and take
+      Reload before the quiet timer. IndexedDB still holds the old note, the
+      recovery copy is absent, and windowHold is unsaved false.
+  - family: archive-current-means-durably-current
+    summary: Tie Restore's status and preview to the durable graph, including
+      acknowledgement by another write while Settings is open.
+    counterexample: Refresh a graph with a hidden resource, refuse Restore, repair
+      storage and save a theme on the same Settings screen. The save durably
+      lifts the suppression. Refresh shows Already current alongside the stale
+      Restore Not saved alert and Try again.
   - family: archive-result-keeps-published-detail-reachable
-    summary: The same fetched archive result keeps its published commit and
-      underlying diagnostics inspectable after Apply and save retry.
-    counterexample: Apply an index with file diagnostics. The completed result still
-      names affected classes, but Technical details drops the published commit
-      and all file-by-file notes because it only reads preview.plan. A
-      successful save-only retry discards the plan as well.
-createdAt: 2026-12-08T22:36:30.293Z
-sealedAt: 2026-12-08T22:54:31.505Z
+    summary: Keep the last successfully fetched commit, hash and diagnostics
+      together until a new successful fetch replaces them.
+    counterexample: Refresh successfully, then fail a subsequent Refresh on the same
+      screen. Technical details still shows the last fetch time but drops that
+      fetch's published commit, hash and file-by-file notes.
+createdAt: 2026-12-09T00:05:14.246Z
+sealedAt: 2026-12-09T00:18:20.927Z
 ---
 
 # Review: Offer real updates between practice sessions and simplify Setar archive Refresh
@@ -67,7 +56,7 @@ sealedAt: 2026-12-08T22:54:31.505Z
 - **Contract:** 20261208-offer-real-updates-between-practice-sess-b9c6
 - **Issue:** https://github.com/ethan-ghoreishi/practice-compass/issues/66
 - **Risk tier:** normal — a feature or bug — full checks plus a sealed fresh-eyes review
-- **Diff patch-id:** `6e6d49f0afcbd2e613d1e74528834b74cced1fde`
+- **Diff patch-id:** `af9757287bbf5d8c53427743abfefe4d6e5533b8`
 - **Computed by:** prismatica 0.13.0 · build sha256:20755b1b381377fd · installed package, not registry-verified
 
 ## The plan the owner approved
@@ -303,16 +292,54 @@ With a current app open, replace its worker with one serving the identical relea
 
 
 
+## Findings from the previous review
+
+```json
+[
+  {
+    "family": "practice-reload-preserves-recoverable-inputs",
+    "summary": "Keep the window while practice has recoverable input, including when a different lazy route needs recovery. A delayed tap must use the same protection.",
+    "counterexample": "Type an observation in Close, choose Back, then leave for an unvisited More after its chunk is removed. Once the current practice write has landed, the More recovery exception lets Reload navigate even though closeDraft.ts still holds the only copy of the observation. A delayed tap armed at an earlier break takes the same path if it lands here. The normal banner also permits Reload on Today while a recovered teacher question has new text waiting for its autosave."
+  },
+  {
+    "family": "archive-current-means-durably-current",
+    "summary": "Refresh and Restore outcomes must follow the durable archive state through pending writes, rejection, remount, retry and later acknowledgement.",
+    "counterexample": "Hold Apply in IndexedDB, leave Settings, return and Refresh the same index. It says Already current with the old durable copy, and remains there when the abandoned screen's write rejects. A later whole-state save can land the new graph while the next Settings mount still says Not saved. A refused Restore of a hidden file also permits Already current while the durable copy still hides it."
+  },
+  {
+    "family": "release-offer-and-reload-bind-to-the-actual-worker",
+    "summary": "Compare the worker's own release with the running page and keep the advertised worker's identity through the tap.",
+    "counterexample": "A page runs A while B becomes active before A wires its registration, or takes control before A starts its entry module. B is permanently tagged current and never asked. If B was offered and the next waiting worker is A before the UI updates, the old tap sends SKIP_WAITING to that unasked A."
+  },
+  {
+    "family": "removed-route-recovery-is-proven-and-actionable",
+    "summary": "Only confirmed removed code should become a recovery offer, and the offer must act on a release that can serve that route using the router's own path matching.",
+    "counterexample": "An old More module throws while the host serves a different index. App.tsx drops the original error because routeCodeMissing only compares entries, then Reload can run with old A still the sole active worker. Recovery shows for router path /close/ at #close/ but the tap does nothing, and /routine/new does not match the single RoutineEdit recovery key."
+  },
+  {
+    "family": "archive-result-keeps-published-detail-reachable",
+    "summary": "The same fetched archive result keeps its published commit and underlying diagnostics inspectable after Apply and save retry.",
+    "counterexample": "Apply an index with file diagnostics. The completed result still names affected classes, but Technical details drops the published commit and all file-by-file notes because it only reads preview.plan. A successful save-only retry discards the plan as well."
+  }
+]
+```
+
+Use committed evidence to identify the invariant and which consumers were fixed or checked clean.
+Follow references to earlier committed evidence when needed.
+Verify each prior finding's FAMILY across every consumer in the repository.
+Review the whole current patch, including behaviour outside those findings.
 
 ## Files in this diff
 
 - README.md
 - docs/setar-archive.md
 - scripts/app-version.mjs
+- src/App.tsx
 - src/components/ArchiveRefresh.tsx
 - src/components/Layout.tsx
 - src/components/appUpdate.test.ts
 - src/components/appUpdate.ts
+- src/components/closeDraft.ts
 - src/domain/recordings.test.ts
 - src/domain/recordings.ts
 - src/main.tsx
@@ -354,13 +381,13 @@ With a current app open, replace its worker with one serving the identical relea
 - **practise-todays-recommendation** — touched via src/store/useStore.ts
 - **prepare-for-the-next-class** — touched via src/pages/RoutineRunner.tsx
 - **run-a-session-plan** — touched via src/store/useStore.ts
+- **sync-devices-via-github** — touched via src/App.tsx
 - **work-a-pathway-stage** — touched via src/pages/RoutineRunner.tsx, src/store/useStore.ts
 
 **Possibly affected (shares a mechanic with a detected flow):**
 
 - **browse-my-repertoire** — shares entity "PracticeItem" with "adjust-how-scheduling-works"
 - **see-practice-patterns** — shares entity "PracticeItem" with "adjust-how-scheduling-works"
-- **sync-devices-via-github** — shares route "/settings" with "adjust-how-scheduling-works"
 
 **What the agent reported:**
 
@@ -504,6 +531,12 @@ Evidence: 4 steps: 4 manually verified
 ### run-a-session-plan — Works now
 
 Touchpoints: src/pages/SessionPlan.tsx, src/pages/Today.tsx, src/pages/ActiveBlock.tsx, src/domain/plan.ts, src/domain/practiceSignal.ts, src/components/useScreenAwake.ts, src/components/screenAwake.ts, src/store/useStore.ts, src/domain/lessonAgenda.ts, src/components/ui.tsx, src/components/metronome.ts
+
+Evidence: 6 steps: 6 manually verified
+
+### sync-devices-via-github — Works now
+
+Touchpoints: src/store/syncEngine.ts, src/store/githubSync.ts, src/store/gitRemote.ts, src/domain/sync.ts, src/domain/canonical.ts, src/store/revision.ts, src/pages/Settings.tsx, src/App.tsx
 
 Evidence: 6 steps: 6 manually verified
 
