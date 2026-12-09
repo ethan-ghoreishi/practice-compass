@@ -22,8 +22,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:39:45.371Z
-        commit: 4ade31c2fe120ae1060ba411b0543c7c30b37216
+        at: 2026-12-09T01:40:15.266Z
+        commit: a5f9831dd90728876c08c1807d037a1f90970818
     - actor: The musician
       action: Rewatches the class and types the notes, in Farsi or English.
       shows: A direction-aware notes field; the list shows 'notes ✓' once there is
@@ -36,8 +36,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:39:45.371Z
-        commit: 4ade31c2fe120ae1060ba411b0543c7c30b37216
+        at: 2026-12-09T01:40:15.266Z
+        commit: a5f9831dd90728876c08c1807d037a1f90970818
     - actor: The musician
       action: Adds a link to the class recording and to any scores — a NAS path or a
         full https link.
@@ -49,8 +49,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:39:45.371Z
-        commit: 4ade31c2fe120ae1060ba411b0543c7c30b37216
+        at: 2026-12-09T01:40:15.266Z
+        commit: a5f9831dd90728876c08c1807d037a1f90970818
     - actor: The musician
       action: Taps 'Open' on a link.
       shows: The file opens in a new tab, resolved against the NAS base URL from
@@ -62,8 +62,8 @@ truth:
           device
       evidence:
         method: manual
-        at: 2026-11-30T23:39:45.371Z
-        commit: 4ade31c2fe120ae1060ba411b0543c7c30b37216
+        at: 2026-12-09T01:40:15.266Z
+        commit: a5f9831dd90728876c08c1807d037a1f90970818
     - actor: The musician
       action: Links or quick-adds the practice items that came out of the class, and
         commits the ones to be ready for a class with 'Prepare for Class N ·
@@ -78,8 +78,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:39:45.371Z
-        commit: 4ade31c2fe120ae1060ba411b0543c7c30b37216
+        at: 2026-12-09T01:40:15.266Z
+        commit: a5f9831dd90728876c08c1807d037a1f90970818
     - actor: The musician
       action: Optionally attaches small hand-outs (a PDF, a photo, a short audio).
       shows: Files over 10 MB and any video are warned about; over 40 MB is refused
@@ -88,8 +88,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:39:45.371Z
-        commit: 4ade31c2fe120ae1060ba411b0543c7c30b37216
+        at: 2026-12-09T01:40:15.266Z
+        commit: a5f9831dd90728876c08c1807d037a1f90970818
     - actor: The musician
       action: After the class, puts its recording and material in the ordinary
         session-N-DD-MM-YYYY folder on the NAS; the scheduled job publishes the
@@ -105,8 +105,8 @@ truth:
         - The NAS job has published the session
       evidence:
         method: manual
-        at: 2026-11-30T23:39:45.371Z
-        commit: 4ade31c2fe120ae1060ba411b0543c7c30b37216
+        at: 2026-12-09T01:40:15.266Z
+        commit: a5f9831dd90728876c08c1807d037a1f90970818
   endsWith: The class is on record once, with its archive material, its material
     is real practice items, and the work due before the next class is
     prioritised automatically.
@@ -289,4 +289,3 @@ The class is on record once, with its archive material, its material is real pra
 - The musician
 - The teacher (indirectly)
 - The NAS
-
