@@ -2,9 +2,11 @@
 id: 20261208-offer-real-updates-between-practice-sess-b9c6
 contractId: 20261208-offer-real-updates-between-practice-sess-b9c6
 patchId: 8510873a9e5837d625ca14c8d71e586370927696
-reviewer: supervisor
-state: draft
-createdAt: 2026-12-09T00:45:14.769Z
+reviewer: claude
+state: sealed
+verdict: approve
+createdAt: 2026-12-09T00:47:57.865Z
+sealedAt: 2026-12-09T01:09:33.119Z
 ---
 
 # Review: Offer real updates between practice sessions and simplify Setar archive Refresh
@@ -554,4 +556,3 @@ If your verdict is `DO NOT SEAL`, make the hand-off self-contained: save your fi
 with each entry shaped exactly `{ "family": "...", "summary": "...", "counterexample": "..." }`. Then report two things verbatim: the exact temporary file path, and the exact command, using this change's own contract id (shown above as **Contract**): `prismatica seal <id> --request-changes --findings <that path>`. The owner should never have to reconstruct that JSON from your prose by hand.
 
 Current policy: acceptance evidence is the exact NAMED test, never a whole test file. After a rejection, rework is judged by the invariant FAMILY a finding named, not by matching its exact wording. A Check already bound to the reviewed head is proof — it is not to be rerun wholesale. Use the stored rejection findings from the sealed review record, verbatim, rather than re-deriving them from memory. A finding names an invariant: sweep the repository for every instance of it and list each one found plus the consumers checked clean, in one round — not one counterexample at a time.
-
