@@ -21,8 +21,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:39:18.702Z
-        commit: 8c38d4719450cd9f0b912f57b7c2d18d77311a17
+        at: 2026-12-09T01:39:54.759Z
+        commit: 32df81e1e421876d69c0921787aaba12e72f688e
     - actor: The musician
       action: Taps ▶ to practise it.
       shows: The active block, seeded from the item's status and focus.
@@ -33,8 +33,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:39:18.702Z
-        commit: 8c38d4719450cd9f0b912f57b7c2d18d77311a17
+        at: 2026-12-09T01:39:54.759Z
+        commit: 32df81e1e421876d69c0921787aaba12e72f688e
     - actor: The musician
       action: Or taps 'Not now'.
       shows: The row disappears for the rest of the day and returns tomorrow.
@@ -43,8 +43,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:39:18.702Z
-        commit: 8c38d4719450cd9f0b912f57b7c2d18d77311a17
+        at: 2026-12-09T01:39:54.759Z
+        commit: 32df81e1e421876d69c0921787aaba12e72f688e
     - actor: The musician
       action: Or taps '+2d' to genuinely move it.
       changes: The review's due date and the item's next review date both move to two
@@ -52,8 +52,8 @@ truth:
       assumes: []
       evidence:
         method: manual
-        at: 2026-11-30T23:39:18.702Z
-        commit: 8c38d4719450cd9f0b912f57b7c2d18d77311a17
+        at: 2026-12-09T01:39:54.759Z
+        commit: 32df81e1e421876d69c0921787aaba12e72f688e
   endsWith: Either the item was actually practised (and its next return decided),
     or the schedule was moved honestly — never both, never neither.
   variations:
