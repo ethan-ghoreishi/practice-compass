@@ -167,12 +167,12 @@ describe('taking a new version', () => {
     expect(moreChunk).toBeTruthy();
     const broken = buildTemp('pc-broken-');
     cpSync(b.V2, broken, { recursive: true });
-    writeFileSync(join(broken, 'assets', moreChunk), `throw new Error(${JSON.stringify(RUNTIME_ERROR)});\n`);
+    writeFileSync(join(broken, 'assets', moreChunk), `throw new TypeError(${JSON.stringify(RUNTIME_ERROR)});\n`);
     // V2 served beside A's OWN More code, which throws: a different index, and a module that ran.
     const moreChunkA = readdirSync(join(b.A, 'assets')).find((f) => /^More-[\w-]+\.js$/.test(f))!;
     const mixed = buildTemp('pc-mixed-');
     cpSync(b.V2, mixed, { recursive: true });
-    writeFileSync(join(mixed, 'assets', moreChunkA), `throw new Error(${JSON.stringify(RUNTIME_ERROR)});\n`);
+    writeFileSync(join(mixed, 'assets', moreChunkA), `throw new TypeError(${JSON.stringify(RUNTIME_ERROR)});\n`);
     for (const engine of ['chromium', 'webkit'] as Engine[]) {
       await withBrowser(engine, async (browser) => {
         const h = await host(b.A);
@@ -355,8 +355,8 @@ describe('taking a new version', () => {
           // …and when ANOTHER route's code is gone. An uncontrolled window
           // fetches its code from the server: it practises once under A (the
           // practice and close screens' code now loaded), then V2 is served.
-          // More's code is gone — the offer in its place — yet the close
-          // screen still runs, so on /close the offer waits all the same.
+          // Only More's asset is gone, while the entry still returns 200.
+          // Recovery is available here and disappears on leaving More.
           h.serve(b.A);
           ctx = await fresh();
           w = await openWindow(ctx, h);
@@ -372,22 +372,28 @@ describe('taking a new version', () => {
           await practiseToClose();
           await w.page.getByRole('button', { name: 'Discard without saving' }).click();
           await w.page.getByRole('navigation', { name: 'Primary' }).waitFor();
-          h.serve(b.V2);
+          h.refuse((path) => path.endsWith(moreChunkA), 404);
           await w.page.getByRole('link', { name: 'More' }).click();
           await w.page.locator('a.tab.active', { hasText: 'More' }).waitFor();
-          await w.page.getByText(OFFER).waitFor({ timeout: 20_000 });
+          await w.page.getByText('Reload to open this screen.').waitFor({ timeout: 20_000 });
+          expect(await w.page.getByText(OFFER).count(), `${engine} F: a same-release recovery is not an update`).toBe(0);
           await w.page.getByRole('link', { name: 'Today' }).click();
-          await w.page.locator('a.tab.active', { hasText: 'Today' }).waitFor();
+          await w.page.getByRole('heading', { name: 'Today' }).waitFor();
+          expect(await w.page.getByRole('button', { name: 'Reload' }).count(), `${engine} F: recovery ends on leaving More`).toBe(0);
+          h.refuse(null);
           await practiseToClose();
+          h.serve(b.V2);
+          await foreground(w);
+          await untilWaiting(w);
           await quietWindow(w.app, 1_500);
-          expect(await w.page.getByText(OFFER).count(), `${engine} F: another route's code over /close`).toBe(0);
+          expect(await w.page.getByText(OFFER).count(), `${engine} F: genuine update waits on /close`).toBe(0);
           await w.page.getByRole('button', { name: 'Discard without saving' }).click();
           await w.page.getByText(OFFER).waitFor({ timeout: 20_000 });
           expect([w.loads() - loadsBeforeF2, w.errors.map((e) => e.message)]).toEqual([0, []]);
           await ctx.close();
 
-          // The close screen's OWN code gone (practice started under A, V2
-          // served before Finish): the offer stands in for it, no page error —
+          // A static dependency of Close is gone, though Close's own asset
+          // and the entry are still available: recovery stands in for it —
           // at whatever path the router reaches it by (`#close/` here, its
           // trailing slash and missing leading one). The tap is its way
           // forward over practice: the window reloads onto A's worker, whose
@@ -400,9 +406,9 @@ describe('taking a new version', () => {
           await w.page.getByRole('navigation', { name: /Which instrument/ }).getByRole('button', { name: 'Setar', exact: true }).click();
           await w.page.getByRole('button', { name: /Start · 10 min/ }).click();
           await w.page.getByRole('button', { name: 'Finish' }).waitFor();
-          h.serve(b.V2);
+          h.refuse((path) => /\/SchedulingExplanation-[^/]+\.js$/.test(path), 404);
           await w.page.evaluate(() => void (location.hash = 'close/'));
-          await w.page.getByText(OFFER).waitFor({ timeout: 20_000 });
+          await w.page.getByText('Reload to open this screen.').waitFor({ timeout: 20_000 });
           await quietWindow(w.app, 1_500);
           expect(await w.page.getByRole('button', { name: 'Discard without saving' }).count(), `${engine} F: close code gone`).toBe(0);
           expect([w.loads() - loadsBeforeF3, w.errors.map((e) => e.message)]).toEqual([0, []]);
@@ -410,6 +416,7 @@ describe('taking a new version', () => {
           await w.page.getByRole('button', { name: 'Discard without saving' }).waitFor({ timeout: 20_000 });
           expect(await runs(w), `${engine} F: recovered at #close/`).toEqual({ controlled: true, entry: entryA });
           expect([w.loads() - loadsBeforeF3, w.errors.map((e) => e.message)]).toEqual([1, []]);
+          h.refuse(null);
           await ctx.close();
 
           // --- (G) THE SHIPPED RELEASE → THIS ONE. Its page and worker are

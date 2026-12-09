@@ -160,24 +160,27 @@ function LayoutUpdateBanner() {
  * forward; while something only memory holds would be lost by a reload, it
  * says so instead.
  */
-export function RouteRecovery() {
-  useRouteRecovery();
+export function RouteRecovery({ fallback }: { fallback: ServiceWorker | null }) {
+  useRouteRecovery(fallback);
   const { unsaved } = useWindowHold();
-  if (!unsaved) return null;
+  const { offer } = useAppUpdate();
+  if (!unsaved && offer) return null;
   return (
     <p className="small dim" role="status" style={{ textAlign: 'start' }}>
-      <span dir="ltr">This screen needs the new version. Something you have not saved yet keeps this window as it is — save or finish it, and Reload appears here.</span>
+      <span dir="ltr">{unsaved
+        ? 'This screen needs to reload. Save or finish your unsaved work before reloading.'
+        : 'This screen could not load. Return to Today or wait for a version that can open it.'}</span>
     </p>
   );
 }
 
 /** "A new version is ready." with its Reload — wherever the offer is shown. */
 export function UpdateBanner() {
-  const { offer } = useAppUpdate();
+  const { offer, recoveryOnly } = useAppUpdate();
   if (!offer) return null;
   return (
     <div className="card card-accent row between small" style={{ marginBottom: 'var(--space-4)' }}>
-      <span>A new version is ready.</span>
+      <span>{recoveryOnly ? 'Reload to open this screen.' : 'A new version is ready.'}</span>
       <button className="btn btn-primary btn-sm" style={{ flex: 'none' }} onClick={reloadToUpdate}>
         Reload
       </button>

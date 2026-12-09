@@ -111,6 +111,7 @@ import {
   type ReconcileDecision,
   type SourceIndex,
   type SourceSuppression,
+  type ArchiveSource,
   applySetarSetup,
   type SetupContext,
   type SetupSelection,
@@ -815,6 +816,36 @@ const subscribeDurability = (fn: () => void) => {
   return () => void durabilityListeners.delete(fn);
 };
 
+const noteDraftHolds = new Map<string, { owner: NoteOwner; text: string; written: string }>();
+
+function notesMatch(db: PracticeDB | null, owner: NoteOwner, text: string): boolean {
+  const record = owner.kind === 'item' ? db?.items.find((i) => i.id === owner.id) : db?.lessons.find((l) => l.id === owner.id);
+  return !!record && (record.notes ?? '').trim() === text.trim();
+}
+
+/** Only drafts the editor could not copy to device storage need this hold. */
+export function observeNoteDraft(owner: NoteOwner, memoryOnly: string | null): void {
+  const key = `${owner.kind}:${owner.id}`;
+  if (memoryOnly === null || (notesMatch(landedDb, owner, memoryOnly) && notesMatch(useStore.getState().db, owner, memoryOnly))) {
+    if (noteDraftHolds.delete(key)) durabilityChanged();
+    return;
+  }
+  noteDraftHolds.set(key, { owner, text: memoryOnly, written: memoryOnly });
+  durabilityChanged();
+}
+
+/** The store may preserve a concurrent edit alongside the draft. */
+export function observeNoteWrite(owner: NoteOwner, text: string, written: string): void {
+  const held = noteDraftHolds.get(`${owner.kind}:${owner.id}`);
+  if (held?.text === text) held.written = written;
+}
+
+function retireLandedNoteHolds(db: PracticeDB): void {
+  for (const [key, { owner, written }] of noteDraftHolds) {
+    if (notesMatch(db, owner, written)) noteDraftHolds.delete(key);
+  }
+}
+
 const landingStorage: typeof jsonStorage = {
   ...jsonStorage,
   setItem: (name, value) => {
@@ -829,6 +860,7 @@ const landingStorage: typeof jsonStorage = {
         if (db) {
           landedDb = db;
           notesLanded(db, latest);
+          if (latest) retireLandedNoteHolds(db);
         }
         durabilityChanged(latest ? 'landed' : durability);
       },
@@ -2834,9 +2866,8 @@ const practiceUnderway = (s: Pick<StoreState, 'active' | 'activeRoutine' | 'acti
  * What this window holds that a reload would cost, as it stands now
  * (src/components/appUpdate.ts). Unsaved is everything only memory holds: a
  * write not landed, the close draft of the block under way (closeDraft.ts),
- * and a teacher question whose words are not yet saved. Practice notes and
- * the session itself survive a reload (their device copy, the persisted
- * session) and hold the window as practice, not as unsaved words.
+ * a teacher question whose words are not yet saved, and notes whose local
+ * recovery copy failed. The session itself survives a reload.
  */
 export function windowHold(): WindowHold {
   const s = useStore.getState();
@@ -2845,6 +2876,7 @@ export function windowHold(): WindowHold {
     practice: practiceUnderway(s),
     unsaved:
       durability !== 'landed' ||
+      noteDraftHolds.size > 0 ||
       (!!s.active && closeDraftHeld(closeDraftKey(s.active))) ||
       (!!question && !liveQuestionSettled(question, s.db.lessonAgenda)),
   };
@@ -2870,6 +2902,11 @@ export function useWindowHold(): WindowHold {
  */
 export function archiveDurability(): Durability {
   return landedDb?.archiveSources === useStore.getState().db.archiveSources ? 'landed' : durability;
+}
+
+/** The archive this device last acknowledged in storage. */
+export function useLandedArchive(id: ID): ArchiveSource | undefined {
+  return useSyncExternalStore(subscribeDurability, () => landedDb ? archiveFor(landedDb, id) : undefined);
 }
 
 /** `archiveDurability`, for rendering: it follows every write, whichever screen made it. */

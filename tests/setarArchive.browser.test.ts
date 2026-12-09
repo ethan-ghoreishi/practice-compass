@@ -368,7 +368,7 @@ describe('the Setar archive, rendered', () => {
           expect(reopened).not.toContain('Index fetched');
           // Newly published diagnostics are a change: the preview, and Apply.
           const mac = await withMacQuestions(INDEX_TEXT);
-          publishSourceIndex(remote, mac.text, 'source-index-commit-diagnostics');
+          publishSourceIndex(remote, mac.text, 'aa11bb2');
           await refresh(app);
           await page.getByRole('button', { name: 'Apply' }).click();
           await page.getByText('Archive updated.').waitFor({ timeout: 30_000 });
@@ -376,7 +376,7 @@ describe('the Setar archive, rendered', () => {
           // the published commit and every file-by-file note, not only the
           // classes the summary names.
           const appliedFacts = await indexFacts(app);
-          expect(appliedFacts).toMatch(/Index [0-9a-f]{12} · published commit source-/);
+          expect(appliedFacts).toMatch(/Index [0-9a-f]{12} · published commit aa11bb2/);
           expect(appliedFacts).toMatch(/needing attention, file by file \(\d+\)/i);
           for (const reason of ['Roster not confirmed.', 'Piece not registered.']) expect(appliedFacts).toContain(reason);
           // Once that graph is current and saved, the check IS the result — each
@@ -389,12 +389,26 @@ describe('the Setar archive, rendered', () => {
           for (const n of mac.classes) expect(result).toMatch(new RegExp(`Class ${n} — `));
           expect(result.split('Answer these in Setar classes on the Mac').length - 1).toBe(1);
           for (const name of ['Apply', 'Already current', 'Cancel']) expect(await page.getByRole('button', { name, exact: true }).count(), name).toBe(0);
-          expect(await indexFacts(app)).toMatch(/Index fetched .*Last accepted on this device/);
+          const fetchedFacts = await indexFacts(app);
+          expect(fetchedFacts).toMatch(/Index fetched .*Last accepted on this device/);
           await quietWindow(app, 1_000);
           expect(await durable(app), 'a check that found nothing writes nothing').toBe(unchanged);
 
-          publishSourceIndex(remote, await withSession40(INDEX_TEXT), 'source-index-commit-2');
-          await refresh(app);
+          // A transport failure on the same screen leaves the whole successful
+          // fetch available. The next successful fetch replaces it together.
+          remote.sourceIndex = null;
+          await page.getByRole('button', { name: 'Refresh Setar archive' }).click();
+          await page.getByRole('alert').filter({ hasText: 'No source index has been published' }).waitFor();
+          expect(await indexFacts(app), 'last fetch after a failed refresh').toBe(fetchedFacts);
+          expect(await durable(app), 'a failed fetch writes nothing').toBe(unchanged);
+
+          const nextIndex = await withSession40(INDEX_TEXT);
+          publishSourceIndex(remote, nextIndex, 'cc33dd4');
+          await page.getByRole('button', { name: 'Refresh Setar archive' }).click();
+          await page.getByRole('button', { name: 'Apply' }).waitFor();
+          const nextFacts = await indexFacts(app);
+          expect(nextFacts).toContain(`Index ${JSON.parse(nextIndex).contentHash.slice(0, 12)} · published commit cc33dd4`);
+          expect(nextFacts).not.toContain('aa11bb2');
           expect(await page.locator('main').innerText()).toMatch(/Will add 0 pieces and 1 classes/);
           await page.getByRole('button', { name: 'Apply' }).click();
           await page.getByText('Archive updated.').waitFor({ timeout: 30_000 });
@@ -559,6 +573,7 @@ describe('the Setar archive, rendered', () => {
         await tryAgain.waitFor({ timeout: 30_000 });
         expect(await settledResult(app).count(), `${engine}: unchanged hash`).toBe(0);
         expect(await page.getByText('Already current.').count(), `${engine}: unchanged hash`).toBe(0);
+        expect(await indexFacts(app), `${engine}: first fetch still only in memory`).not.toContain('Accepted index');
 
         // --- LEAVE AND RETURN: the owed save is still said, and retryable ---
         await goTo(app, '/', { arrival: 'Today' });
@@ -577,7 +592,9 @@ describe('the Setar archive, rendered', () => {
         await quietWindow(app, 500);
         expect(await notSaved.count(), `${engine}: acknowledged`).toBe(0);
         // A save-only retry keeps the fetched index inspectable.
-        expect(await indexFacts(app), `${engine}: details after the retry`).toMatch(/Index [0-9a-f]{12} · published commit source-/);
+        const savedFacts = await indexFacts(app);
+        expect(savedFacts, `${engine}: details after the retry`).toMatch(/Index [0-9a-f]{12} · published commit source-/);
+        expect(savedFacts).toContain(`Accepted index ${JSON.parse(INDEX_TEXT).contentHash.slice(0, 12)}`);
         await persistedUntil(app, (st) => (st.state as { db: Db }).db, (d) => d.archiveSources.length === 1);
         await reload(app);
         const saved = await db(app);
@@ -616,28 +633,42 @@ describe('the Setar archive, rendered', () => {
         await page.getByRole('button', { name: 'Refresh Setar archive' }).click();
         await settledResult(app).waitFor({ timeout: 30_000 });
 
-        // --- A REFUSED RESTORE is not current either -------------------------
+        // A refused Restore is still owed both here and after returning.
+        // Either an unrelated acknowledgement or the explicit retry settles it.
         const shared = (await db(app)).items.find((i) => i.source?.pieceKey === 'ماهور-ردیف-میرزاعبدالله')!;
-        await goTo(app, `/items/${shared.id}`);
-        await page.getByRole('button', { name: /^Hide نمونه 1/ }).click();
-        await persistedUntil(app, (st) => (st.state as { db: Db }).db.archiveSources[0]!.suppressions.length, (n) => n === 1);
-        const hidden = await durable(app);
-        await openSettings(app);
-        await breakStorage(app);
-        await page.locator('summary', { hasText: 'Hidden and removed from the archive' }).click();
-        await page.getByRole('button', { name: /^Restore File / }).click();
-        await page.getByRole('button', { name: 'Try again' }).first().waitFor({ timeout: 20_000 });
-        await goTo(app, '/', { arrival: 'Today' });
-        await openSettings(app);
-        await page.getByRole('button', { name: 'Refresh Setar archive' }).click();
-        await page.getByText(/^Index fetched /).waitFor({ state: 'attached', timeout: 30_000 });
-        await tryAgain.waitFor({ timeout: 30_000 });
-        expect(await page.getByText('Already current.').count(), `${engine}: refused restore`).toBe(0);
-        expect(await durable(app), `${engine}: still hidden on disk`).toBe(hidden);
-        await repairStorage(app);
-        await tryAgain.click();
-        await page.getByText('Saved on this device.').waitFor({ timeout: 30_000 });
-        await persistedUntil(app, (st) => (st.state as { db: Db }).db.archiveSources[0]!.suppressions.length, (n) => n === 0);
+        const suppressions = (st: { state: unknown }) => (st.state as { db: Db }).db.archiveSources[0]!.suppressions.length;
+        for (const via of ['theme', 'retry'] as const) {
+          await goTo(app, `/items/${shared.id}`);
+          await page.getByRole('button', { name: /^Hide نمونه 1/ }).click();
+          await persistedUntil(app, suppressions, (n) => n === 1);
+          const hidden = await durable(app);
+          await refresh(app);
+          await breakStorage(app);
+          await page.locator('summary', { hasText: 'Hidden and removed from the archive' }).click();
+          await page.getByRole('button', { name: /^Restore File / }).click();
+          const restoreRetry = page.getByRole('alert').filter({ hasText: 'Restore of' }).getByRole('button', { name: 'Try again' });
+          await restoreRetry.waitFor({ timeout: 20_000 });
+          expect(await settledResult(app).count(), `${engine}: refused Restore`).toBe(0);
+          expect(await durable(app), `${engine}: still hidden on disk`).toBe(hidden);
+          if (via === 'theme') {
+            await repairStorage(app);
+            await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Light' }).click();
+            await settledResult(app).waitFor();
+            await page.getByRole('status').filter({ hasText: /Restore of .*Saved\./ }).waitFor();
+            expect(await restoreRetry.count(), `${engine}: later acknowledgement retires this Restore's failure`).toBe(0);
+          } else {
+            await goTo(app, '/', { arrival: 'Today' });
+            await openSettings(app);
+            await page.getByRole('button', { name: 'Refresh Setar archive' }).click();
+            await page.getByText(/^Index fetched /).waitFor({ state: 'attached', timeout: 30_000 });
+            await tryAgain.waitFor({ timeout: 30_000 });
+            expect(await settledResult(app).count(), `${engine}: refused Restore after returning`).toBe(0);
+            await repairStorage(app);
+            await tryAgain.click();
+            await page.getByText('Saved on this device.').waitFor({ timeout: 30_000 });
+          }
+          await persistedUntil(app, suppressions, (n) => n === 0);
+        }
         expect(app.pageErrors.map((e) => e.message), engine).toEqual([]);
       } finally {
         await app.close();

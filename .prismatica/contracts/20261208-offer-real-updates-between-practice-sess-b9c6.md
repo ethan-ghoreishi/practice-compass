@@ -49,6 +49,7 @@ allowedPaths:
   - docs/setar-archive.md
   - README.md
   - tests/fixtures/setar-review-ui.json
+  - src/components/ItemNotes.tsx
 forbiddenPaths:
   - src/store/idb.ts
   - src/store/backup.ts
@@ -159,7 +160,11 @@ acceptanceChecks:
 docsDelta:
   - docs/setar-archive.md
 createdAt: 2026-12-08T21:17:07.932Z
-amendments: []
+amendments:
+  - at: 2026-12-09T00:24:49.283Z
+    reason: Expose failed recovery-copy acknowledgement from the shared notes editor
+      to the update hold
+    description: "allow: +src/components/ItemNotes.tsx"
 ---
 
 # Offer real updates between practice sessions and simplify Setar archive Refresh
@@ -207,6 +212,7 @@ amendments: []
 - docs/setar-archive.md
 - README.md
 - tests/fixtures/setar-review-ui.json
+- src/components/ItemNotes.tsx
 
 ## Never touch
 
@@ -242,5 +248,5 @@ amendments: []
 
 ## Amendments
 
-_none_
+- 2026-12-09T00:24:49.283Z — Expose failed recovery-copy acknowledgement from the shared notes editor to the update hold: allow: +src/components/ItemNotes.tsx
 

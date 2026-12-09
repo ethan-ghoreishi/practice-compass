@@ -398,11 +398,12 @@ in-app banner offers **Reload** (updates are also checked hourly, when the app
 regains focus and on reconnect). The offer waits while practice holds the window
 — a block, a session plan, a routine or its completion screen — and while
 something only memory holds would be lost (a save still landing, a close draft
-kept by Back, a teacher question waiting for its autosave), and appears at the
-next break; only the tap reloads, and only that window. A screen whose code
-the update removed shows the offer in its place. The running build is shown at the bottom of Settings. Reinstalling is
-never required. A device still on the release before this one is offered the
-update by its old banner as before.
+kept by Back, a teacher question awaiting autosave, or notes whose device
+recovery copy failed). The offer appears at the next break. Only a tap
+reloads that window, once the tapped worker can serve it. If a route's code
+is missing and a worker can open it, that route offers Reload in place. The
+running build is shown at the bottom of Settings. A device still on the
+previous release can take the update through its existing banner.
 
 ## Install as an app (PWA)
 

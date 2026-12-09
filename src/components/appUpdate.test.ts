@@ -26,9 +26,8 @@ import {
 // first install), get superseded, and a route's code goes missing. Each worker
 // answers RELEASE with the release compiled into it — or never, as a worker
 // built before that question existed — through a fake message channel whose
-// answers the test can hold and deliver late. `fetch` answers for this
-// page's own entry as its controller's precache, else the host, would: the
-// evidence that a route's failed code was removed. A check (`update`)
+// answers the test can hold and deliver late. `fetch` answers for the
+// failed route asset as its controller's precache, else the host, would. A check (`update`)
 // installs whatever the host serves that the newest worker is not. The
 // window's hold (practice, something only memory holds) and the screens open
 // are the test's to set.
@@ -70,6 +69,7 @@ class FakeWorker extends EventTarget {
     if (this.world.postThrows) throw new DOMException('not now', 'InvalidStateError');
     this.posted.push(message);
     if (message?.type === 'SKIP_WAITING' && !this.world.slowActivation && this.world.reg.waiting === this) this.world.activate(this);
+    if (message?.type === 'HAS_ROUTE') transfer?.[0]?.postMessage(this.world.cachedRoute);
     if (message?.type === 'RELEASE' && this.answers) {
       const answer = () => transfer?.[0]?.postMessage(this.build);
       if (this.world.holdAnswers) this.world.heldAnswers.push(answer);
@@ -101,6 +101,7 @@ class World {
   offline = false;
   /** Not 200: the host answers every request with this status (it is failing). */
   hostStatus = 200;
+  cachedRoute = true;
   postThrows = false;
   slowActivation = false;
   holdAnswers = false;
@@ -200,10 +201,10 @@ async function openPage(world: World, opts: { controller?: FakeWorker | null; pr
   vi.stubGlobal('MessageChannel', FakeChannel);
   vi.stubGlobal(
     'document',
-    Object.assign(doc, { visibilityState: 'visible', querySelector: () => ({ getAttribute: () => `/assets/index-${world.page}.js` }) }),
+    Object.assign(doc, { visibilityState: 'visible', querySelector: () => ({ src: `https://app.test/assets/index-${world.page}.js` }) }),
   );
   vi.stubGlobal('location', { href: 'https://app.test/', reload: () => (world.reloads += 1) });
-  // This page's entry: its controller's precache holds it when that worker carries this page's release; else the host decides.
+  // This page's route asset: its own controller can serve it; otherwise the host decides.
   vi.stubGlobal('fetch', async () => {
     world.fetched += 1;
     if (world.container.controller?.build === world.page) return { ok: true, status: 200 };
@@ -470,7 +471,7 @@ describe('the update controller', () => {
       expect([world.container.registered, world.listeners, world.intervals, page.offer()]).toEqual([0, 0, 0, false]);
       // A route that fails to load in development is its own error, never an update.
       world.server = 'V2';
-      expect([await page.m.routeCodeMissing(new TypeError('Importing a module script failed.')), page.m.readAppUpdate(), world.fetched]).toEqual([false, { offer: false }, 0]);
+      expect([await page.m.routeCodeMissing(new TypeError('Importing a module script failed.'), ['assets/More-A.js']), page.m.readAppUpdate(), world.fetched]).toEqual([null, { offer: false }, 0]);
       const bare = await openPage(new World('A'), { noServiceWorker: true });
       expect(bare.offer()).toBe(false);
       const refusing = new World('A');
@@ -588,40 +589,38 @@ describe('the update controller', () => {
         const now = () => page.m.readAppUpdate();
         const practising = { practice: true, unsaved: false };
         const notLoaded = new TypeError('Failed to fetch dynamically imported module');
+        const checkRoute = (error: unknown = notLoaded) => page.m.routeCodeMissing(error, ['assets/More-A.js']);
         expect(page.offer()).toBe(false);
-        // The app still serves this page's build: the failure is the page's own.
-        expect(await page.m.routeCodeMissing(notLoaded)).toBe(false);
+        expect(await checkRoute()).toBeNull();
         world.server = 'V2';
         if (controlled) {
-          // Its own worker still holds the whole build, whatever the host serves.
-          expect(await page.m.routeCodeMissing(notLoaded), 'own worker').toBe(false);
-          // Another window takes V2: this window's code is gone from its new controller.
+          expect(await checkRoute(), 'own worker has the asset').toBeNull();
           const v2 = world.find('V2');
           world.installed(v2);
           world.activate(v2);
           await flush();
           expect([page.offer(), world.reloads], 'another window took V2').toEqual([true, 0]);
         }
-        // A module that RAN and threw is its own error, whatever is served.
-        expect(await page.m.routeCodeMissing(new Error('More failed on its own')), 'runtime error').toBe(false);
-        // A host that fails is a network failure, never proof.
+        expect(await checkRoute(new TypeError('More failed on its own')), 'runtime error').toBeNull();
         world.hostStatus = 503;
-        expect(await page.m.routeCodeMissing(notLoaded), 'host failing').toBe(controlled);
+        expect(await checkRoute(), 'host failing, even with another controller').toBeNull();
         world.hostStatus = 200;
-        // Unreachable: only a controller that SAID it carries another release proves it.
         world.offline = true;
-        expect(await page.m.routeCodeMissing(notLoaded), 'offline').toBe(controlled);
+        expect(await checkRoute(), 'offline without proof of removal').toBeNull();
         world.offline = false;
-        if (!controlled) expect([now(), world.reloads]).toEqual([{ offer: false }, 0]);
-        // The host no longer has this page's entry, and an active worker holds a whole build.
-        expect(await page.m.routeCodeMissing(notLoaded), 'removed').toBe(true);
-        expect([now(), world.reloads]).toEqual([{ offer: true }, 0]);
-        expect(page.m.offerShownOn(now(), false, FREE), 'at a break').toBe(true);
-        expect(page.m.offerShownOn(now(), false, practising), 'over practice, elsewhere').toBe(false);
+        if (!controlled) {
+          world.cachedRoute = false;
+          expect(await checkRoute(), 'missing asset without a cached recovery target').toBeNull();
+          world.cachedRoute = true;
+        }
+        const route = await checkRoute();
+        expect(route?.fallback, 'missing asset, verified recovery target').toBe(controlled ? null : a);
+        expect([page.offer(), world.reloads], 'the proof alone is not a new release').toEqual([controlled, 0]);
+        const recovering = page.m.openScreen('recovery', route?.fallback);
+        expect([now(), world.reloads]).toEqual([controlled ? { offer: true } : { offer: true, recoveryOnly: true }, 0]);
         expect(page.m.offerShownOn(now(), true, practising), 'on the screen standing in for it').toBe(true);
         expect(page.m.offerShownOn(now(), true, { practice: true, unsaved: true }), 'never over words only memory holds').toBe(false);
         // Tapped there, mid-practice, while memory alone holds words: nothing.
-        const recovering = page.m.openScreen('recovery');
         world.hold = { practice: true, unsaved: true };
         await tap(page, taps);
         expect(world.reloads, 'words only memory holds').toBe(0);
@@ -630,24 +629,27 @@ describe('the update controller', () => {
         await tap(page, taps);
         expect(world.reloads).toBe(1);
         recovering();
+        expect(page.offer(), 'leaving recovery removes only the recovery offer').toBe(controlled);
       }
     }
 
     // --- THE TAP IS FOR THE WORKER THE OFFER WAS MADE FOR --------------------
-    // B, another release, is active and offered. Before the offer is judged
-    // again, a worker of this page's own release is waiting: the tap never
-    // tells THAT unasked worker anything — it reloads onto B.
-    {
+    // B is already serving. A silent installed waiter must not hide B, and
+    // tapping Reload must never send SKIP_WAITING to that silent worker.
+    for (const controlled of [true, false]) {
       const world = new World('A');
       const b = new FakeWorker('B', world);
       world.installed(b);
-      const page = await openPage(world, { controller: b });
+      world.server = 'B';
+      const page = await openPage(world, { controller: controlled ? b : null });
       expect(page.offer()).toBe(true);
-      const unasked = new FakeWorker('A', world);
-      unasked.state = 'installed';
-      world.reg.waiting = unasked;
+      const silent = world.find('C', false);
+      world.installed(silent);
+      await flush();
+      await page.foreground();
+      expect([page.offer(), silent.asked()], 'verified active behind a silent waiter').toEqual([true, 2]);
       await tap(page, 2);
-      expect([unasked.skips(), unasked.asked(), world.reloads], 'unasked waiting worker').toEqual([0, 0, 1]);
+      expect([silent.skips(), world.reloads], 'reload onto the serving worker').toEqual([0, 1]);
     }
     // A waiting worker superseded before the offer was judged again: the tap tells neither.
     {
@@ -688,6 +690,32 @@ describe('the update controller', () => {
       await tap(page, 1);
       expect(world.reloads, 'fresh tap').toBe(1);
     }
+    // The queued activation event of the tapped worker can run after a
+    // separate controller change. Its local state alone cannot authorise navigation.
+    for (const controlled of [true, false]) {
+      const { world, page } = await controlledPage('A');
+      if (!controlled) world.container.controller = null;
+      world.slowActivation = true;
+      const b = world.find('B');
+      world.installed(b);
+      await flush();
+      await tap(page, 1);
+      const c = world.find('C');
+      world.reg.installing = null;
+      world.reg.waiting = null;
+      world.reg.active = c;
+      world.container.controller = controlled ? c : null;
+      c.setState('activated');
+      world.container.dispatchEvent(new Event('controllerchange'));
+      await flush();
+      expect([page.offer(), world.reloads], 'C is verified before the queued event').toEqual([true, 0]);
+      b.setState('activated');
+      await flush();
+      expect(world.reloads, 'stale activation event').toBe(0);
+      await tap(page, 1);
+      expect(world.reloads, 'fresh tap onto C').toBe(1);
+    }
+
     // A double tap while one is in flight arms nothing more: one reload.
     {
       const { world, page } = await controlledPage('A');

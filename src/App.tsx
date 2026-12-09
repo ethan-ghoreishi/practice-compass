@@ -18,32 +18,34 @@ import Today from './pages/Today';
  * never reloads by itself. Any other failure is the page's own and is thrown
  * as itself.
  */
-function page(load: () => Promise<{ default: React.ComponentType }>) {
+function page(name: string, load: () => Promise<{ default: React.ComponentType }>) {
+  const assets = import.meta.env.PROD ? __ROUTE_ASSETS__[name] : undefined;
   return lazy(() =>
     load().catch(async (error: unknown) => {
-      if (!(await routeCodeMissing(error))) throw error;
-      return { default: RouteRecovery };
+      const recovery = await routeCodeMissing(error, assets);
+      if (!recovery) throw error;
+      return { default: () => <RouteRecovery fallback={recovery.fallback} /> };
     }),
   );
 }
-const StartBlock = page(() => import('./pages/StartBlock'));
-const ActiveBlock = page(() => import('./pages/ActiveBlock'));
-const CloseBlock = page(() => import('./pages/CloseBlock'));
-const ItemDetail = page(() => import('./pages/ItemDetail'));
-const NewItem = page(() => import('./pages/NewItem'));
-const Materials = page(() => import('./pages/Materials'));
-const Insights = page(() => import('./pages/Insights'));
-const Repertoire = page(() => import('./pages/Repertoire'));
-const PathwayDetail = page(() => import('./pages/PathwayDetail'));
-const StageDetail = page(() => import('./pages/StageDetail'));
-const Lessons = page(() => import('./pages/Lessons'));
-const RoutineRunner = page(() => import('./pages/RoutineRunner'));
-const RoutineEdit = page(() => import('./pages/RoutineEdit'));
-const SessionPlan = page(() => import('./pages/SessionPlan'));
-const TeacherReport = page(() => import('./pages/TeacherReport'));
-const Settings = page(() => import('./pages/Settings'));
-const More = page(() => import('./pages/More'));
-const MusicTerms = page(() => import('./pages/MusicTerms'));
+const StartBlock = page('StartBlock', () => import('./pages/StartBlock'));
+const ActiveBlock = page('ActiveBlock', () => import('./pages/ActiveBlock'));
+const CloseBlock = page('CloseBlock', () => import('./pages/CloseBlock'));
+const ItemDetail = page('ItemDetail', () => import('./pages/ItemDetail'));
+const NewItem = page('NewItem', () => import('./pages/NewItem'));
+const Materials = page('Materials', () => import('./pages/Materials'));
+const Insights = page('Insights', () => import('./pages/Insights'));
+const Repertoire = page('Repertoire', () => import('./pages/Repertoire'));
+const PathwayDetail = page('PathwayDetail', () => import('./pages/PathwayDetail'));
+const StageDetail = page('StageDetail', () => import('./pages/StageDetail'));
+const Lessons = page('Lessons', () => import('./pages/Lessons'));
+const RoutineRunner = page('RoutineRunner', () => import('./pages/RoutineRunner'));
+const RoutineEdit = page('RoutineEdit', () => import('./pages/RoutineEdit'));
+const SessionPlan = page('SessionPlan', () => import('./pages/SessionPlan'));
+const TeacherReport = page('TeacherReport', () => import('./pages/TeacherReport'));
+const Settings = page('Settings', () => import('./pages/Settings'));
+const More = page('More', () => import('./pages/More'));
+const MusicTerms = page('MusicTerms', () => import('./pages/MusicTerms'));
 
 /**
  * The one recovery action reachable from a refused COLD-START hydration

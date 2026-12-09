@@ -1,4 +1,4 @@
-import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching';
+import { cleanupOutdatedCaches, createHandlerBoundToURL, matchPrecache, precacheAndRoute } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
 
 // ---------------------------------------------------------------------------
@@ -14,13 +14,21 @@ import { NavigationRoute, registerRoute } from 'workbox-routing';
 declare const self: {
   __WB_MANIFEST: Parameters<typeof precacheAndRoute>[0];
   skipWaiting(): Promise<void>;
-  addEventListener(type: 'message', listener: (event: MessageEvent) => void): void;
+  addEventListener(type: 'message', listener: (event: MessageEvent & { waitUntil(promise: Promise<unknown>): void }) => void): void;
 };
 
 self.addEventListener('message', (event) => {
   const type = (event.data as { type?: unknown } | null)?.type;
   if (type === 'SKIP_WAITING') void self.skipWaiting();
   else if (type === 'RELEASE') event.ports[0]?.postMessage(__APP_VERSION__);
+  else if (type === 'HAS_ROUTE' && event.ports[0]) {
+    const assets = event.data.assets as string[];
+    const check = Promise.all(['index.html', ...assets].map((asset) => matchPrecache(asset)));
+    event.waitUntil(check.then(
+      (responses) => event.ports[0].postMessage(responses.every((response) => response?.ok)),
+      () => event.ports[0].postMessage(false),
+    ));
+  }
 });
 
 precacheAndRoute(self.__WB_MANIFEST);

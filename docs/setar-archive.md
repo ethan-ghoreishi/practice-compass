@@ -352,11 +352,13 @@ applies the lot in one store mutation.
   index is the one memory already holds, and when the refused write was a
   Restore. Try again writes what memory holds once more (the store's
   `persistAgain`) and says "Saved on this device." when it lands; any later
-  whole-state save that lands carries the graph too, and the alert goes.
-- **The fetched index stays inspectable.** Technical details names the index
-  hash, its published commit and the file-by-file notes of the last index
-  fetched on this screen — in the preview, after Apply, and after a save-only
-  retry — not only while a preview is on screen.
+  whole-state save that lands carries the graph too. When it carries a
+  Restore, the Restore result changes to Saved and the open preview is
+  recalculated against that acknowledgement.
+- **The fetched index stays inspectable.** Technical details keeps the fetch
+  time, index hash, published commit and file-by-file notes together. They
+  describe the last successful fetch on this screen through Apply, a save-only
+  retry or a failed Refresh. The next successful fetch replaces them together.
 - **Exact source binding wins.** A record already bound to a source identity *is*
   that entity, whatever its title or date has since been edited to.
 - **One class, one record** (`docs/setar-lesson-lifecycle.md`). A class you

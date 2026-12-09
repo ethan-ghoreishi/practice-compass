@@ -1,8 +1,8 @@
 ---
 id: 20261208-offer-real-updates-between-practice-sess-b9c6
 contractId: 20261208-offer-real-updates-between-practice-sess-b9c6
-contractHash: b63e8e3c5baac9b6e1b6dc75893e98eb291ac8be17e056d5d90a823b1436e942
-createdAt: 2026-12-08T21:17:12.896Z
+contractHash: d60202698a10f655f65fdfd7e56bf74360694deda63aaef8743c0422d2952cd1
+createdAt: 2026-12-09T00:25:10.523Z
 skills:
   - ui-work
   - build
@@ -339,6 +339,7 @@ Offer real updates between practice sessions and simplify Setar archive Refresh
 - docs/setar-archive.md
 - README.md
 - tests/fixtures/setar-review-ui.json
+- src/components/ItemNotes.tsx
 
 Never touch:
 
@@ -380,7 +381,7 @@ Family proof plan for subtle work. If an uncertain assumption could invalidate t
 
 ## Current progress
 
-Not started — no checks have run yet. Default state is "not ready".
+Last checks passed (2026-12-09T00:03:24.507Z). Rework loops so far: 1.
 
 ## Before you finish
 

@@ -64,6 +64,11 @@ const OBSERVATION = 'The second phrase sat better slower.';
 const DRAFTED = 'Open strings rang evenly after the shift.';
 const QUESTION = 'How long should the open strings ring?';
 const QUESTION_MORE = `${QUESTION} And with which finger?`;
+const LESSON = 'lesson-notes';
+const OLD_ITEM_NOTE = 'A note already saved on this item.';
+const OLD_LESSON_NOTE = 'The class note already saved.';
+const NEW_ITEM_NOTE = 'Listen for an even decay after the shift.';
+const NEW_LESSON_NOTE = 'The teacher asked for a lighter first stroke.';
 
 /**
  * Two fixtures, before any of the app's code: HELD WRITES (`HELD_WRITES`), as
@@ -90,6 +95,13 @@ const FIXTURES = `${HELD_WRITES}
       queued: () => skips.length,
     },
   });
+})();
+(() => {
+  const set = Storage.prototype.setItem;
+  Storage.prototype.setItem = function (key, value) {
+    if (key.startsWith('pc-note-draft:')) throw new DOMException('Note recovery storage refused', 'QuotaExceededError');
+    return set.call(this, key, value);
+  };
 })();`;
 
 function fixture(): string {
@@ -104,7 +116,7 @@ function fixture(): string {
     materials: [],
     items: [
       item(WARM, WARM_TITLE, { itemType: 'technique', difficulty: 2, timesPractised: 6, nextReviewDate: '2026-10-25', nextReviewSource: 'auto', lastPractisedAt: '2026-10-20T09:00:00.000Z' }),
-      item(PIECE, PIECE_TITLE, { itemType: 'full_piece', status: 'integrated', srReps: 8, srEase: 2.5, srIntervalDays: 90, nextReviewDate: '2026-12-22', nextReviewSource: 'auto', lastPractisedAt: '2026-10-18T09:00:00.000Z', timesPractised: 30, totalMinutes: 400 }),
+      item(PIECE, PIECE_TITLE, { itemType: 'full_piece', status: 'integrated', srReps: 8, srEase: 2.5, srIntervalDays: 90, nextReviewDate: '2026-12-22', nextReviewSource: 'auto', lastPractisedAt: '2026-10-18T09:00:00.000Z', notes: OLD_ITEM_NOTE, timesPractised: 30, totalMinutes: 400 }),
     ],
     blocks: [],
     reviews: [
@@ -128,7 +140,7 @@ function fixture(): string {
       },
     ],
     attachments: [],
-    lessons: [],
+    lessons: [{ id: LESSON, instrumentId: SETAR, number: 7, date: '2026-10-15', notes: OLD_LESSON_NOTE, itemIds: [], recordings: [], createdAt: T, updatedAt: T }],
     lessonAgenda: [],
     archiveSources: [],
     musicTerms: [],
@@ -137,7 +149,7 @@ function fixture(): string {
 }
 
 type Persisted = {
-  db: { items: PracticeItem[]; blocks: PracticeBlock[]; lessonAgenda: { kind: string; text: string }[] };
+  db: { items: PracticeItem[]; blocks: PracticeBlock[]; lessons: { id: string; notes: string }[]; lessonAgenda: { kind: string; text: string }[] };
   active: { running: boolean } | null;
   activePlan: { segments: { key: string; title: string; itemId?: string }[] } | null;
 };
@@ -171,6 +183,8 @@ describe('an update arriving while practice holds the window', () => {
           expect(await importOutcome(w.app), engine).toContain('Imported');
           await reload(w.app);
           expect(await runs(w), engine).toEqual({ controlled: true, entry: entryOf(A) });
+          // Load the class route from A before the delayed tap switches controllers.
+          await goTo(w.app, '/lessons');
           await goTo(w.app, '/');
           await page.getByRole('navigation', { name: 'Which instrument are you practising?' }).getByRole('button', { name: 'Setar', exact: true }).click();
           const loads = w.loads();
@@ -294,7 +308,7 @@ describe('an update arriving while practice holds the window', () => {
           await goTo(w.app, '/');
           await page.getByRole('link', { name: 'More' }).click();
           await page.locator('a.tab.active', { hasText: 'More' }).waitFor();
-          await page.getByText(/^This screen needs the new version\./).waitFor({ timeout: 20_000 });
+          await page.getByText(/^This screen needs to reload\./).waitFor({ timeout: 20_000 });
           await noOffer(w, `${engine}: removed code, a close draft in memory`, loads);
           expect(w.errors.map((e) => e.message), engine).toEqual([]);
           await goTo(w.app, '/active');
@@ -327,6 +341,48 @@ describe('an update arriving while practice holds the window', () => {
           await page.clock.runFor(2_000);
           await page.getByText(/^Saved on this device/).waitFor();
 
+          // The same editor serves two record kinds. Only its recovery-copy
+          // write fails. Before autosave, the old record is still in IndexedDB.
+          await goTo(w.app, `/items/${PIECE}`);
+          await offers(w).waitFor();
+          await page.getByRole('button', { name: 'Edit Working notes' }).click();
+          await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 2_000)));
+          const workingNotes = page.getByRole('textbox', { name: 'Working notes' });
+          await workingNotes.fill(NEW_ITEM_NOTE);
+          await offers(w).waitFor({ state: 'hidden' });
+          expect((await persisted(w)).db.items.find((i) => i.id === PIECE)?.notes).toBe(OLD_ITEM_NOTE);
+          expect(await page.evaluate((id) => localStorage.getItem(`pc-note-draft:item:${id}`), PIECE)).toBeNull();
+          // Returning to the saved words does not strand a hold.
+          await workingNotes.fill(OLD_ITEM_NOTE);
+          await offers(w).waitFor();
+          await workingNotes.fill(NEW_ITEM_NOTE);
+          await holdWrites(page);
+          await page.getByRole('button', { name: 'Done editing Working notes' }).click();
+          await page.getByText('Saving…', { exact: true }).waitFor();
+          await answerWrites(page, false);
+          await page.getByRole('button', { name: 'Try again' }).waitFor();
+          await noOffer(w, `${engine}: failed Working notes save`, loads);
+          await page.getByRole('button', { name: 'Try again' }).click();
+          await page.getByText('Saved.', { exact: true }).waitFor();
+          await offers(w).waitFor();
+
+          await goTo(w.app, '/lessons');
+          await page.getByRole('button', { name: /^Class 7 · 2026-10-15/ }).click();
+          await page.getByRole('button', { name: 'Edit Class notes' }).click();
+          await page.getByRole('textbox', { name: 'Class notes' }).fill(NEW_LESSON_NOTE);
+          await offers(w).waitFor({ state: 'hidden' });
+          expect((await persisted(w)).db.lessons.find((l) => l.id === LESSON)?.notes).toBe(OLD_LESSON_NOTE);
+          expect(await page.evaluate((id) => localStorage.getItem(`pc-note-draft:lesson:${id}`), LESSON)).toBeNull();
+          // Leaving flushes the class notes. The hold follows that write even
+          // after the editor is gone, and clears only when IndexedDB answers.
+          await holdWrites(page);
+          await page.getByRole('link', { name: 'Today' }).click();
+          await page.getByRole('heading', { name: 'Today' }).waitFor();
+          await noOffer(w, `${engine}: class note flushing on exit`, loads);
+          await answerWrites(page, true);
+          await offers(w).waitFor();
+          await page.clock.resume();
+
           // --- THE ONE TAP AT THE BREAK takes the new release -----------------
           await offers(w).waitFor({ timeout: 20_000 });
           await tapReload(w);
@@ -344,6 +400,8 @@ describe('an update arriving while practice holds the window', () => {
           expect(after.db.blocks[0]!.observation, engine).toBe(OBSERVATION);
           expect(after.db.lessonAgenda.map((e) => [e.kind, e.text]), engine).toEqual([['question', QUESTION_MORE]]);
           expect(piece.nextReviewDate, engine).toBe('2026-10-26');
+          expect(piece.notes, engine).toBe(NEW_ITEM_NOTE);
+          expect(after.db.lessons.find((l) => l.id === LESSON)?.notes, engine).toBe(NEW_LESSON_NOTE);
           expect(w.errors.map((e) => e.message), engine).toEqual([]);
           await ctx.close();
         } finally {

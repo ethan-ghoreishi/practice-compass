@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { useArchiveDurability, useStore, type Durability } from '../store/useStore';
+import { useArchiveDurability, useLandedArchive, useStore, type Durability } from '../store/useStore';
 import { fetchPublishedIndex, type FetchedIndex } from '../store/archiveIndex';
 import { getNasBaseUrl } from '../store/backup';
 import {
@@ -25,7 +25,7 @@ import {
   type ReconcileQuestion,
   type SourceSuppression,
 } from '../domain';
-import { SaveStatus, useAcknowledgedSaves } from './ui';
+import { SaveStatus, type Ack } from './ui';
 import { DuplicateQuestion } from './LessonReconcile';
 
 // ---------------------------------------------------------------------------
@@ -62,8 +62,14 @@ interface Preview {
   plan: ImportPlan;
   /** Whether Apply would change anything. */
   changes: boolean;
+  suppressions: ArchiveSource['suppressions'] | undefined;
   notice?: string;
 }
+
+type RestoreTarget = Pick<SourceSuppression, 'kind' | 'ref' | 'itemId'>;
+const hasSuppression = (source: ArchiveSource, target: RestoreTarget) => source.suppressions.some(
+  (row) => row.kind === target.kind && row.ref === target.ref && row.itemId === target.itemId,
+);
 
 type Phase =
   | { kind: 'idle' }
@@ -93,20 +99,29 @@ export default function ArchiveRefresh() {
   const preview = useStore((s) => s.previewArchiveImport);
   const commit = useStore((s) => s.commitArchiveImport);
   const persistAgain = useStore((s) => s.persistAgain);
+  const restoreSuppression = useStore((s) => s.restoreArchiveSuppression);
   const durable = useArchiveDurability();
-  // A Restore's own outcome, kept here so its refusal and this screen's alert never both ask for Try again.
-  const restores = useAcknowledgedSaves();
+  const landed = useLandedArchive(SETAR_ARCHIVE_ID);
+  const [restore, setRestore] = useState<{ target: RestoreTarget; label: string; refusal: string | null } | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   const [decisions, setDecisions] = useState<ReconcileDecision[]>([]);
   const [instrumentId, setInstrumentId] = useState<string>('');
-  const [fetchedAt, setFetchedAt] = useState<string | null>(null);
-  // The last fetched index and what it would do, kept through Apply, a retry
-  // and Cancel: Technical details reads it, never only a preview on screen.
-  const [shown, setShown] = useState<{ fetched: FetchedIndex; plan: ImportPlan } | null>(null);
+  // The last successful fetch and its details outlive the current operation.
+  const [shown, setShown] = useState<Pick<FetchedIndex, 'commitSha' | 'fetchedAt'> & { hash: string; attention: SourceDiagnostic[] } | null>(null);
   // Try again was tapped: once storage holds the graph, say so.
   const [resaved, setResaved] = useState(false);
 
   const source = archiveFor(db, SETAR_ARCHIVE_ID);
+  let restoreAck: Ack | undefined;
+  if (restore && source) {
+    const { label: carried, target, refusal } = restore;
+    if (refusal) {
+      restoreAck = { status: 'refused', reason: refusal, carried };
+    } else if (!hasSuppression(source, target)) {
+      const saved = landed && !hasSuppression(landed, target);
+      restoreAck = { status: saved ? 'saved' : durable === 'failed' ? 'failed' : 'saving', carried };
+    }
+  }
   // FIRST USE picks the instrument only when there is no doubt about it. An
   // archive already bound keeps its own instrument for good.
   const candidates = useMemo(
@@ -116,8 +131,8 @@ export default function ArchiveRefresh() {
   const chosen = source?.instrumentId ?? (candidates.length === 1 ? candidates[0]!.id : instrumentId);
 
   const access = describeArchiveAccess({
-    indexFetchedAt: fetchedAt ? localTime(fetchedAt) : null,
-    indexAcceptedAt: source ? localTime(source.acceptedAt) : null,
+    indexFetchedAt: shown ? localTime(shown.fetchedAt) : null,
+    indexAcceptedAt: landed ? localTime(landed.acceptedAt) : null,
     baseUrl: getNasBaseUrl(),
   });
   const rootUrl = archiveRootUrl(getNasBaseUrl());
@@ -129,8 +144,7 @@ export default function ArchiveRefresh() {
       decisions: nextDecisions,
       verifiedBase: rootUrl ?? undefined,
     });
-    setShown({ fetched, plan: judged.plan });
-    return { fetched, rev: judged.rev, plan: judged.plan, changes: judged.changes, ...(notice ? { notice } : {}) };
+    return { fetched, rev: judged.rev, plan: judged.plan, changes: judged.changes, suppressions: landed?.suppressions, ...(notice ? { notice } : {}) };
   }
 
   function showPlan(fetched: FetchedIndex, nextDecisions: ReconcileDecision[], notice?: string) {
@@ -144,15 +158,16 @@ export default function ArchiveRefresh() {
     }
     setPhase({ kind: 'working' });
     setDecisions([]);
-    setShown(null);
     setResaved(false);
     const result = await fetchPublishedIndex();
     if (!result.ok) {
       setPhase({ kind: 'error', message: result.error });
       return;
     }
-    setFetchedAt(result.value.fetchedAt);
-    showPlan(result.value, []);
+    const next = previewOf(result.value, []);
+    const { fetchedAt, commitSha } = result.value;
+    setShown({ fetchedAt, commitSha, hash: next.plan.indexHash, attention: next.plan.attention });
+    setPhase({ kind: 'preview', ...next });
   }
 
   /** Try again: write what memory holds once more (the store's own retry), for whatever refused it. */
@@ -236,10 +251,11 @@ export default function ArchiveRefresh() {
     setPhase({ kind: 'done', message, unchanged: result.status === 'unchanged', plan: p.plan, fromArchive });
   }
 
-  // A restore changes what a preview on screen was decided against: look again.
-  const afterRestore = () => {
-    if (phase.kind === 'preview') showPlan(phase.fetched, decisions);
-  };
+  // Replan the open preview when the suppression change lands, regardless
+  // of which write carried it. Keep the decisions for the normal premise check.
+  if (phase.kind === 'preview' && phase.suppressions !== landed?.suppressions) {
+    showPlan(phase.fetched, decisions, phase.notice);
+  }
 
   const plan = phase.kind === 'preview' ? phase.plan : undefined;
   const answered = phase.kind === 'preview' && settled(phase);
@@ -295,9 +311,9 @@ export default function ArchiveRefresh() {
           <div>
             <span dir="ltr">{access.index}</span>
           </div>
-          {source && (
+          {landed && (
             <div>
-              <span dir="ltr">Accepted index {source.indexHash.slice(0, 12)}</span>
+              <span dir="ltr">Accepted index {landed.indexHash.slice(0, 12)}</span>
             </div>
           )}
           <div>
@@ -306,8 +322,8 @@ export default function ArchiveRefresh() {
           {shown && (
             <div>
               <span dir="ltr">
-                Index {shown.plan.indexHash.slice(0, 12)}
-                {shown.fetched.commitSha ? ` · published commit ${shown.fetched.commitSha.slice(0, 7)}` : ''}
+                Index {shown.hash.slice(0, 12)}
+                {shown.commitSha ? ` · published commit ${shown.commitSha.slice(0, 7)}` : ''}
               </span>
             </div>
           )}
@@ -323,7 +339,7 @@ export default function ArchiveRefresh() {
               Open archive root
             </a>
           )}
-          {shown && shown.plan.attention.length > 0 && <AttentionDetails plan={shown.plan} />}
+          {shown && shown.attention.length > 0 && <AttentionDetails attention={shown.attention} />}
           {standing.length > 0 && (
             <div className="stack-sm">
               <div className="section-label">Differences you already kept ({standing.length})</div>
@@ -351,7 +367,7 @@ export default function ArchiveRefresh() {
           current": the change is only in memory until Try again lands it. A
           refused Restore says so in its own row, with its own Try again: while
           that is on screen, it is the one voice. */}
-      {durable === 'failed' && phase.kind !== 'working' && restores.states.restore?.status !== 'failed' && (
+      {durable === 'failed' && phase.kind !== 'working' && restoreAck?.status !== 'failed' && (
         <div className="tiny stack-sm" role="alert" style={{ color: 'var(--tone-alert)', textAlign: 'start' }}>
           <span dir="ltr">
             Not saved on this device: this window holds archive changes storage refused, so the saved copy is still the
@@ -488,7 +504,11 @@ export default function ArchiveRefresh() {
         </div>
       )}
 
-      {source && <Recovery source={source} saves={restores} onRestored={afterRestore} />}
+      {source && (
+        <Recovery source={source} last={restore} ack={restoreAck} onRestore={(target, label) => {
+          setRestore({ target, label, refusal: restoreSuppression(source.id, target) });
+        }} />
+      )}
     </section>
   );
 }
@@ -582,14 +602,14 @@ function Summary({ plan, done = false, durable, fromArchive }: { plan: ImportPla
 }
 
 /** The archive's own path-level notes, on demand inside Technical details. */
-function AttentionDetails({ plan }: { plan: ImportPlan }) {
+function AttentionDetails({ attention }: { attention: SourceDiagnostic[] }) {
   return (
     <div className="stack-sm">
-      <div className="section-label">Needing attention, file by file ({plan.attention.length})</div>
+      <div className="section-label">Needing attention, file by file ({attention.length})</div>
       <ul className="tiny faint stack-sm" style={{ margin: 0, listStyle: 'none', padding: 0 }}>
         {/* The archive's sentence about a path: one LTR line, the path
             resolving its own direction inside it. */}
-        {plan.attention.map((d, i) => (
+        {attention.map((d, i) => (
           <li key={`${d.path}-${i}`} style={{ textAlign: 'start' }}>
             <span dir="ltr">
               <span dir="auto">{displayReferencePath(d.path)}</span> — {displayReferencePath(d.reason)}
@@ -617,22 +637,21 @@ function AttentionDetails({ plan }: { plan: ImportPlan }) {
  * exact decision (its kind, its target and its item scope) and nothing else;
  * the next Refresh brings back what the archive still describes.
  */
-function Recovery({ source, saves, onRestored }: { source: ArchiveSource; saves: ReturnType<typeof useAcknowledgedSaves>; onRestored: () => void }) {
+function Recovery({ source, last, ack, onRestore }: {
+  source: ArchiveSource;
+  last: { target: RestoreTarget; label: string } | null;
+  ack: Ack | undefined;
+  onRestore: (target: RestoreTarget, label: string) => void;
+}) {
   const items = useStore((s) => s.db.items);
   const lessons = useStore((s) => s.db.lessons);
-  const restore = useStore((s) => s.restoreArchiveSuppression);
-  // ONE outcome slot for the section, not one per row: a restored row leaves
-  // the list the moment the store lifts it, and its Saving…/Not saved and Try
-  // again must outlive it until storage has answered.
-  const [last, setLast] = useState<{ target: Pick<SourceSuppression, 'kind' | 'ref' | 'itemId'>; label: string } | null>(null);
   // Restore removes its own row, button and all: keyboard focus moves to the
   // section's summary, which stays, instead of falling to the page.
   const summary = useRef<HTMLElement>(null);
   const rows = source.suppressions;
   if (rows.length === 0 && !last) return null;
-  const run = (target: Pick<SourceSuppression, 'kind' | 'ref' | 'itemId'>, label: string) => {
-    setLast({ target, label });
-    saves.run('restore', label, () => restore(source.id, target), { current: () => label, again: () => undefined, saved: onRestored });
+  const run = (target: RestoreTarget, label: string) => {
+    onRestore(target, label);
     summary.current?.focus();
   };
   // Generated English around ONE source value (a piece key, a class pair, a
@@ -671,7 +690,7 @@ function Recovery({ source, saves, onRestored }: { source: ArchiveSource; saves:
       </summary>
       {last && (
         <SaveStatus
-          ack={saves.states.restore}
+          ack={ack}
           subject={
             <>
               <span dir="ltr">
