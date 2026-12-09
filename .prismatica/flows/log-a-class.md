@@ -134,6 +134,13 @@ truth:
       differs: At 1000px and above the class list sits beside the open class, giving
         long Farsi notes real room.
       status: works
+    - name: The Setar archive is current
+      differs: Refresh gives one result when the published archive is already saved
+        and there is no decision to make. Technical details keeps the last
+        successful fetch and its file notes through a failed Refresh. A local
+        change, including Restore, is shown as saved once the device
+        acknowledges it. A later save can carry the same change.
+      status: works
   rules:
     - Class videos and scores are references to the user's NAS, never bytes in
       the app, sync or backups.
@@ -195,11 +202,14 @@ mechanics:
     - file: tests/setar-lifecycle.test.ts
       steps:
         - 7
+    - file: tests/setarArchive.browser.test.ts
+      steps:
+        - 7
 approval:
-  hash: 62da81df83b508502e614bd82e45187d75446d9bd367b5ec7bb83e0244c4b2fa
-  at: 2026-11-30T23:38:01.221Z
+  hash: 0975857b2d44a2b6805c66f7b79ccb329fb558d4227655b82de13ea7ca6c9463
+  at: 2026-12-09T01:39:06.457Z
   by: owner
-  signature: I/9TwJOVY9HHPyHOExgLwJ4OXOy0OQjHgs3q7XDlJURD1tbkZ4Oj12h0P0U7ziicWKwjnBsk3Dp2pGh9zWOfAQ==
+  signature: gJRZPAfTZkhQDSh6RIAcAPwEKWkjPM9fRVyuU0H0lcmxY+8syuYG902SYsHQp2VfVFpiUFdnW3M8qvWnyT43Dw==
   publicKey: |
     -----BEGIN PUBLIC KEY-----
     MCowBQYDK2VwAyEAxxaiErDKWXw9qQrVISVCyYQrsfvEEbOKmcLKt92Rkro=
@@ -208,7 +218,7 @@ approval:
 
 # Log a class and its follow-up work
 
-_Works now · approved 2026-11-30T23:38:01.221Z by owner (signed)_
+_Works now · approved 2026-12-09T01:39:06.457Z by owner (signed)_
 
 ## Goal
 
@@ -265,6 +275,7 @@ The class is on record once, with its archive material, its material is real pra
 - **A class that appears twice** — A session already imported beside the owner’s planned class of the same date and number is offered as Combine into my class (the owner’s lesson survives with every note, link, agenda entry and attachment of both; nothing deleted or hidden) or Keep separate (remembered). Unsaved words on the archive copy refuse the combine, kept. _(Works now)_
 - **Archive-only history** — A session no planned class matches arrives as a historical lesson, never upcoming even when its date is ahead of the device clock. _(Works now)_
 - **Wide screen** — At 1000px and above the class list sits beside the open class, giving long Farsi notes real room. _(Works now)_
+- **The Setar archive is current** — Refresh gives one result when the published archive is already saved and there is no decision to make. Technical details keeps the last successful fetch and its file notes through a failed Refresh. A local change, including Restore, is shown as saved once the device acknowledges it. A later save can carry the same change. _(Works now)_
 
 ## Rules
 
@@ -278,3 +289,4 @@ The class is on record once, with its archive material, its material is real pra
 - The musician
 - The teacher (indirectly)
 - The NAS
+
