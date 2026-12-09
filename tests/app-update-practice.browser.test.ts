@@ -349,7 +349,7 @@ describe('an update arriving while practice holds the window', () => {
           await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 2_000)));
           const workingNotes = page.getByRole('textbox', { name: 'Working notes' });
           await workingNotes.fill(NEW_ITEM_NOTE);
-          await offers(w).waitFor({ state: 'hidden' });
+          await noOffer(w, `${engine}: Working notes before autosave`, loads);
           expect((await persisted(w)).db.items.find((i) => i.id === PIECE)?.notes).toBe(OLD_ITEM_NOTE);
           expect(await page.evaluate((id) => localStorage.getItem(`pc-note-draft:item:${id}`), PIECE)).toBeNull();
           // Returning to the saved words does not strand a hold.
@@ -370,7 +370,7 @@ describe('an update arriving while practice holds the window', () => {
           await page.getByRole('button', { name: /^Class 7 · 2026-10-15/ }).click();
           await page.getByRole('button', { name: 'Edit Class notes' }).click();
           await page.getByRole('textbox', { name: 'Class notes' }).fill(NEW_LESSON_NOTE);
-          await offers(w).waitFor({ state: 'hidden' });
+          await noOffer(w, `${engine}: Class notes before autosave`, loads);
           expect((await persisted(w)).db.lessons.find((l) => l.id === LESSON)?.notes).toBe(OLD_LESSON_NOTE);
           expect(await page.evaluate((id) => localStorage.getItem(`pc-note-draft:lesson:${id}`), LESSON)).toBeNull();
           // Leaving flushes the class notes. The hold follows that write even
