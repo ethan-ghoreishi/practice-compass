@@ -99,7 +99,7 @@ function class41Pair(): PracticeDB {
 async function refresh(app: PracticeApp) {
   await openSettings(app);
   await app.page.getByRole('button', { name: 'Refresh Setar archive' }).click();
-  await app.page.getByRole('button', { name: /^(Apply|Already current)$/ }).waitFor({ timeout: 30_000 });
+  await app.page.getByRole('button', { name: 'Apply', exact: true }).or(app.page.getByRole('status').filter({ hasText: 'Already current.' })).waitFor({ timeout: 30_000 });
 }
 async function applyRefresh(app: PracticeApp) {
   await app.page.getByRole('button', { name: 'Apply', exact: true }).click();
@@ -246,16 +246,20 @@ describe('the Setar lesson lifecycle, rendered', () => {
           publishSourceIndex(remote, withSession42, 'source-index-commit-42');
           await refresh(app);
           // Refresh says what needs the owner, ONE line per class naming each
-          // decision it holds, and the installed Mac action that answers them.
-          const MAC = 'Answer in Setar classes on the Mac (Applications or Spotlight): it opens at this class’s questions and shows what each answer changes before anything is written.';
+          // decision it holds, then each way of answering them ONCE — the
+          // installed Mac action among them, however many classes need it.
+          const MAC = 'Answer these in Setar classes on the Mac (Applications or Spotlight): it opens at the classes above and shows what each answer changes before anything is written.';
+          const RENAME = 'Rename it to <role>-<piece>.<ext> with the maintenance tool (rename).';
           const SAVE = 'Save it as .mp4, .pdf or .jpg in the same folder; nothing else is needed.';
           await page.getByText(/^Class 39 — /).waitFor();
           expect(await page.getByText(/^Class \d+ — /).allInnerTexts(), label).toEqual([
-            `Class 39 — a filename the archive cannot read; a file type the archive does not index. Rename it to <role>-<piece>.<ext> with the maintenance tool (rename). ${SAVE}`,
-            `Class 40 — a piece the archive does not know yet; a class roster to confirm. ${MAC}`,
-            `Class 41 — a piece the archive does not know yet. ${MAC}`,
-            `Class 42 — a class roster to confirm; a file type the archive does not index; a piece the archive does not know yet. ${MAC} ${SAVE}`,
+            'Class 39 — a filename the archive cannot read; a file type the archive does not index.',
+            'Class 40 — a piece the archive does not know yet; a class roster to confirm.',
+            'Class 41 — a piece the archive does not know yet.',
+            'Class 42 — a class roster to confirm; a file type the archive does not index; a piece the archive does not know yet.',
           ]);
+          const main = await page.locator('main').innerText();
+          for (const step of [MAC, RENAME, SAVE]) expect(main.split(step).length - 1, `${label}: ${step}`).toBe(1);
           // The file-by-file notes wait behind Technical details, on demand.
           await page.locator('summary', { hasText: 'Technical details' }).click();
           await page.getByText('Needing attention, file by file (8)').waitFor();
@@ -280,9 +284,8 @@ describe('the Setar lesson lifecycle, rendered', () => {
 
           // --- 8. Repeated Refresh keeps the one binding, and says what it read
           await refresh(app);
-          await page.getByText(/This is the index the NAS job last published/).waitFor();
-          await page.getByRole('button', { name: 'Already current' }).click();
-          await page.getByText('Already current.', { exact: true }).waitFor();
+          await page.getByText(/Refresh reads the index the NAS job last published/).waitFor({ state: 'attached' });
+          await page.getByRole('status').filter({ hasText: 'Already current.' }).waitFor();
           const again = await db(app);
           expect(lessonsNumbered(again, 42).map((l) => [l.id, l.source?.sessionN]), label).toEqual([[id, 42]]);
           expect(app.pageErrors.map((e) => e.message), label).toEqual([]);
@@ -418,8 +421,7 @@ describe('the Setar lesson lifecycle, rendered', () => {
         await connectSync(app);
         publishSourceIndex(remote, indexText);
         await refresh(app);
-        await page.getByRole('button', { name: 'Already current' }).click();
-        await page.getByText('Already current.', { exact: true }).waitFor();
+        await page.getByRole('status').filter({ hasText: 'Already current.' }).waitFor();
         holds(await db(app), `${engine} refresh`);
 
         // --- SYNC PULL: the other device answered a question ---------------
@@ -451,8 +453,7 @@ describe('the Setar lesson lifecycle, rendered', () => {
         holds(await db(app), `${engine} keep remote`);
         // …and a Refresh after all of it still recreates nothing.
         await refresh(app);
-        await page.getByRole('button', { name: 'Already current' }).click();
-        await page.getByText('Already current.', { exact: true }).waitFor();
+        await page.getByRole('status').filter({ hasText: 'Already current.' }).waitFor();
         holds(await db(app), `${engine} refresh after sync`);
 
         // --- REFUSED AT THE DOOR, nothing installed ---------------------------

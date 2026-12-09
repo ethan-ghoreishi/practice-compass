@@ -1,11 +1,11 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { hasUnfinishedPractice } from '../domain';
-import { useStore } from '../store/useStore';
+import { useStore, useWindowHold } from '../store/useStore';
 import { useSyncStatus } from '../store/githubSync';
 import { isStaleWindow, onStaleWindow } from '../store/idb';
 import { useViewportGuard } from './useViewportGuard';
-import { offerShownOn, reloadToUpdate, useAppUpdate } from './appUpdate';
+import { offerShownOn, reloadToUpdate, useAppUpdate, useOpenScreens, useRouteRecovery } from './appUpdate';
 import {
   CompassIcon,
   ItemsIcon,
@@ -92,7 +92,7 @@ export default function Layout() {
       <main className="main" ref={mainRef}>
         <div className={`main-inner${pageWidthClass(location.pathname)}`}>
           <StaleWindowNotice />
-          <LayoutUpdateBanner pathname={location.pathname} />
+          <LayoutUpdateBanner />
           <SyncNotice pathname={location.pathname} />
           <Outlet />
         </div>
@@ -143,22 +143,44 @@ function pageWidthClass(pathname: string): string {
 }
 
 /**
- * Honest PWA updates: a new build shows this banner, and one tap reloads THIS
+ * Honest PWA updates: a new release shows this banner, and one tap reloads THIS
  * window into it — no reinstalling (src/components/appUpdate.ts decides when).
- * It waits while a close is unsaved, and stands in for a route whose code an
- * update removed.
+ * It waits while practice or something only memory holds needs the window,
+ * and stands in for a screen whose code an update removed (`RouteRecovery`).
  */
-function LayoutUpdateBanner({ pathname }: { pathname: string }) {
-  return offerShownOn(useAppUpdate(), pathname) ? <UpdateBanner /> : null;
+function LayoutUpdateBanner() {
+  const hold = useWindowHold();
+  const open = useOpenScreens();
+  return offerShownOn(useAppUpdate(), open.recovery, { ...hold, practice: hold.practice || open.practice }) ? <UpdateBanner /> : null;
+}
+
+/**
+ * In place of a route whose code an update removed — wherever the router puts
+ * that route, at any path that reaches it. The banner above is its way
+ * forward; while something only memory holds would be lost by a reload, it
+ * says so instead.
+ */
+export function RouteRecovery({ fallback }: { fallback: ServiceWorker | null }) {
+  useRouteRecovery(fallback);
+  const { unsaved } = useWindowHold();
+  const { offer } = useAppUpdate();
+  if (!unsaved && offer) return null;
+  return (
+    <p className="small dim" role="status" style={{ textAlign: 'start' }}>
+      <span dir="ltr">{unsaved
+        ? 'This screen needs to reload. Save or finish your unsaved work before reloading.'
+        : 'This screen could not load. Return to Today or wait for a version that can open it.'}</span>
+    </p>
+  );
 }
 
 /** "A new version is ready." with its Reload — wherever the offer is shown. */
 export function UpdateBanner() {
-  const { offer } = useAppUpdate();
+  const { offer, recoveryOnly } = useAppUpdate();
   if (!offer) return null;
   return (
     <div className="card card-accent row between small" style={{ marginBottom: 'var(--space-4)' }}>
-      <span>A new version is ready.</span>
+      <span>{recoveryOnly ? 'Reload to open this screen.' : 'A new version is ready.'}</span>
       <button className="btn btn-primary btn-sm" style={{ flex: 'none' }} onClick={reloadToUpdate}>
         Reload
       </button>

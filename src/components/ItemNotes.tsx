@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useStore, type NoteOwner, type NoteSaveOutcome } from '../store/useStore';
+import { observeNoteDraft, observeNoteWrite, useStore, type NoteOwner, type NoteSaveOutcome } from '../store/useStore';
 import { storageSettled } from '../store/idb';
 import { holdNoteDraft, noteEditBegins } from '../store/notesDrafts';
 
@@ -147,6 +147,7 @@ export function DurableNotes({
     // typed next is based on it — and when both texts were kept, the editor
     // shows what the record now holds.
     const after = outcome === 'merged' ? storedNotes(d.owner) : d.text;
+    observeNoteWrite(d.owner, d.text, storedNotes(d.owner));
     const current = draftRef.current;
     if (current && keyOf(current.owner) === keyOf(d.owner)) {
       applyDraft({ ...current, base: after, ...(outcome === 'merged' ? { text: after } : {}) });
@@ -227,7 +228,8 @@ export function DurableNotes({
     if (!current || keyOf(current.owner) !== ownerKey) return;
     const next = { ...current, text };
     applyDraft(next);
-    holdNoteDraft(next.owner, next.text);
+    const copied = holdNoteDraft(next.owner, next.text);
+    observeNoteDraft(next.owner, copied ? null : next.text);
     if (quietTimer.current) clearTimeout(quietTimer.current);
     quietTimer.current = setTimeout(() => {
       const d = draftRef.current;

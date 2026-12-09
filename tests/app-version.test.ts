@@ -14,6 +14,7 @@ import * as stampModule from '../scripts/app-version.mjs';
 
 const stamp = stampModule as {
   BUILD_INPUTS: string[];
+  NOT_BUILD_INPUTS: string[];
   VERSION_OVERRIDE: string;
   appVersion(opts?: { cwd?: string; env?: Record<string, string | undefined> }): string;
 };
@@ -25,7 +26,21 @@ function filesFor(spec: string): string[] {
   return [spec];
 }
 
-const NOT_SHIPPED = ['.prismatica/records/change.md', 'docs/guide.md', 'tests/journey.test.ts', 'scripts/other-tool.mjs', 'README.md', 'NOTES.md'];
+const NOT_SHIPPED = [
+  '.prismatica/records/change.md',
+  'docs/guide.md',
+  'tests/journey.test.ts',
+  'scripts/other-tool.mjs',
+  'README.md',
+  'NOTES.md',
+  // Co-located tests live under src/ and are never part of the build.
+  'src/domain/plan.test.ts',
+  'src/components/nested/deeper/widget.test.tsx',
+];
+/** Commit 21c420b, a real test-only commit: a co-located src test, a root test and its fixture, together. */
+const TEST_ONLY_21C420B = ['src/components/direction.test.ts', 'tests/ui-conformance.browser.test.ts', 'tests/fixtures/ui-refresh.json'];
+/** Real shipped files: a page module and a public asset. */
+const SHIPPED = ['src/pages/Today.tsx', 'public/icon.svg'];
 
 describe('the build stamp', () => {
   it('the build stamp names the last commit that changed what ships', () => {
@@ -50,13 +65,15 @@ describe('the build stamp', () => {
         },
       }).trim();
     };
-    const commitTouching = (path: string) => {
+    const commitTouching = (...paths: string[]) => {
       tick += 1;
-      const file = join(repo, path);
-      mkdirSync(dirname(file), { recursive: true });
-      writeFileSync(file, `change ${tick}\n`);
+      for (const path of paths) {
+        const file = join(repo, path);
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, `change ${tick}\n`);
+      }
       git(repo, 'add', '-A');
-      git(repo, 'commit', '-q', '-m', `touch ${path}`);
+      git(repo, 'commit', '-q', '-m', `touch ${paths.join(' ')}`);
       const [date, sha] = git(repo, 'log', '-1', '--format=%cs %H').split(' ');
       return `${date}·${sha.slice(0, 7)}`;
     };
@@ -66,7 +83,8 @@ describe('the build stamp', () => {
       // Every shipped input, and every path that is not, exists from the start.
       const inputs = stamp.BUILD_INPUTS.flatMap(filesFor);
       expect(inputs.length).toBeGreaterThanOrEqual(stamp.BUILD_INPUTS.length);
-      for (const path of [...inputs, ...NOT_SHIPPED]) {
+      expect(stamp.NOT_BUILD_INPUTS).toEqual(['src/**/*.test.*']);
+      for (const path of [...inputs, ...NOT_SHIPPED, ...TEST_ONLY_21C420B, ...SHIPPED]) {
         const file = join(repo, path);
         mkdirSync(dirname(file), { recursive: true });
         writeFileSync(file, 'start\n');
@@ -79,9 +97,17 @@ describe('the build stamp', () => {
       // The date is the commit's — 2020 — never the clock this build runs at.
       expect(read()).toMatch(/^2020-03-\d{2}·[0-9a-f]{7}$/);
 
-      // Records, docs, tests, other scripts and any Markdown: the stamp holds.
+      // Records, docs, tests (co-located ones too), other scripts and any Markdown: the stamp holds.
       for (const path of NOT_SHIPPED) {
         commitTouching(path);
+        expect(read(), path).toBe(expected);
+      }
+      const testOnly = commitTouching(...TEST_ONLY_21C420B);
+      expect(read(), '21c420b').toBe(expected);
+      expect(testOnly).not.toBe(expected);
+      // A real module and a real asset: each advances it, even beside a test.
+      for (const path of SHIPPED) {
+        expected = commitTouching(path, 'src/domain/plan.test.ts');
         expect(read(), path).toBe(expected);
       }
       // Each listed input: the stamp becomes that commit.

@@ -204,7 +204,7 @@ describe('study provenance at every saved-data boundary', () => {
         );
         await openSettings(app);
         await page.getByRole('button', { name: 'Refresh Setar archive' }).click();
-        await page.getByRole('button', { name: /^(Apply|Already current)$/ }).click();
+        await page.getByRole('button', { name: 'Apply', exact: true }).click();
         await expect.poll(async () => provenance(await db(app))[1]![1], { timeout: 30_000 }).toBe('ردیف-میرزاعبدالله');
         // Provenance is evidence about the source, never a write to an item.
         const itemsAfterDeclared = JSON.stringify((await db(app)).items);
@@ -216,7 +216,7 @@ describe('study provenance at every saved-data boundary', () => {
           'idx-legacy-scanner',
         );
         await page.getByRole('button', { name: 'Refresh Setar archive' }).click();
-        await page.getByRole('button', { name: /^(Apply|Already current)$/ }).click();
+        await page.getByRole('button', { name: 'Apply', exact: true }).click();
         await expect.poll(async () => provenance(await db(app)).every(([, s]) => s === ABSENT), { timeout: 30_000 }).toBe(true);
         expect(JSON.stringify((await db(app)).items), where).toBe(itemsAfterDeclared);
         // Every later door is tested on its own: no automatic sync between them.

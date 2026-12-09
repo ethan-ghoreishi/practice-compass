@@ -1,8 +1,10 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { createServer as createHttpServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import { createServer, type ViteDevServer } from 'vite';
 import { chromium, webkit, type Browser, type BrowserContext, type BrowserType, type Locator, type Page } from 'playwright';
 
@@ -1081,4 +1083,293 @@ export async function syncNow(app: PracticeApp): Promise<void> {
 /** The sync section's own status line, whatever it currently says. */
 export async function syncMessage(page: Page): Promise<string> {
   return (await page.locator('main').innerText()).replace(/\s+/g, ' ');
+}
+
+/**
+ * HELD WRITES, as a slow device holds them — an init script (`initScript`, or
+ * a context's `addInitScript`) run before any of the app's own code. While
+ * held (`holdWrites`), every readwrite transaction stays open until
+ * `answerWrites` commits or refuses all of them; writes after that run as
+ * usual.
+ */
+export const HELD_WRITES = `(() => {
+  const openTx = IDBDatabase.prototype.transaction;
+  let holding = false;
+  const held = [];
+  function transaction(stores, mode, options) {
+    const tx = openTx.call(this, stores, mode, options);
+    if (mode !== 'readwrite' || !holding) return tx;
+    const store = tx.objectStore(tx.objectStoreNames[0]);
+    const w = { answer: null };
+    held.push(w);
+    tx.commit = () => {};
+    const spin = () => {
+      if (w.answer === null) store.count().onsuccess = spin;
+      else if (w.answer === 'refuse') tx.abort();
+    };
+    spin();
+    return tx;
+  }
+  transaction.unslowed = openTx;
+  IDBDatabase.prototype.transaction = transaction;
+  Object.defineProperty(window, '__writes', {
+    value: {
+      hold: () => { holding = true; },
+      answer: (ok) => { holding = false; for (const w of held.splice(0)) w.answer = ok ? 'commit' : 'refuse'; },
+    },
+  });
+})();`;
+
+/** Hold every readwrite transaction from now on (`HELD_WRITES`). */
+export async function holdWrites(page: Page): Promise<void> {
+  await page.evaluate(() => (window as unknown as { __writes: { hold(): void } }).__writes.hold());
+}
+
+/** Commit (`ok`) or refuse every held transaction, and stop holding. */
+export async function answerWrites(page: Page, ok: boolean): Promise<void> {
+  await page.evaluate((answer) => (window as unknown as { __writes: { answer(ok: boolean): void } }).__writes.answer(answer), ok);
+}
+
+// ---------------------------------------------------------------------------
+// PRODUCTION BUILDS ON A LOCAL HOST — for the journeys that take a new version.
+//
+// Real `vite build` outputs of this repository (or of a past commit, from git
+// alone), each with an explicit stamp, served one directory at a time from a
+// static host the way Pages serves a deploy: the moment another build is
+// served, the previous build's files are gone. No network beyond localhost,
+// and dist/ is never touched. What this cannot prove — GitHub Pages' CDN, the
+// installed iPhone or Dock app — stays the owner's field check.
+// ---------------------------------------------------------------------------
+
+export const APP_BASE = '/practice-compass/';
+export const UPDATE_OFFER = 'A new version is ready.';
+const REPO_ROOT = new URL('..', import.meta.url).pathname;
+const buildTemps: string[] = [];
+
+/** A temporary directory removed by `removeBuilds`. */
+export function buildTemp(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  buildTemps.push(dir);
+  return dir;
+}
+
+/** Remove every build and tree this file made (call from `afterAll`). */
+export function removeBuilds(): void {
+  for (const dir of buildTemps.splice(0)) rmSync(dir, { recursive: true, force: true });
+}
+
+/**
+ * The environment `npm run build` sees on CI — never this test runner's. Vitest
+ * sets NODE_ENV=test, and a build inheriting it compiles JSX with the
+ * DEVELOPMENT runtime, which bakes each source file's absolute path into the
+ * output: two trees could then never build alike.
+ */
+function productionEnv(stamp: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'production', PC_APP_VERSION: stamp };
+  for (const key of Object.keys(env)) if (key.startsWith('VITEST') || key === 'TEST') delete env[key];
+  return env;
+}
+
+/** A production build of the tree at `root` (this checkout by default), stamped `stamp`. */
+export function viteBuild(stamp: string, root = REPO_ROOT): string {
+  const out = buildTemp('pc-build-');
+  execFileSync(process.execPath, [join(REPO_ROOT, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', out, '--emptyOutDir', '--logLevel', 'error'], {
+    cwd: root,
+    env: productionEnv(stamp),
+    stdio: 'pipe',
+  });
+  return out;
+}
+
+/** A production build of the app exactly as commit `sha` had it — a release already shipped — from git alone. */
+export function buildCommit(sha: string, stamp: string): string {
+  const tree = buildTemp('pc-commit-');
+  const tar = join(tree, '.tree.tar');
+  execFileSync('git', ['archive', '--format=tar', '-o', tar, sha], { cwd: REPO_ROOT, stdio: 'pipe' });
+  execFileSync('tar', ['-xf', tar, '-C', tree], { stdio: 'pipe' });
+  rmSync(tar);
+  symlinkSync(join(REPO_ROOT, 'node_modules'), join(tree, 'node_modules'), 'dir');
+  return viteBuild(stamp, tree);
+}
+
+/** `build` with only its worker script's bytes changed: the same release, another worker. */
+export function workerVariant(build: string, marker: string): string {
+  const dir = buildTemp('pc-worker-');
+  cpSync(build, dir, { recursive: true });
+  writeFileSync(join(dir, 'sw.js'), `${readFileSync(join(build, 'sw.js'), 'utf8')}\n// ${marker}\n`);
+  return dir;
+}
+
+/** A build's entry chunk, as its index.html names it. */
+export const entryOf = (dir: string) => /src="[^"]*\/(assets\/index-[^"]+\.js)"/.exec(readFileSync(join(dir, 'index.html'), 'utf8'))![1];
+
+const CONTENT_TYPES: Record<string, string> = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.webmanifest': 'application/manifest+json',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+};
+
+/** A static host for one build directory at a time, like Pages after a deploy. */
+export interface Host {
+  origin: string;
+  serve(dir: string): void;
+  /** Answer every request whose path `matches` with this status (503: the host is down), until cleared with null. */
+  refuse(matches: ((path: string) => boolean) | null, status?: number): void;
+  /** Drop every connection (the host unreachable, as offline) until called with false. */
+  unreachable(on: boolean): void;
+  /** Hold the next sw.js request until `release()`; resolves when it arrives. */
+  holdWorker(): { arrived: Promise<void>; release: () => void };
+  close(): Promise<void>;
+}
+
+export async function host(dir: string): Promise<Host> {
+  let current = dir;
+  let refusing: { matches: (path: string) => boolean; status: number } | null = null;
+  let hold: { arrive: () => void; released: Promise<void> } | null = null;
+  let dropping = false;
+  const server: Server = createHttpServer((req, res) => {
+    if (dropping) {
+      req.socket.destroy();
+      return;
+    }
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    const respond = () => {
+      if (refusing?.matches(url.pathname)) {
+        res.writeHead(refusing.status).end();
+        return;
+      }
+      if (!url.pathname.startsWith(APP_BASE)) {
+        res.writeHead(404).end();
+        return;
+      }
+      const rel = url.pathname.slice(APP_BASE.length) || 'index.html';
+      const file = join(current, rel);
+      let body: Buffer;
+      try {
+        body = readFileSync(file);
+      } catch {
+        res.writeHead(404).end();
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': CONTENT_TYPES[extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-cache' });
+      res.end(body);
+    };
+    if (url.pathname === `${APP_BASE}sw.js` && hold) {
+      const h = hold;
+      hold = null;
+      h.arrive();
+      void h.released.then(respond);
+      return;
+    }
+    respond();
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const port = (server.address() as { port: number }).port;
+  return {
+    origin: `http://127.0.0.1:${port}`,
+    serve(d) {
+      current = d;
+    },
+    refuse(matches, status = 503) {
+      refusing = matches ? { matches, status } : null;
+    },
+    unreachable(on) {
+      dropping = on;
+      if (on) server.closeAllConnections();
+    },
+    holdWorker() {
+      let arrive!: () => void;
+      let release!: () => void;
+      const arrived = new Promise<void>((r) => (arrive = r));
+      const released = new Promise<void>((r) => (release = r));
+      hold = { arrive, released };
+      return { arrived, release };
+    },
+    close: () =>
+      new Promise<void>((done) => {
+        server.closeAllConnections();
+        server.close(() => done());
+      }),
+  };
+}
+
+/** One window of the app on a host, counting its document loads and keeping its page errors. */
+export interface Win {
+  page: Page;
+  loads: () => number;
+  errors: Error[];
+  app: PracticeApp;
+}
+
+export async function openWindow(context: BrowserContext, h: Host, route = ''): Promise<Win> {
+  const page = await context.newPage();
+  let loads = 0;
+  const errors: Error[] = [];
+  page.on('pageerror', (e) => errors.push(e));
+  page.on('dialog', (d) => {
+    void d.accept().catch(() => {});
+  });
+  await page.goto(`${h.origin}${APP_BASE}${route}`);
+  await page.getByRole('navigation', { name: 'Primary' }).waitFor({ timeout: 30_000 });
+  page.on('load', () => (loads += 1));
+  return { page, loads: () => loads, errors, app: { page, origin: `${h.origin}${APP_BASE}` } as PracticeApp };
+}
+
+/** Wait for this page's registration to have an active worker. */
+export const untilActive = (w: Win) => w.page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+/** Wait until a worker sits waiting in this page's registration. */
+export const untilWaiting = (w: Win) =>
+  w.page.evaluate(
+    () =>
+      new Promise<boolean>((resolveWaiting) => {
+        void navigator.serviceWorker.getRegistration().then((reg) => {
+          if (!reg) return;
+          const watch = (worker: ServiceWorker | null) =>
+            worker?.addEventListener('statechange', () => {
+              if (worker.state === 'installed') resolveWaiting(true);
+            });
+          if (reg.waiting) resolveWaiting(true);
+          watch(reg.installing);
+          reg.addEventListener('updatefound', () => watch(reg.installing));
+        });
+      }),
+  );
+/** The app's own foreground check, as returning to the window makes it. */
+export const foreground = (w: Win) => w.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+/** Is this page controlled, and which build's entry does it run? */
+export const runs = (w: Win) =>
+  w.page.evaluate(() => ({
+    controlled: !!navigator.serviceWorker.controller,
+    entry: /assets\/index-[^"]+\.js/.exec(document.querySelector('script[type="module"][src]')?.getAttribute('src') ?? '')?.[0] ?? '',
+  }));
+/** Tap Reload — `times` taps in one burst, as fast as a finger — and wait for the window's reload to land. */
+export async function tapReload(w: Win, times = 1): Promise<void> {
+  await w.page.getByRole('button', { name: 'Reload' }).waitFor();
+  const loaded = w.page.waitForEvent('load', { timeout: 30_000 });
+  await w.page.evaluate((n) => {
+    const button = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Reload')!;
+    for (let i = 0; i < n; i += 1) button.click();
+  }, times);
+  await loaded;
+  await w.page.getByRole('navigation', { name: 'Primary' }).waitFor({ timeout: 30_000 });
+}
+
+/** Run `run` in a fresh browser of `engine`, closed afterwards whatever happens. */
+export async function withBrowser(engine: Engine, run: (browser: Browser) => Promise<void>): Promise<void> {
+  let browser: Browser;
+  try {
+    browser = await ENGINES[engine].launch();
+  } catch (e) {
+    throw new Error(installHint(engine), { cause: e });
+  }
+  try {
+    await run(browser);
+  } finally {
+    await browser.close();
+  }
 }

@@ -1,5 +1,5 @@
 /// <reference types="vitest/config" />
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { appVersion } from './scripts/app-version.mjs';
@@ -42,6 +42,32 @@ function cspPlugin() {
   };
 }
 
+// Keep the URLs of this build's lazy routes with the page that runs them.
+// A later deployment's manifest cannot identify files this page imported.
+function routeAssetsPlugin(): Plugin {
+  return {
+    name: 'practice-route-assets',
+    apply: 'build',
+    renderChunk(code, chunk, _options, { chunks }) {
+      if (!code.includes('__ROUTE_ASSETS__')) return;
+      const routes: Record<string, string[]> = {};
+      for (const file of chunk.dynamicImports) {
+        const route = chunks[file]?.facadeModuleId?.match(/\/src\/pages\/([^/]+)\.tsx$/)?.[1];
+        if (!route) continue;
+        const files = new Set<string>();
+        const visit = (name: string) => {
+          if (name === chunk.fileName || files.has(name) || !chunks[name]) return;
+          files.add(name);
+          chunks[name].imports.forEach(visit);
+        };
+        visit(file);
+        routes[route] = [...files];
+      }
+      return code.replace('__ROUTE_ASSETS__', JSON.stringify(routes));
+    },
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig(({ command, isPreview }) => ({
   // `vite preview` serves the PRODUCTION build — it must use the prod base.
@@ -54,8 +80,13 @@ export default defineConfig(({ command, isPreview }) => ({
   plugins: [
     react(),
     cspPlugin(),
+    routeAssetsPlugin(),
     VitePWA({
-      registerType: 'prompt',
+      // The worker is src/sw.ts, built with this config's `define`, so it carries
+      // the build stamp as its release (src/components/appUpdate.ts asks it).
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
       // The app registers its own worker, once per page (src/components/appUpdate.ts).
       injectRegister: false,
       includeAssets: ['icon.svg', 'apple-touch-icon.png'],
@@ -75,9 +106,10 @@ export default defineConfig(({ command, isPreview }) => ({
           { src: 'maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
-      workbox: {
+      injectManifest: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
-        navigateFallback: 'index.html',
+        // A classic worker script, as the shipped registration expects.
+        rollupFormat: 'iife',
       },
     }),
   ],

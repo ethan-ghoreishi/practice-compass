@@ -4,9 +4,10 @@
 //
 // It is the date and short SHA of the LAST COMMIT THAT CHANGED A FILE THE
 // PRODUCTION BUILD READS — never HEAD and never the build clock. A push that
-// touches only records, docs, tests or other scripts therefore builds the
-// same stamp, the build is byte-identical, the service worker is unchanged,
-// and no device is told "A new version is ready." with nothing behind it.
+// touches only records, docs, tests (co-located ones under src/ included) or
+// other scripts therefore builds the same stamp, the build is byte-identical,
+// and no device is told "A new version is ready." with nothing behind it. The
+// stamp is also the release a service worker answers with (src/sw.ts).
 //
 // One list, read by vite.config.ts and by tests/app-version.test.ts alike.
 // ---------------------------------------------------------------------------
@@ -25,11 +26,15 @@ export const BUILD_INPUTS = [
   'package-lock.json',
 ];
 
+/** Files inside those inputs that the build never reads: co-located tests (globs from the repository root). */
+export const NOT_BUILD_INPUTS = ['src/**/*.test.*'];
+
 /** An explicit stamp wins — for the tests and for the owner's preview checks. */
 export const VERSION_OVERRIDE = 'PC_APP_VERSION';
 
 /**
- * `YYYY-MM-DD·sha` of the last commit touching `BUILD_INPUTS` (HEAD's when the
+ * `YYYY-MM-DD·sha` of the last commit touching `BUILD_INPUTS` but not only
+ * `NOT_BUILD_INPUTS` (HEAD's when the
  * history is shallow and cannot answer), or the override, or `dev` without git.
  */
 export function appVersion({ cwd = process.cwd(), env = process.env } = {}) {
@@ -41,7 +46,7 @@ export function appVersion({ cwd = process.cwd(), env = process.env } = {}) {
     // which would change the stamp of a commit that did not change.
     const line = shallow
       ? git('log', '-1', '--format=%cs %H', 'HEAD')
-      : git('log', '-1', '--format=%cs %H', 'HEAD', '--', ...BUILD_INPUTS);
+      : git('log', '-1', '--format=%cs %H', 'HEAD', '--', ...BUILD_INPUTS, ...NOT_BUILD_INPUTS.map((glob) => `:(glob,exclude)${glob}`));
     const [date, sha] = line.split(' ');
     return date && sha ? `${date}·${sha.slice(0, 7)}` : 'dev';
   } catch {

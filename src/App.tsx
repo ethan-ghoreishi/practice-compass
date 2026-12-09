@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
-import Layout, { UpdateBanner } from './components/Layout';
+import Layout, { RouteRecovery, UpdateBanner } from './components/Layout';
 import { routeCodeMissing } from './components/appUpdate';
 import { CompassIcon, UploadIcon } from './components/icons';
 import { hasUnfinishedPractice, deferredSyncRetry } from './domain';
@@ -12,39 +12,40 @@ import { recoverFromRefusedHydration } from './store/backup';
 // chunks anyway so offline still has everything.
 import Today from './pages/Today';
 /**
- * A route loaded on demand, named by its path. If an update removed its code
- * — the app now serves another build than this window started from — the
- * route renders nothing and Layout's update offer stands in its place instead
- * of a broken screen; it never reloads by itself. Any other failure is the
- * page's own and is thrown as itself.
+ * A route loaded on demand. If an update removed its code (`routeCodeMissing`
+ * proves it), the route renders `RouteRecovery` — wherever the router puts it —
+ * and Layout's update offer stands in its place instead of a broken screen; it
+ * never reloads by itself. Any other failure is the page's own and is thrown
+ * as itself.
  */
-const NoRoute = () => null;
-function page(route: string, load: () => Promise<{ default: React.ComponentType }>) {
+function page(name: string, load: () => Promise<{ default: React.ComponentType }>) {
+  const assets = import.meta.env.PROD ? __ROUTE_ASSETS__[name] : undefined;
   return lazy(() =>
     load().catch(async (error: unknown) => {
-      if (!(await routeCodeMissing(route))) throw error;
-      return { default: NoRoute };
+      const recovery = await routeCodeMissing(error, assets);
+      if (!recovery) throw error;
+      return { default: () => <RouteRecovery fallback={recovery.fallback} /> };
     }),
   );
 }
-const StartBlock = page('/start', () => import('./pages/StartBlock'));
-const ActiveBlock = page('/active', () => import('./pages/ActiveBlock'));
-const CloseBlock = page('/close', () => import('./pages/CloseBlock'));
-const ItemDetail = page('/items/:id', () => import('./pages/ItemDetail'));
-const NewItem = page('/items/new', () => import('./pages/NewItem'));
-const Materials = page('/materials', () => import('./pages/Materials'));
-const Insights = page('/insights', () => import('./pages/Insights'));
-const Repertoire = page('/repertoire', () => import('./pages/Repertoire'));
-const PathwayDetail = page('/pathway/:pathwayId', () => import('./pages/PathwayDetail'));
-const StageDetail = page('/pathway/:pathwayId/:stageId', () => import('./pages/StageDetail'));
-const Lessons = page('/lessons', () => import('./pages/Lessons'));
-const RoutineRunner = page('/routine/:routineId', () => import('./pages/RoutineRunner'));
-const RoutineEdit = page('/routine/:routineId/edit', () => import('./pages/RoutineEdit'));
-const SessionPlan = page('/plan', () => import('./pages/SessionPlan'));
-const TeacherReport = page('/report', () => import('./pages/TeacherReport'));
-const Settings = page('/settings', () => import('./pages/Settings'));
-const More = page('/more', () => import('./pages/More'));
-const MusicTerms = page('/terms', () => import('./pages/MusicTerms'));
+const StartBlock = page('StartBlock', () => import('./pages/StartBlock'));
+const ActiveBlock = page('ActiveBlock', () => import('./pages/ActiveBlock'));
+const CloseBlock = page('CloseBlock', () => import('./pages/CloseBlock'));
+const ItemDetail = page('ItemDetail', () => import('./pages/ItemDetail'));
+const NewItem = page('NewItem', () => import('./pages/NewItem'));
+const Materials = page('Materials', () => import('./pages/Materials'));
+const Insights = page('Insights', () => import('./pages/Insights'));
+const Repertoire = page('Repertoire', () => import('./pages/Repertoire'));
+const PathwayDetail = page('PathwayDetail', () => import('./pages/PathwayDetail'));
+const StageDetail = page('StageDetail', () => import('./pages/StageDetail'));
+const Lessons = page('Lessons', () => import('./pages/Lessons'));
+const RoutineRunner = page('RoutineRunner', () => import('./pages/RoutineRunner'));
+const RoutineEdit = page('RoutineEdit', () => import('./pages/RoutineEdit'));
+const SessionPlan = page('SessionPlan', () => import('./pages/SessionPlan'));
+const TeacherReport = page('TeacherReport', () => import('./pages/TeacherReport'));
+const Settings = page('Settings', () => import('./pages/Settings'));
+const More = page('More', () => import('./pages/More'));
+const MusicTerms = page('MusicTerms', () => import('./pages/MusicTerms'));
 
 /**
  * The one recovery action reachable from a refused COLD-START hydration

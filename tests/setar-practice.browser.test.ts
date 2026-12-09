@@ -261,7 +261,7 @@ async function indexFor(graph: PracticeDB['archiveSources'][number], change: (i:
 async function refreshArchive(app: PracticeApp) {
   await openSettings(app);
   await app.page.getByRole('button', { name: 'Refresh Setar archive' }).click();
-  await app.page.getByRole('button', { name: /^(Apply|Already current)$/ }).waitFor({ timeout: 30_000 });
+  await app.page.getByRole('button', { name: 'Apply', exact: true }).or(app.page.getByRole('status').filter({ hasText: 'Already current.' })).waitFor({ timeout: 30_000 });
 }
 
 const suppressionsOf = (d: Db) =>
@@ -314,7 +314,7 @@ describe('archive recovery, one decision at a time', () => {
 
           // --- NORMAL REFRESH never resurrects a suppressed decision --------
           await refreshArchive(app);
-          await page.getByRole('button', { name: /^(Apply|Already current)$/ }).click();
+          await page.getByRole('button', { name: 'Apply', exact: true }).click();
           await refreshArchive(app);
           // A no-op still shows what needs attention and what is hidden.
           const noop = await page.locator('main').innerText();
@@ -708,7 +708,7 @@ describe('the archive, from the NAS folder to the practice item', () => {
         expect((await publishTool.publishIndex({ transport: fakeTransport(remote), indexText: scanText(root) })).status).toBe('unchanged');
         expect(remote.sourceIndex!.commit).toBe(commitBefore);
         await refreshArchive(app);
-        await expect.poll(() => page.getByRole('button', { name: 'Already current' }).count()).toBe(1);
+        await page.getByRole('status').filter({ hasText: 'Already current.' }).waitFor();
 
         // SAME-PATH BYTE REPLACEMENT: the semantic hash is unchanged by design,
         // and the reference opens the NAS's current bytes.
@@ -785,7 +785,7 @@ describe('the archive, from the NAS folder to the practice item', () => {
         await expect(publishTool.publishIndex({ transport: fakeTransport(remote, { interrupt: true }), indexText: scanText(root) })).rejects.toThrow();
         expect(remote.sourceIndex!.text).toBe(v3);
         await refreshArchive(app);
-        await expect.poll(() => page.getByRole('button', { name: 'Already current' }).count()).toBe(1);
+        await page.getByRole('status').filter({ hasText: 'Already current.' }).waitFor();
 
         // A REFUSED DIGEST changes nothing.
         const tampered = JSON.parse(v3);

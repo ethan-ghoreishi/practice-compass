@@ -274,15 +274,19 @@ export interface ArchiveAccess {
  * archive root and see".
  */
 export function describeArchiveAccess(input: {
+  /** When THIS device fetched the index now on screen. */
   indexFetchedAt?: string | null;
-  indexChangedAt?: string | null;
+  /** When THIS device last accepted an index — never when the index itself changed. */
+  indexAcceptedAt?: string | null;
   baseUrl?: string;
 }): ArchiveAccess {
   const base = normalizeBaseUrl(input.baseUrl);
+  const facts = [
+    input.indexFetchedAt ? `Index fetched ${input.indexFetchedAt}.` : '',
+    input.indexAcceptedAt ? `Last accepted on this device ${input.indexAcceptedAt}.` : '',
+  ].filter(Boolean);
   return {
-    index: input.indexFetchedAt
-      ? `Index last fetched ${input.indexFetchedAt}${input.indexChangedAt ? `; last changed ${input.indexChangedAt}` : ''}.`
-      : 'No index has been fetched on this device yet.',
+    index: facts.length > 0 ? facts.join(' ') : 'No index has been accepted on this device yet.',
     media: !input.baseUrl?.trim()
       ? 'No media base is set on this device, so files cannot be opened here.'
       : !base
