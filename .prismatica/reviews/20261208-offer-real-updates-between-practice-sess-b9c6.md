@@ -1,48 +1,10 @@
 ---
 id: 20261208-offer-real-updates-between-practice-sess-b9c6
 contractId: 20261208-offer-real-updates-between-practice-sess-b9c6
-patchId: af9757287bbf5d8c53427743abfefe4d6e5533b8
-reviewer: codex
-state: sealed
-verdict: request_changes
-findings:
-  - family: removed-route-recovery-is-proven-and-actionable
-    summary: Prove the failed route asset and a live recovery target. Keep recovery
-      scoped to the failed route.
-    counterexample: Load A uncontrolled with A active, serve B without A's entry but
-      retain a More chunk that executes and throws TypeError. The original error
-      is swallowed, and leaving More for Today still offers Reload into A. A
-      route chunk missing while the entry returns 200 is missed, and an entry
-      503 with a different controller is treated as removal.
-  - family: release-offer-and-reload-bind-to-the-actual-worker
-    summary: Keep a verified serving release reachable and recheck the tapped worker
-      at navigation.
-    counterexample: Tap waiting B, let C become the controller before this window
-      processes B's queued activated event, then deliver that event. The window
-      reloads onto C. A silent installed waiter also masks an already verified
-      and usable active B.
-  - family: practice-reload-preserves-recoverable-inputs
-    summary: Keep the window when a recoverable notes editor has words only in
-      memory, including when its local recovery copy fails.
-    counterexample: On Item Detail or Lesson Notes, with a genuine update ready,
-      refuse only the note-draft localStorage write. Type new text and take
-      Reload before the quiet timer. IndexedDB still holds the old note, the
-      recovery copy is absent, and windowHold is unsaved false.
-  - family: archive-current-means-durably-current
-    summary: Tie Restore's status and preview to the durable graph, including
-      acknowledgement by another write while Settings is open.
-    counterexample: Refresh a graph with a hidden resource, refuse Restore, repair
-      storage and save a theme on the same Settings screen. The save durably
-      lifts the suppression. Refresh shows Already current alongside the stale
-      Restore Not saved alert and Try again.
-  - family: archive-result-keeps-published-detail-reachable
-    summary: Keep the last successfully fetched commit, hash and diagnostics
-      together until a new successful fetch replaces them.
-    counterexample: Refresh successfully, then fail a subsequent Refresh on the same
-      screen. Technical details still shows the last fetch time but drops that
-      fetch's published commit, hash and file-by-file notes.
-createdAt: 2026-12-09T00:05:14.246Z
-sealedAt: 2026-12-09T00:18:20.927Z
+patchId: 8510873a9e5837d625ca14c8d71e586370927696
+reviewer: supervisor
+state: draft
+createdAt: 2026-12-09T00:45:14.769Z
 ---
 
 # Review: Offer real updates between practice sessions and simplify Setar archive Refresh
@@ -56,7 +18,7 @@ sealedAt: 2026-12-09T00:18:20.927Z
 - **Contract:** 20261208-offer-real-updates-between-practice-sess-b9c6
 - **Issue:** https://github.com/ethan-ghoreishi/practice-compass/issues/66
 - **Risk tier:** normal — a feature or bug — full checks plus a sealed fresh-eyes review
-- **Diff patch-id:** `af9757287bbf5d8c53427743abfefe4d6e5533b8`
+- **Diff patch-id:** `8510873a9e5837d625ca14c8d71e586370927696`
 - **Computed by:** prismatica 0.13.0 · build sha256:20755b1b381377fd · installed package, not registry-verified
 
 ## The plan the owner approved
@@ -297,29 +259,29 @@ With a current app open, replace its worker with one serving the identical relea
 ```json
 [
   {
-    "family": "practice-reload-preserves-recoverable-inputs",
-    "summary": "Keep the window while practice has recoverable input, including when a different lazy route needs recovery. A delayed tap must use the same protection.",
-    "counterexample": "Type an observation in Close, choose Back, then leave for an unvisited More after its chunk is removed. Once the current practice write has landed, the More recovery exception lets Reload navigate even though closeDraft.ts still holds the only copy of the observation. A delayed tap armed at an earlier break takes the same path if it lands here. The normal banner also permits Reload on Today while a recovered teacher question has new text waiting for its autosave."
-  },
-  {
-    "family": "archive-current-means-durably-current",
-    "summary": "Refresh and Restore outcomes must follow the durable archive state through pending writes, rejection, remount, retry and later acknowledgement.",
-    "counterexample": "Hold Apply in IndexedDB, leave Settings, return and Refresh the same index. It says Already current with the old durable copy, and remains there when the abandoned screen's write rejects. A later whole-state save can land the new graph while the next Settings mount still says Not saved. A refused Restore of a hidden file also permits Already current while the durable copy still hides it."
+    "family": "removed-route-recovery-is-proven-and-actionable",
+    "summary": "Prove the failed route asset and a live recovery target. Keep recovery scoped to the failed route.",
+    "counterexample": "Load A uncontrolled with A active, serve B without A's entry but retain a More chunk that executes and throws TypeError. The original error is swallowed, and leaving More for Today still offers Reload into A. A route chunk missing while the entry returns 200 is missed, and an entry 503 with a different controller is treated as removal."
   },
   {
     "family": "release-offer-and-reload-bind-to-the-actual-worker",
-    "summary": "Compare the worker's own release with the running page and keep the advertised worker's identity through the tap.",
-    "counterexample": "A page runs A while B becomes active before A wires its registration, or takes control before A starts its entry module. B is permanently tagged current and never asked. If B was offered and the next waiting worker is A before the UI updates, the old tap sends SKIP_WAITING to that unasked A."
+    "summary": "Keep a verified serving release reachable and recheck the tapped worker at navigation.",
+    "counterexample": "Tap waiting B, let C become the controller before this window processes B's queued activated event, then deliver that event. The window reloads onto C. A silent installed waiter also masks an already verified and usable active B."
   },
   {
-    "family": "removed-route-recovery-is-proven-and-actionable",
-    "summary": "Only confirmed removed code should become a recovery offer, and the offer must act on a release that can serve that route using the router's own path matching.",
-    "counterexample": "An old More module throws while the host serves a different index. App.tsx drops the original error because routeCodeMissing only compares entries, then Reload can run with old A still the sole active worker. Recovery shows for router path /close/ at #close/ but the tap does nothing, and /routine/new does not match the single RoutineEdit recovery key."
+    "family": "practice-reload-preserves-recoverable-inputs",
+    "summary": "Keep the window when a recoverable notes editor has words only in memory, including when its local recovery copy fails.",
+    "counterexample": "On Item Detail or Lesson Notes, with a genuine update ready, refuse only the note-draft localStorage write. Type new text and take Reload before the quiet timer. IndexedDB still holds the old note, the recovery copy is absent, and windowHold is unsaved false."
+  },
+  {
+    "family": "archive-current-means-durably-current",
+    "summary": "Tie Restore's status and preview to the durable graph, including acknowledgement by another write while Settings is open.",
+    "counterexample": "Refresh a graph with a hidden resource, refuse Restore, repair storage and save a theme on the same Settings screen. The save durably lifts the suppression. Refresh shows Already current alongside the stale Restore Not saved alert and Try again."
   },
   {
     "family": "archive-result-keeps-published-detail-reachable",
-    "summary": "The same fetched archive result keeps its published commit and underlying diagnostics inspectable after Apply and save retry.",
-    "counterexample": "Apply an index with file diagnostics. The completed result still names affected classes, but Technical details drops the published commit and all file-by-file notes because it only reads preview.plan. A successful save-only retry discards the plan as well."
+    "summary": "Keep the last successfully fetched commit, hash and diagnostics together until a new successful fetch replaces them.",
+    "counterexample": "Refresh successfully, then fail a subsequent Refresh on the same screen. Technical details still shows the last fetch time but drops that fetch's published commit, hash and file-by-file notes."
   }
 ]
 ```
@@ -336,6 +298,7 @@ Review the whole current patch, including behaviour outside those findings.
 - scripts/app-version.mjs
 - src/App.tsx
 - src/components/ArchiveRefresh.tsx
+- src/components/ItemNotes.tsx
 - src/components/Layout.tsx
 - src/components/appUpdate.test.ts
 - src/components/appUpdate.ts
@@ -346,6 +309,7 @@ Review the whole current patch, including behaviour outside those findings.
 - src/pages/RoutineRunner.tsx
 - src/store/useStore.ts
 - src/sw.ts
+- src/vite-env.d.ts
 - tests/app-update-practice.browser.test.ts
 - tests/app-update.browser.test.ts
 - tests/app-version.test.ts
@@ -378,7 +342,7 @@ Review the whole current patch, including behaviour outside those findings.
 - **install-the-app-and-keep-it-current** — touched via src/components/Layout.tsx, vite.config.ts
 - **log-a-class** — touched via src/components/ArchiveRefresh.tsx, src/domain/recordings.ts, src/store/useStore.ts
 - **point-this-device-at-the-nas** — touched via src/domain/recordings.ts
-- **practise-todays-recommendation** — touched via src/store/useStore.ts
+- **practise-todays-recommendation** — touched via src/store/useStore.ts, src/components/ItemNotes.tsx
 - **prepare-for-the-next-class** — touched via src/pages/RoutineRunner.tsx
 - **run-a-session-plan** — touched via src/store/useStore.ts
 - **sync-devices-via-github** — touched via src/App.tsx
@@ -504,7 +468,10 @@ Touchpoints: src/components/Layout.tsx, src/pages/Settings.tsx, vite.config.ts
 
 Evidence: 4 steps: 4 manually verified
 
-### log-a-class — Works now
+### log-a-class — Works now (update proposed)
+
+Proposed step changes:
+(no step changes)
 
 Touchpoints: src/pages/Lessons.tsx, src/components/Attachments.tsx, src/domain/setarClasses.ts, src/components/ArchiveRefresh.tsx, src/components/LessonReconcile.tsx, src/domain/recordings.ts, src/domain/sourceReconcile.ts, src/domain/lessonReconcile.ts, src/domain/files.ts, src/domain/selectors.ts, src/store/useStore.ts
 
@@ -580,22 +547,11 @@ End your reply with exactly `SAFE TO SEAL` or `DO NOT SEAL` on its own
 final line, and say why. That is a recommendation to the owner, who records
 the outcome — sealing is never the reviewer's to do.
 
-If your verdict is `DO NOT SEAL`, your session is repository-read-only and cannot write the findings file itself — the owner does, from what you print. These are THREE separate copy actions, never one shell script: the JSON is DATA and must never be pasted at a normal shell prompt. Do not reconstruct or alter the path, the contract id or either command below — both commands come verbatim from Prismatica; you supply only the structured findings JSON, and it must parse as strict JSON before you present it here. End your reply with exactly these three steps, in this order, each its own fenced code block:
+If your verdict is `DO NOT SEAL`, make the hand-off self-contained: save your findings as ONE JSON array to EXACTLY this reserved file — if you are a Claude Code session, this lane's own scope hook allows writing only this one path outside the lane, so it is also the only place you CAN write it (a reviewer on a different provider's own sandbox is not covered by this):
 
-**1. Run this exact command** — one fenced `bash` code block containing only this command, on one logical line:
+`/var/folders/js/7jld3v1s7nq3fb8rnh6fl3h80000gn/T/prismatica-review-d8c8e126e0997c57-20261208-offer-real-updates-between-practice-sess-b9c6/findings.json`
 
-```bash
-cat > '/var/folders/js/7jld3v1s7nq3fb8rnh6fl3h80000gn/T/prismatica-review-d8c8e126e0997c57-20261208-offer-real-updates-between-practice-sess-b9c6/findings.json'
-```
-
-**2. Paste this data, then press Ctrl-D** — one fenced `json` code block containing ONE valid, compact JSON array, with each entry shaped exactly `{ "family": "...", "summary": "...", "counterexample": "..." }`. Strict JSON only: no literal newline inside a quoted string — escape multi-line finding text — and keep the array on one logical line so no viewer's word-wrap can be mistaken for a real line break.
-
-**3. Run this exact command** — one fenced `bash` code block containing only this command, on one logical line:
-
-```bash
-prismatica seal '20261208-offer-real-updates-between-practice-sess-b9c6' --request-changes --findings '/var/folders/js/7jld3v1s7nq3fb8rnh6fl3h80000gn/T/prismatica-review-d8c8e126e0997c57-20261208-offer-real-updates-between-practice-sess-b9c6/findings.json'
-```
-
-You remain `--sandbox read-only` throughout: no `--add-dir`, no workspace-write, no heredoc, no shell interpolation, and no other findings transport. The findings file is `/var/folders/js/7jld3v1s7nq3fb8rnh6fl3h80000gn/T/prismatica-review-d8c8e126e0997c57-20261208-offer-real-updates-between-practice-sess-b9c6/findings.json`. Never put any of your findings inside either command: they are data the owner pastes, not shell text.
+with each entry shaped exactly `{ "family": "...", "summary": "...", "counterexample": "..." }`. Then report two things verbatim: the exact temporary file path, and the exact command, using this change's own contract id (shown above as **Contract**): `prismatica seal <id> --request-changes --findings <that path>`. The owner should never have to reconstruct that JSON from your prose by hand.
 
 Current policy: acceptance evidence is the exact NAMED test, never a whole test file. After a rejection, rework is judged by the invariant FAMILY a finding named, not by matching its exact wording. A Check already bound to the reviewed head is proof — it is not to be rerun wholesale. Use the stored rejection findings from the sealed review record, verbatim, rather than re-deriving them from memory. A finding names an invariant: sweep the repository for every instance of it and list each one found plus the consumers checked clean, in one round — not one counterexample at a time.
+
