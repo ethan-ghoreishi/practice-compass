@@ -607,8 +607,9 @@ describe('the Setar archive, rendered', () => {
         await tryAgain.waitFor({ timeout: 30_000 });
         await repairStorage(app);
         await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Dark' }).click();
-        await notSaved.waitFor({ state: 'detached', timeout: 20_000 });
         await persistedUntil(app, (st) => (st.state as { db: Db }).db.lessons.length, (n) => n === 41);
+        await quietWindow(app, 500);
+        expect(await notSaved.count(), `${engine}: landed by the theme`).toBe(0);
         await goTo(app, '/', { arrival: 'Today' });
         await openSettings(app);
         expect(await notSaved.count(), `${engine}: landed by another save`).toBe(0);
