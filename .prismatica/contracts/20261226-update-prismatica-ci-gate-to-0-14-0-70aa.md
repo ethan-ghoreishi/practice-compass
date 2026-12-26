@@ -3,7 +3,7 @@ id: 20261226-update-prismatica-ci-gate-to-0-14-0-70aa
 title: Update Prismatica CI gate to 0.14.0
 issue: update/0.14.0
 tier: light
-stage: frame
+stage: prove
 baseline:
   commit: c589e0f4267cccc5490d7f0ed80bbe112a9a2685
   branch: main
